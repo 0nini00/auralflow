@@ -22,6 +22,8 @@ import { buildSongKey } from "@lx/core";
 import { usePlaybackSettingsStore } from "@/stores/playbackSettingsStore";
 import { hapticSuccess } from "@/services/hapticService";
 import { logger } from "@/services/logger";
+import { loadDownloadTasks, saveDownloadTasks, type DownloadTaskMetadata } from "@/services/downloadTaskPersistence";
+import { createSerialTaskQueue } from "@/utils/serialTaskQueue";
 
 /** 重新导出音质类型，供组件使用 */
 export type { DownloadQuality };
@@ -55,6 +57,7 @@ export interface FailedDownloadItem {
   quality: DownloadQuality;
   error: string;
   failedAt: number;
+  recoveryStatus?: DownloadTaskMetadata["status"];
 }
 
 interface DownloadState {
@@ -94,6 +97,7 @@ interface DownloadActions {
   removeDownload: (song: MusicInfo, quality?: DownloadQuality) => Promise<void>;
   /** 移除失败下载记录（不触碰本地文件） */
   removeFailedDownload: (song: MusicInfo, quality?: DownloadQuality) => void;
+  retryFailedDownloads: () => Promise<void>;
   /** 清空所有已下载文件 */
   clearDownloads: () => Promise<void>;
   /** 更新下载进度 */
@@ -104,27 +108,75 @@ type DownloadStore = DownloadState & DownloadActions;
 
 // 此映射只表示 UI 所属尝试；取消和暂停状态由服务中的任务独占。
 const downloadAttempts = new Map<string, object>();
-let downloadsMutationQueue: Promise<void> = Promise.resolve();
+const queueDownloadsMutation = createSerialTaskQueue();
 
 /**
  * 下载记录是否已成功读入内存。读盘失败（含内容损坏）时内存里是空列表，
  * 此时任何「增删后整体回写」都会覆盖磁盘上读不出来的真实记录，所以未就绪前拒绝写盘。
  */
 let downloadsHydrated = false;
+let tasksHydrated = false;
+const queueTaskMetadata = createSerialTaskQueue();
+// 首次读取期间用户可能取消或重试；这些身份不能被旧磁盘快照重新加回来。
+const editedTaskKeys = new Set<string>();
 
-/** 写下载记录前调用：还没成功读过盘就先读一次，读不出来则抛错中止这次写入。 */
-async function ensureDownloadsLoaded(): Promise<void> {
-  if (downloadsHydrated) return;
-  await useDownloadStore.getState().loadDownloads();
-  if (downloadsHydrated) return;
-  const reason = useDownloadStore.getState().error ?? "未知错误";
-  throw new Error(`下载记录未能读取，已拒绝写入以免覆盖原记录：${reason}`);
+/** 仅在恢复记录提交队列内调用，读取和发布不能与清空交错。 */
+async function ensureTaskMetadataLoaded(): Promise<void> {
+  if (tasksHydrated) return;
+  const tasks = await loadDownloadTasks();
+  const state = useDownloadStore.getState();
+  const existing = new Set([...state.downloads.map(itemDownloadKey), ...state.downloading.map(item => downloadKey(item.song, item.quality)),
+    ...state.failedDownloads.map(failedDownloadKey), ...editedTaskKeys]);
+  const recovered = tasks.filter(task => !existing.has(downloadKey(task.song, task.quality))).map(task => ({
+    song: task.song, quality: task.quality, failedAt: task.updatedAt, recoveryStatus: task.status,
+    error: task.status === "failed" ? "上次下载失败，可重试重新下载" : task.status === "paused"
+      ? "上次下载已暂停，可重试重新下载" : "下载已中断，可重试重新下载",
+  }));
+  useDownloadStore.setState({ failedDownloads: [...state.failedDownloads, ...recovered] });
+  tasksHydrated = true;
+  editedTaskKeys.clear();
 }
 
-function queueDownloadsMutation(mutation: () => Promise<void>): Promise<void> {
-  const result = downloadsMutationQueue.then(mutation, mutation);
-  downloadsMutationQueue = result.catch(() => undefined);
-  return result;
+function persistTaskMetadata(): Promise<void> {
+  return queueTaskMetadata(async () => {
+    await ensureTaskMetadataLoaded();
+    const state = useDownloadStore.getState();
+    const completed = new Set(state.downloads.map(itemDownloadKey));
+    const tasks: DownloadTaskMetadata[] = state.downloading.map(item => ({ song: item.song, quality: item.quality,
+      status: item.status === "paused" ? "paused" : "pending", updatedAt: Date.now() }));
+    const active = new Set(tasks.map(task => downloadKey(task.song, task.quality)));
+    tasks.push(...state.failedDownloads.filter(item => !active.has(failedDownloadKey(item)))
+      .map(item => ({ song: item.song, quality: item.quality, status: item.recoveryStatus ?? "failed", updatedAt: item.failedAt })));
+    await saveDownloadTasks(tasks.filter(task => !completed.has(downloadKey(task.song, task.quality))));
+  });
+}
+
+function reportTaskPersistenceError(error: unknown): void {
+  const message = `保存下载任务失败：${error instanceof Error ? error.message : String(error)}`;
+  logger.error("[下载] 任务恢复记录保存失败", error);
+  useDownloadStore.setState({ error: message });
+}
+
+function saveTaskTransition(): Promise<void> {
+  return persistTaskMetadata().catch(reportTaskPersistenceError);
+}
+
+/** 只在下载记录提交队列内读取和发布；刷新不能覆盖等待期间刚提交的新记录。 */
+async function readCompletedDownloads(): Promise<void> {
+  const items = await loadDownloads();
+  downloadsHydrated = true;
+  useDownloadStore.setState({ downloads: sortByDateDesc(items) });
+}
+
+/** 在提交队列内调用；不再递归排队公开加载动作，避免首读与写入相互等待。 */
+async function ensureDownloadsLoaded(): Promise<void> {
+  if (downloadsHydrated) return;
+  try {
+    await readCompletedDownloads();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`下载记录未能读取，已拒绝写入以免覆盖原记录：${reason}`);
+  }
 }
 
 
@@ -164,9 +216,9 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
   loadDownloads: async () => {
     try {
       set({ loading: true, error: null });
-      const items = await loadDownloads();
-      downloadsHydrated = true;
-      set({ downloads: sortByDateDesc(items), loading: false });
+      await queueDownloadsMutation(readCompletedDownloads);
+      await queueTaskMetadata(ensureTaskMetadataLoaded);
+      set({ loading: false });
     } catch (error) {
       // 不向上抛是这个 action 的既有约定（调用方读 state.error）；但失败必须落盘留证
       logger.error("[下载] 加载下载记录失败", error);
@@ -189,6 +241,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
 
     const attempt = {};
     downloadAttempts.set(key, attempt);
+    if (!tasksHydrated) editedTaskKeys.add(key);
     const isCurrentAttempt = () => downloadAttempts.get(key) === attempt;
 
     // 进入 waiting（串行队列排队），等待前序任务完成后自动转 downloading
@@ -203,10 +256,29 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
 
     let fileDownloaded = false;
     try {
+      await queueDownloadsMutation(ensureDownloadsLoaded);
+      if (!isCurrentAttempt()) return { status: "cancelled" };
+      // 首读前内存可能还没有完成记录，入服务队列前必须按已读基线再次去重。
+      if (get().downloads.some(item => itemDownloadKey(item) === key)) {
+        downloadAttempts.delete(key);
+        set(state => ({ downloading: state.downloading.filter(item => downloadKey(item.song, item.quality) !== key) }));
+        return { status: "skipped" };
+      }
+      await persistTaskMetadata();
+      if (!isCurrentAttempt()) return { status: "cancelled" };
+      let downloadTarget = song;
+      if (song.isLocal && !song.url) {
+        const { useLocalMusicStore } = await import("@/stores/localMusicStore");
+        await useLocalMusicStore.getState().loadLocalSongs();
+        const local = useLocalMusicStore.getState().localSongs.find(item => buildSongKey(item) === buildSongKey(song));
+        if (!local?.url) throw new Error("本地文件已不在曲库，请重新添加文件后下载");
+        downloadTarget = local;
+      }
+      if (!isCurrentAttempt()) return { status: "cancelled" };
       // 后处理警告经回调带出：音频已落盘成功，这些失败只作为提示，不影响任务的完成判定。
       let enhancerWarnings: string[] = [];
       await downloadSong(
-        song,
+        downloadTarget,
         (info) => {
           if (isCurrentAttempt()) get().downloadProgress({ ...song, quality }, info);
         },
@@ -216,7 +288,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
         },
         async (localPath, completion, fileSize) => {
           fileDownloaded = true;
-          await get().addDownload(song, localPath, quality, enhancerWarnings, completion, fileSize);
+          await get().addDownload(downloadTarget, localPath, quality, enhancerWarnings, completion, fileSize);
         },
       );
       if (!isCurrentAttempt()) return { status: "completed" };
@@ -227,6 +299,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
         failedDownloads: state.failedDownloads.filter((item) => failedDownloadKey(item) !== key),
       }));
       downloadAttempts.delete(key);
+      await saveTaskTransition();
       hapticSuccess();
       return { status: "completed" };
     } catch (error) {
@@ -247,6 +320,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
             }));
           }
         }
+        if (tasksHydrated) await saveTaskTransition();
         return { status: error.reason === "paused" ? "inProgress" : "cancelled" };
       }
       // 旧任务的真实错误仍需留证，但不得覆盖新任务的 UI。
@@ -262,6 +336,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
         ],
         error: message,
       }));
+      if (tasksHydrated) await saveTaskTransition();
       return { status: "failed", error: message };
     }
   },
@@ -278,6 +353,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
             : item
         ),
       }));
+      void saveTaskTransition();
       return;
     }
     const key = buildSongKey(song);
@@ -307,11 +383,13 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
     const targetQuality = quality ?? normalizeDownloadQuality(song.quality);
     if (targetQuality) {
       const key = downloadKey(song, targetQuality);
+      if (!tasksHydrated) editedTaskKeys.add(key);
       cancelDownload(song, targetQuality);
       downloadAttempts.delete(key);
       set((state) => ({
         downloading: state.downloading.filter((item) => downloadKey(item.song, item.quality) !== key),
       }));
+      void saveTaskTransition();
       return;
     }
 
@@ -323,6 +401,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
     set((state) => ({
       downloading: state.downloading.filter((item) => buildSongKey(item.song) !== key),
     }));
+    void saveTaskTransition();
   },
 
   addDownload: async (
@@ -381,6 +460,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
           failedDownloads: state.failedDownloads.filter((item) => failedDownloadKey(item) !== key),
         }));
       });
+      await saveTaskTransition();
     } catch (error) {
       set({ error: error instanceof Error ? error.message : "移除下载记录失败" });
     }
@@ -405,6 +485,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
           failedDownloads: state.failedDownloads.filter((item) => failedDownloadKey(item) !== key),
         }));
       });
+      await saveTaskTransition();
     } catch (error) {
       set({ error: error instanceof Error ? error.message : "删除下载失败" });
     }
@@ -417,6 +498,7 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
       set((state) => ({
         failedDownloads: state.failedDownloads.filter((item) => failedDownloadKey(item) !== key),
       }));
+      void saveTaskTransition();
       return;
     }
 
@@ -424,6 +506,12 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
     set((state) => ({
       failedDownloads: state.failedDownloads.filter((item) => buildSongKey(item.song) !== key),
     }));
+    void saveTaskTransition();
+  },
+
+  retryFailedDownloads: async () => {
+    const items = [...get().failedDownloads];
+    await Promise.all(items.map(item => get().downloadSong(item.song, item.quality)));
   },
 
   clearDownloads: async () => {
@@ -442,7 +530,14 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
         await Promise.allSettled(targets
           .filter((item) => typeof item.localPath === "string" && item.localPath.startsWith("content://"))
           .map((item) => removeDownloadedByPath(item.localPath)));
-        set({ downloads: [], downloading: [], failedDownloads: [] });
+        set({ downloads: [] });
+      });
+      // 恢复读取和清空共用提交队列，即使读取晚于清空开始也不能重新发布旧任务。
+      await queueTaskMetadata(async () => {
+        await saveDownloadTasks([]);
+        tasksHydrated = true;
+        editedTaskKeys.clear();
+        set({ downloading: [], failedDownloads: [] });
       });
     } catch (error) {
       set({ error: error instanceof Error ? error.message : "清空下载失败" });

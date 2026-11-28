@@ -17,6 +17,7 @@ import {
 import type { ThemePalette } from "@/stores/themeStore";
 import type { MusicInfo } from "@lx/core";
 import { QueueModal } from "@/components/QueueModal";
+import { SaveQueueButton } from "@/components/SaveQueueButton";
 import { SheetFrame } from "@/components/SheetFrame";
 import { Touchable } from "@/components/Touchable";
 import { radius, spacing, typography } from "@/theme/tokens";
@@ -478,6 +479,7 @@ export function ImmersiveModals({
 
       {/* ── 4. 播放队列抽屉 ── */}
       <QueueModal
+        saveAction={<SaveQueueButton queue={queue} palette={palette} />}
         visible={queueModalVisible}
         queueModel={queueModel}
         queue={queue}

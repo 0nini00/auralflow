@@ -217,6 +217,14 @@ export function HistoryView() {
                     renderItem={(song, index) => (
                       <div
                         className="af-song-list-row"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`播放 ${song.name}`}
+                        onKeyDown={event => {
+                          if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return;
+                          event.preventDefault();
+                          void playQueue(songs, index);
+                        }}
                         onClick={() => { void playQueue(songs, index); }}
                       >
                         <div className="af-col-index">{index + 1}</div>

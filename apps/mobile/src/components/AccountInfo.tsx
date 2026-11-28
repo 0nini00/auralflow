@@ -34,8 +34,7 @@ export function AccountInfo({
 
   if (!isLoggedIn || !user) {
     // 收敛方案：登录入口只保留在「设置 → 账号与服务」。
-    // 传入 onLoginPress/onAccountPress（设置页）时保持可交互登录卡片；
-    // 未传入（我的页顶部）时弱化为纯状态文字，无点击、无跳转。
+    // 传入回调时跳转到同一个账号设置页；未传入时只展示状态。
     const interactive = Boolean(onAccountPress ?? onLoginPress);
     if (!interactive) {
       return (

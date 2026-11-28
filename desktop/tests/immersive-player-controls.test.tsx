@@ -85,7 +85,7 @@ it('进度和音量保留原生 range，取消/失焦都结束拖动', () => {
 
 it('footer Escape 捕获只消费菜单关闭，背景点击同样关闭', () => {
   click('更多');
-  const event = { key: 'Escape', preventDefault: vi.fn(), stopPropagation: vi.fn() };
+  const event = { key: 'Escape', target: {}, currentTarget: { contains: () => true }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
   act(() => renderer.root.findByType('footer').props.onKeyDownCapture(event));
   expect(event.preventDefault).toHaveBeenCalledOnce();
   expect(event.stopPropagation).toHaveBeenCalledOnce();
@@ -93,6 +93,14 @@ it('footer Escape 捕获只消费菜单关闭，背景点击同样关闭', () =>
   click('歌词工具');
   act(() => renderer.root.findByProps({ className: 'af-immersive-popover-backdrop' }).props.onClick());
   expect(panels()).toHaveLength(0);
+});
+
+it('portal 子对话框的 Escape 不被底部菜单提前消费', () => {
+  click('播放列表');
+  const event = { key: 'Escape', target: {}, currentTarget: { contains: () => false }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+  act(() => renderer.root.findByType('footer').props.onKeyDownCapture(event));
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  expect(renderer.root.findByType('footer').props['data-panel-open']).toBe(true);
 });
 
 it('全部基础播放动作与倍速由 props 派发，歌词设置等待时不可重复操作', () => {

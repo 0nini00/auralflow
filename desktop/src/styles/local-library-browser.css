@@ -1,4 +1,5 @@
 .af-local-music-view {
+  container: local-page / inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -63,7 +64,7 @@
 .af-local-breadcrumb h2 { margin: 0; min-width: 0; font-size: var(--af-font-size-lg); color: var(--af-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .af-local-breadcrumb > span { margin-left: auto; color: var(--af-text-secondary); font-size: var(--af-font-size-sm); white-space: nowrap; }
 .af-local-breadcrumb > button { flex-shrink: 0; }
-.af-local-browser .af-local-content { flex: 1; min-height: 0; overflow-y: auto; padding: 0 0 100px; }
+.af-local-browser .af-local-content { flex: 1; min-height: 0; overflow-y: auto; padding: 0 0 16px; }
 .af-local-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 72px 20px; text-align: center; color: var(--af-text-tertiary); }
 .af-local-empty h3, .af-local-empty p { margin: 0; }
 .af-local-empty h3 { color: var(--af-text-primary); font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
@@ -105,7 +106,8 @@
 .af-local-tracks-grid .af-local-track-duration { text-align: left; }
 .af-local-tracks-grid .af-local-track-actions { align-self: flex-end; }
 .af-local-browser button:focus-visible, .af-local-breadcrumb h2:focus-visible { outline: 2px solid var(--af-border-focus); outline-offset: -2px; }
-@media (max-width: 800px) {
+.af-local-browser { container: local-library / inline-size; min-width: 0; }
+@container local-library (max-width: 800px) {
   .af-local-browser-toolbar { gap: 8px; }
   .af-local-search { order: 3; flex-basis: 100%; }
   .af-local-layout-toggle { margin-left: auto; }
@@ -113,12 +115,33 @@
   .af-local-track-play { grid-template-columns: 24px 40px minmax(0, 2fr) minmax(0, 1fr) 48px; gap: 8px; }
   .af-local-tracks-heading { grid-template-columns: 24px 40px minmax(0, 2fr) minmax(0, 1fr) 48px 72px; gap: 8px; }
 }
-@media (max-width: 560px) {
+@container local-library (max-width: 560px) {
   /* 横向留白已统一由 .af-content-scroll 提供，窄屏也不再各自收放 */
   .af-local-breadcrumb { flex-wrap: wrap; }
   .af-local-tracks-list .af-local-track-artist, .af-local-tracks-heading > span:nth-child(4) { display: none; }
   .af-local-track-play { grid-template-columns: 24px 40px minmax(0, 1fr) 48px; }
   .af-local-tracks-heading { grid-template-columns: 24px 40px minmax(0, 1fr) 48px 72px; }
+}
+
+@container local-library (max-width: 380px) {
+  .af-local-tracks-list .af-local-track-number,
+  .af-local-tracks-list .af-local-track-duration,
+  .af-local-tracks-heading > span:first-child,
+  .af-local-tracks-heading > span:nth-child(6) { display: none; }
+  .af-local-track-play { grid-template-columns: 32px minmax(0, 1fr); }
+  .af-local-tracks-list .af-local-track-cover { width: 32px; height: 32px; }
+  .af-local-tracks-heading { grid-template-columns: 32px minmax(0, 1fr) 72px; }
+}
+
+@container local-page (max-width: 620px) {
+  .af-local-header { padding: 8px 0; gap: 8px; }
+  .af-local-header h1 { font-size: 24px; margin: 0; }
+  .af-local-actions { gap: 6px; }
+  .af-local-actions button { padding: 8px; font-size: 12px; }
+  .af-local-browser-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 8px 0; }
+  .af-local-categories { grid-column: 1 / -1; }
+  .af-local-search { order: initial; min-width: 0; margin: 0; }
+  .af-local-layout-toggle { margin: 0; }
 }
 
 /* 封面驱动：本地曲库的头部与分组卡去掉分割线和描边，让封面与表面色承担层次。 */

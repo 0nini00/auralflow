@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { PlaybackHandoffControls } from '@/components/PlaybackHandoffControls';
 import { CloudSyncRefusalError } from "@lx/core";
 import { useCustomSourceStore } from "@/stores/customSourceStore";
 import { updateSettings, useLoadedSettings, type SettingsPatch } from "@/stores/settingsStore";
@@ -349,6 +350,7 @@ export function SyncSettingsSection() {
           {syncBusy ? "同步中：" : ""}{syncStatus}
         </p>
       )}
+      <PlaybackHandoffControls run={runSync} disabled={syncBusy || savingCount > 0} />
     </section>
   );
 }

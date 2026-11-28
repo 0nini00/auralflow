@@ -204,7 +204,8 @@ for (const [label, raw] of [["JSON 解析失败", CORRUPT], ["不是对象", "[1
 
     // 播放时写历史：不抛（不能打断播放），但必须留痕且不落盘
     await h.store.getState().addToHistory(historySong("c"));
-    await h.store.getState().removeFromHistory("a", "wy");
+    // 主动移除失败必须反馈给页面，同时保持原始记录不变。
+    await assert.rejects(h.store.getState().removeFromHistory("a", "wy"));
     assert.equal(h.memory.get(HISTORY_KEY), legacy);
     assert.equal(h.memory.get(HISTORY_TS_KEY), raw);
     assert.deepEqual(h.writes, []);

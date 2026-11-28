@@ -6,28 +6,8 @@ const { createLoader, mobileRoot } = require("./helpers/loadTs.cjs");
 
 const readSource = (file) => fs.readFileSync(path.join(mobileRoot, "src", file), "utf8");
 
-for (const isWyLoggedIn of [false, true]) {
-  test(`登录态 ${isWyLoggedIn} 下快捷入口仅保留歌曲收藏和听歌统计`, () => {
-    const { buildLibraryQuickActions } = createLoader({})("src/services/libraryQuickActions.ts");
-    for (const favoritesCount of [0, 3]) {
-      const actions = buildLibraryQuickActions({
-        favoritesCount,
-        likedCoverUri: "https://example.test/cover.jpg",
-        // 兼容旧调用数据的运行时断言，登录不能重新引入已移除的入口。
-        isWyLoggedIn,
-      });
-      assert.deepEqual(actions.map(({ action }) => action), ["openLikedPlaylist", "openListeningStats"]);
-      assert.equal(actions[0].title, "我喜欢");
-      assert.equal(actions[0].subtitle, favoritesCount ? "3 首歌曲" : "还没有喜欢的歌曲");
-      assert.equal(actions[0].coverUri, "https://example.test/cover.jpg");
-    }
-  });
-}
-
-test("入口模型及调用方不再传递专用登录条件", () => {
-  for (const file of ["services/libraryQuickActions.ts", "screens/MyMusicScreen.tsx"]) {
-    assert.equal(/isWyLoggedIn|wyAccountActions/.test(readSource(file)), false, file);
-  }
+test("我的不再通过专用登录条件添加资产入口", () => {
+  assert.equal(/isWyLoggedIn|wyAccountActions/.test(readSource("screens/MyMusicScreen.tsx")), false);
 });
 
 for (const screen of ["FollowedArtistsScreen", "SubscribedAlbumsScreen"]) {
@@ -48,7 +28,7 @@ test("移动端不再保留专属入口、路由、服务或歌手专辑订阅�
 test("普通详情、歌曲收藏、歌单和相似歌曲的路由注册及类型仍保留", () => {
   const navigator = readSource("navigation/RootNavigator.tsx");
   const types = readSource("navigation/types.ts");
-  for (const route of ["ArtistDetail", "AlbumDetail", "LikedSongs", "PlaylistDetail", "LocalPlaylistDetail", "SimilarSongs", "ListeningStats"]) {
+  for (const route of ["ArtistDetail", "AlbumDetail", "LikedSongs", "History", "PlaylistDetail", "LocalPlaylistDetail", "SimilarSongs", "ListeningStats"]) {
     assert.match(navigator, new RegExp(`name="${route}"`));
     assert.match(types, new RegExp(`\\b${route}:`));
   }

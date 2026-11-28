@@ -28,7 +28,6 @@ import { radius, spacing, typography } from "@/theme/tokens";
 interface HomeScreenProps {
   onNavigateToSearch: () => void;
   onNavigateToFm: () => void;
-  onNavigateToHistory: () => void;
 }
 
 const SONG_PREVIEW_LIMIT = 5;
@@ -54,7 +53,7 @@ function formatClock(seconds: number): string {
   return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
-export function HomeScreen({ onNavigateToSearch: _onNavigateToSearch, onNavigateToFm, onNavigateToHistory: _onNavigateToHistory }: HomeScreenProps) {
+export function HomeScreen({ onNavigateToSearch: _onNavigateToSearch, onNavigateToFm }: HomeScreenProps) {
   const isLoggedIn = useAccountStore((state) => state.isLoggedIn);
   const user = useAccountStore((state) => state.user);
   const userId = useAccountStore((state) => state.user?.userId ?? null);

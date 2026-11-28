@@ -5,6 +5,7 @@ import { FileText } from "lucide-react-native";
 import { SectionHeader } from "@/components/SectionHeader";
 import { SettingsCard } from "@/components/settings/SettingsCard";
 import { Button } from "@/components/ui/Button";
+import { DiagnosticReport } from './DiagnosticReport';
 import { formatCacheSize } from "@/services/cacheService";
 import { clearLogs, getLogDirectoryPath, getLogStorageInfo, type LogStorageInfo } from "@/services/logger";
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
@@ -67,6 +68,7 @@ export function LogSettings() {
         description="同步、下载等失败原因会记在这里，报问题时把日志内容贴到 issue 里"
       />
       <SettingsCard style={styles.card}>
+        <DiagnosticReport palette={palette} />
         <View style={styles.row}>
           <View style={styles.rowTitleWrap}>
             <FileText size={18} color={palette.primaryInk} />

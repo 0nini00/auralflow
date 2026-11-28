@@ -36,3 +36,6 @@ export * from "./user-apis-sync";
 export * from "./paged-search";
 export * from "./stats/listening-session";
 export * from "./immersive-background";
+export * from "./queue-edit";
+export * from "./playback-handoff";
+export * from "./diagnostics";

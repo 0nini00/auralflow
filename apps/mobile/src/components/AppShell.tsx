@@ -27,6 +27,7 @@ const PAGE_TITLES: Record<string, string> = {
   LocalPlaylistDetail: "歌单",
   SimilarSongs: "相似歌曲",
   ListeningStats: "听歌统计",
+  History: "播放历史",
   Settings: "设置",
 };
 

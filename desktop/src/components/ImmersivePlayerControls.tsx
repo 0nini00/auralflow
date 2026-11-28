@@ -42,6 +42,9 @@ export interface ImmersivePlayerControlsProps {
     currentIndex: number;
     play: (index: number) => void;
     remove: (index: number) => void;
+    tools?: ReactNode;
+    renderMove?: (index: number, name: string) => ReactNode;
+    onDropItem?: (index: number) => void;
   };
   desktopLyrics: { open: boolean; label: string; toggle: () => void };
   onPanelOpenChange: (open: boolean) => void;
@@ -86,6 +89,8 @@ export const ImmersivePlayerControls = forwardRef<ImmersivePlayerControlsHandle,
       <footer className="af-immersive-controls" aria-label="播放控制" data-panel-open={panel !== null}
         style={{ '--af-immersive-progress': `${timeline.duration > 0 ? Math.min(100, Math.max(0, current / timeline.duration * 100)) : 0}%` } as CSSProperties}
         onKeyDownCapture={event => {
+          // 通过 portal 打开的子对话框有自己的焦点栈，Escape 只关闭最上层。
+          if (!event.currentTarget.contains(event.target as Node)) return;
           if (event.key !== 'Escape' || document.querySelector('.af-add-menu')) return;
           if (!dismissPanel()) return;
           event.preventDefault();
@@ -147,6 +152,7 @@ export const ImmersivePlayerControls = forwardRef<ImmersivePlayerControlsHandle,
               <button type="button" {...triggerProps('queue')} aria-label="播放列表" data-tooltip="播放列表"><ListMusic size={18} /></button>
               {panel === 'queue' && (
                 <QueuePanel id="af-immersive-queue-panel" tracks={queue.tracks} currentIndex={queue.currentIndex}
+                  tools={queue.tools} renderMove={queue.renderMove} onDropItem={queue.onDropItem}
                   play={queue.play} remove={queue.remove} classes={IMMERSIVE_QUEUE_CLASSES} onClose={dismissPanel} />
               )}
             </div>

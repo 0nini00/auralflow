@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { Music2, X } from "lucide-react";
 import { usePlayerStore } from "@/stores/playerStore";
-import { showToast } from "@/components/ui/Toast";
+import { removeQueueItem } from "@/services/queueEditing";
 import { useUiStore } from "@/stores/uiStore";
 import { useLyrics } from "@/hooks/useLyrics";
 import { coverSrc, NP_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE } from "@/utils/imageReferrerPolicy";
-import { formatTime } from "@/utils/formatTime";
 import { DownloadQualityButton } from "@/components/DownloadQualityButton";
 import { SongAddMenuButton } from "@/components/SongAddMenuButton";
 import { VirtualList } from "@/components/VirtualList";
+import { formatTime } from '@/utils/formatTime';
+import { SaveQueueButton, QueueMoveHandle, dropQueueItem } from './QueueTools';
 
 /**
  * 「正在播放」右栏。
@@ -87,7 +88,6 @@ function QueueList() {
   const queue = usePlayerStore((s) => s.queue);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   const playByIndex = usePlayerStore((s) => s.playByIndex);
-  const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
 
   const upcoming = queue.length - currentIndex - 1;
 
@@ -97,6 +97,7 @@ function QueueList() {
         <span>{upcoming > 0 ? `接下来 ${upcoming} 首` : "队列"}</span>
         <span>{queue.length} 首</span>
       </div>
+      <SaveQueueButton />
       <VirtualList items={queue} rowHeight={46} scrollRootSelector=".af-np-body"
         scrollToIndex={currentIndex} scrollToKey={currentIndex} scrollAlign="center" scrollBehavior="auto"
         getItemKey={(song, index) => `${song.source}:${song.id}:${index}`}
@@ -107,6 +108,8 @@ function QueueList() {
             key={`${song.source}:${song.id}:${index}`}
             className={`af-np-row ${active ? "af-active" : ""}`}
             onDoubleClick={() => playByIndex(index)}
+            onDragOver={event => event.preventDefault()}
+            onDrop={event => { event.preventDefault(); dropQueueItem(index); }}
           >
             <span className="af-np-row-index">
               {active ? (
@@ -129,20 +132,12 @@ function QueueList() {
               </span>
             </button>
             <span className="af-np-row-dur">{formatTime(song.interval ?? 0)}</span>
+            <QueueMoveHandle index={index} name={song.name} />
             <button
               type="button"
               className="af-np-row-remove af-icon-btn af-icon-btn-sm"
               aria-label={`从队列移除 ${song.name}`}
-              onClick={() => {
-                removeFromQueue(index);
-                // 移除当前曲会立刻切歌，撤销无法安全恢复；非当前曲才提供撤销。
-                if (index !== currentIndex) {
-                  showToast(`已从队列移除「${song.name}」`, {
-                    actionLabel: "撤销",
-                    onAction: () => usePlayerStore.getState().insertQueueAt(index, song),
-                  });
-                }
-              }}
+              onClick={() => removeQueueItem(index)}
             >
               <X size={13} strokeWidth={2} />
             </button>

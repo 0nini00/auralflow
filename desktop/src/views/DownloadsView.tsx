@@ -185,6 +185,7 @@ export function DownloadsView() {
       <style>{`
         /* 横向留白由 .af-content-scroll 统一给（32px），这里只保留纵向节奏 */
         .af-downloads-view {
+          container: downloads / inline-size;
           padding: 32px 0;
           max-width: 1180px;
           margin: 0 auto;
@@ -295,7 +296,7 @@ export function DownloadsView() {
           display: inline-flex;
           align-items: center;
           gap: 4px;
-          color: var(--af-error);
+          color: var(--af-error-ink);
         }
 
         .af-download-status {
@@ -316,7 +317,7 @@ export function DownloadsView() {
 
         .af-status-failed {
 
-          color: var(--af-error);
+          color: var(--af-error-ink);
 
         }
 
@@ -367,6 +368,16 @@ export function DownloadsView() {
 
         .af-download-error-icon {
           color: var(--af-error);
+        }
+        @container downloads (max-width: 620px) {
+          .af-downloads-header { flex-direction: column; gap: 12px; }
+          .af-downloads-actions { justify-content: flex-start; }
+          .af-download-item { grid-template-columns: 40px minmax(0, 1fr); gap: 12px; }
+          .af-download-cover { width: 40px; height: 40px; align-self: start; }
+          .af-download-title-row { flex-direction: column; gap: 6px; }
+          .af-download-status { max-width: none; }
+          .af-download-actions { grid-column: 2; justify-content: flex-end; }
+          .af-download-dir { overflow-wrap: anywhere; }
         }
       `}</style>
     </div>

@@ -8,33 +8,42 @@ import { debugLog } from "@lx/tauri-bridge";
 import { playerEngine } from "@/services/playerEngine";
 import { useDiscoveryStore } from "@/stores/discoveryStore";
 import { playAndDidFail } from "./playbackPipeline";
-import { finishQueuedSwitchStep, requestSwitchStep } from "./playRequestState";
+import { finishQueuedSwitchStep, requestSwitchStep, getSwitchStepGeneration, getCurrentPlayRequestId, isActivePlayRequest } from "./playRequestState";
 import type { PlayerGet, PlayerSet, PlayerStore } from "./types";
 
 /** 当前切歌完成后消费连点补跳（只补一次，防止循环）。 */
-function completeQueuedSwitchStep(get: PlayerGet): void {
-  const finished = finishQueuedSwitchStep();
-  if (finished.shouldStep) {
+function completeQueuedSwitchStep(get: PlayerGet, generation: number, canStep: boolean): void {
+  const finished = finishQueuedSwitchStep(generation);
+  if (canStep && finished.shouldStep) {
     void (finished.direction === 'prev' ? get().prev() : get().next()).catch(() => undefined);
   }
 }
 
 /** FM 下一首：调 discoveryStore.fmNext 取下一位，解析/播放失败时最多再试 maxAttempts 首（避免卡在死链上）；失败返回 false */
 export async function playNextFmTrack(set: PlayerSet, get: PlayerGet, maxAttempts = 5): Promise<boolean> {
+  const queue = get().queue;
+  let requestId = getCurrentPlayRequestId();
+  const ownsPlayback = () => get().fmMode && get().queue === queue && isActivePlayRequest(requestId);
   let lastError = '';
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (!ownsPlayback()) return false;
     try {
       const next = await useDiscoveryStore.getState().fmNext();
+      if (!ownsPlayback()) return false;
       if (!next) {
         // 队列耗尽/拉取失败：不再静默，写入用户可见的错误，避免“点了没反应”
         const fmState = useDiscoveryStore.getState();
         lastError = fmState.fmError || '私人 FM 暂无更多推荐（可能需要重新登录）';
         break;
       }
-      const failed = await playAndDidFail(get, next);
+      const playback = playAndDidFail(get, next);
+      requestId = getCurrentPlayRequestId();
+      const failed = await playback;
+      if (!ownsPlayback()) return false;
       if (!failed) return true;
       lastError = 'FM 曲目解析失败，已自动跳过';
     } catch (err) {
+      if (!ownsPlayback()) return false;
       lastError = err instanceof Error ? err.message : String(err);
     }
   }
@@ -48,12 +57,16 @@ export function createQueueNavigation(set: PlayerSet, get: PlayerGet): Pick<Play
       const { queue } = get();
       if (index < 0 || index >= queue.length) return;
       const previousIndex = get().currentIndex;
+      let requestId = getCurrentPlayRequestId();
+      const ownsQueue = () => get().queue === queue && isActivePlayRequest(requestId);
       set({ currentIndex: index });
       try {
-        const failed = await playAndDidFail(get, queue[index]);
-        if (failed) set({ currentIndex: previousIndex });
+        const playback = playAndDidFail(get, queue[index]);
+        requestId = getCurrentPlayRequestId();
+        const failed = await playback;
+        if (failed && ownsQueue()) set({ currentIndex: previousIndex });
       } catch {
-        set({ currentIndex: previousIndex });
+        if (ownsQueue()) set({ currentIndex: previousIndex });
       }
     },
 
@@ -83,6 +96,9 @@ export function createQueueNavigation(set: PlayerSet, get: PlayerGet): Pick<Play
 
       // 连点合并：切换进行中（解析/播放器加载）时重复点击只补跳一次，不重复解析。
       if (!requestSwitchStep("next")) return;
+      const stepGeneration = getSwitchStepGeneration();
+      let requestId = getCurrentPlayRequestId();
+      const ownsQueue = () => get().queue === queue && isActivePlayRequest(requestId);
       try {
         let nextIndex: number;
 
@@ -128,17 +144,20 @@ export function createQueueNavigation(set: PlayerSet, get: PlayerGet): Pick<Play
         const previousPlayHistory = playHistory;
         try {
           set({ currentIndex: nextIndex });
-          const failed = await playAndDidFail(get, queue[nextIndex]);
-          if (failed) {
+          const playback = playAndDidFail(get, queue[nextIndex]);
+          requestId = getCurrentPlayRequestId();
+          const failed = await playback;
+          if (failed && ownsQueue()) {
             set({ currentIndex: prevIndex, playHistory: previousPlayHistory });
           }
         } catch {
+          if (!ownsQueue()) return;
           // play 失败时回滚 index，避免 UI 指向未成功播放的曲目
           set({ currentIndex: prevIndex, playHistory: previousPlayHistory });
           debugLog(`[player] next 失败，已回滚到 index=${prevIndex}`);
         }
       } finally {
-        completeQueuedSwitchStep(get);
+        completeQueuedSwitchStep(get, stepGeneration, ownsQueue());
       }
     },
 
@@ -162,6 +181,9 @@ export function createQueueNavigation(set: PlayerSet, get: PlayerGet): Pick<Play
 
       // 连点合并：切换进行中（解析/播放器加载）时重复点击只补跳一次，不重复解析。
       if (!requestSwitchStep("prev")) return;
+      const stepGeneration = getSwitchStepGeneration();
+      let requestId = getCurrentPlayRequestId();
+      const ownsQueue = () => get().queue === queue && isActivePlayRequest(requestId);
       try {
         let prevIndex: number;
 
@@ -179,16 +201,19 @@ export function createQueueNavigation(set: PlayerSet, get: PlayerGet): Pick<Play
         const savedPlayHistory = playHistory;
         try {
           set({ currentIndex: prevIndex });
-          const failed = await playAndDidFail(get, queue[prevIndex]);
-          if (failed) {
+          const playback = playAndDidFail(get, queue[prevIndex]);
+          requestId = getCurrentPlayRequestId();
+          const failed = await playback;
+          if (failed && ownsQueue()) {
             set({ currentIndex: savedIndex, playHistory: savedPlayHistory });
           }
         } catch {
+          if (!ownsQueue()) return;
           set({ currentIndex: savedIndex, playHistory: savedPlayHistory });
           debugLog(`[player] prev 失败，已回滚到 index=${savedIndex}`);
         }
       } finally {
-        completeQueuedSwitchStep(get);
+        completeQueuedSwitchStep(get, stepGeneration, ownsQueue());
       }
     },
   };

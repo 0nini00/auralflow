@@ -45,6 +45,7 @@ export interface PlayerStore {
   /** 撤销移除：把歌曲插回原索引，并同步平移当前曲与历史下标。 */
   insertQueueAt: (index: number, music: MusicInfo) => void;
   clearQueue: () => void;
+  reorderQueue: (expected: readonly MusicInfo[], from: number, to: number) => boolean;
   togglePlay: () => void;
   pause: () => void;
   resume: () => void;

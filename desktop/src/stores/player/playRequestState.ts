@@ -33,6 +33,7 @@ export function getPlayRequestSignal(requestId: number): AbortSignal {
 let engineTargetKey: string | null = null;
 // 切歌连点合并：切换进行中（解析/播放器加载）时重复点击只补跳一次，不重复解析。
 let switchStepQueue = createSwitchStepQueueState();
+let switchStepGeneration = 0;
 let inflightPlayRequest: InflightPlayRequest | null = null;
 interface PlaybackRecovery {
   requestId: number;
@@ -140,17 +141,22 @@ export function invalidatePlayRequest(preserveRecovery = false): void {
   resetPlaybackHealth();
   engineTargetKey = null;
   switchStepQueue = createSwitchStepQueueState();
+  switchStepGeneration += 1;
 }
 
 /** 登记一次切歌请求；返回 false 表示切换进行中，本次只记为补跳。 */
 export function requestSwitchStep(direction: SwitchDirection): boolean {
   const step = applySwitchStepRequest(switchStepQueue, direction);
   switchStepQueue = step.nextState;
+  if (step.startNow) switchStepGeneration += 1;
   return step.startNow;
 }
 
 /** 当前切换结束：复位连点队列，并交出期间积下的补跳（至多一次）。 */
-export function finishQueuedSwitchStep(): { shouldStep: boolean; direction?: SwitchDirection } {
+export function getSwitchStepGeneration(): number { return switchStepGeneration; }
+
+export function finishQueuedSwitchStep(expectedGeneration = switchStepGeneration): { shouldStep: boolean; direction?: SwitchDirection } {
+  if (expectedGeneration !== switchStepGeneration) return { shouldStep: false };
   const finished = finishSwitchStep(switchStepQueue);
   switchStepQueue = finished.nextState;
   return finished;

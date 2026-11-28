@@ -14,6 +14,7 @@ import { DailyRecommendScreen } from "@/screens/DailyRecommendScreen";
 import { CloudDriveScreen } from "@/screens/CloudDriveScreen";
 import { ImmersiveLyricsScreen } from "@/screens/ImmersiveLyricsScreen";
 import { LikedSongsScreen } from "@/screens/LikedSongsScreen";
+import { HistoryScreen } from "@/screens/HistoryScreen";
 import { ListeningStatsScreen } from "@/screens/ListeningStatsScreen";
 import { LocalPlaylistDetailScreen } from "@/screens/LocalPlaylistDetailScreen";
 import { PersonalFmScreen } from "@/screens/PersonalFmScreen";
@@ -138,6 +139,8 @@ export function RootNavigator() {
           />
         )}
       </Stack.Screen>
+
+      <Stack.Screen name="History" component={HistoryScreen} />
 
       <Stack.Screen name="SearchFallbackDetail">
         {({ navigation, route }) => (

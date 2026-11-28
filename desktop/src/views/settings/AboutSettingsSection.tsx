@@ -6,6 +6,7 @@ import { logger } from "@/services/logger";
 import { checkForUpdate, readAppVersion } from "@/services/updateService";
 import { useUpdateStore } from "@/stores/updateStore";
 import { SettingRow } from "./SettingRow";
+import { DiagnosticReport } from '@/components/DiagnosticReport';
 
 const REPO_URL = "https://github.com/0nini00/auralflow";
 const RELEASES_URL = `${REPO_URL}/releases`;
@@ -81,6 +82,7 @@ export function AboutSettingsSection() {
           </button>
         </SettingRow>
         <SettingRow label="运行日志" hint="落盘到本地 logs 目录（单文件 2 MiB、保留 3 份），排查问题时可取用">
+          <DiagnosticReport />
           <button type="button" className="af-settings-small-button" onClick={() => { void handleOpenLogDir(); }}>
             打开日志目录
           </button>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
+import { createQueueUndo } from "@lx/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { buildImmersiveCurrentSongActions } from "@/services/currentSongActions";
@@ -274,13 +275,19 @@ export function useImmersiveController({ visible, onClose }: UseImmersiveControl
   };
 
   const handleRemoveQueueItem = (index: number) => {
-    const removed = queue[index];
+    const state = usePlayerStore.getState();
+    const removed = state.queue[index];
     removeFromQueue(index);
     // 移除当前曲会立即切歌，恢复不安全；非当前曲提供撤销。
-    if (removed && index !== currentIndex) {
+    if (removed && index !== state.currentIndex) {
+      const expectedQueue = usePlayerStore.getState().queue;
+      const undo = createQueueUndo(expectedQueue, () => usePlayerStore.getState().queue,
+        () => usePlayerStore.getState().insertQueueAt(index, removed));
       showToast(`已从队列移除「${removed.name}」`, {
         actionLabel: "撤销",
-        onAction: () => usePlayerStore.getState().insertQueueAt(index, removed),
+        onAction: () => {
+          if (!undo()) showToast("队列已变化，原移除操作无法撤销", { kind: "info" });
+        },
       });
     }
   };

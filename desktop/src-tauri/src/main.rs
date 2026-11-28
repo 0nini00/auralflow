@@ -279,6 +279,7 @@ pub fn run() {
             commands::ack_close_request,
             commands::debug_log,
             commands::open_log_dir,
+            commands::read_recent_log,
             // 迷你播放器
             commands::toggle_mini_player,
             commands::hide_mini_player,

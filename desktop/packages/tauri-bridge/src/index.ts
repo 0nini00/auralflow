@@ -225,6 +225,10 @@ export async function openLogDir(): Promise<void> {
   await invoke<void>("open_log_dir");
 }
 
+export async function readRecentLog(): Promise<string> {
+  return invoke<string>("read_recent_log");
+}
+
 /** 扫描本地目录 */
 export async function scanDirectory(path: string): Promise<RustAudioFile[]> {
   return invoke<RustAudioFile[]>("scan_directory", { path });

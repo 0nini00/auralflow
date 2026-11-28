@@ -4,6 +4,7 @@ import { buildSongKey, dropRemovedSourceEntries, mergeWebdavSongs, type MusicInf
 import { logger } from "@/services/logger";
 
 import { createSerialTaskQueue } from "@/utils/serialTaskQueue";
+import { removeCollectionSongs } from "@/services/songCollectionModel";
 
 /**
  * 本地收藏（"我喜欢"）——对齐桌面端 favoritesStore 语义：
@@ -35,6 +36,7 @@ interface FavoritesState {
   toggleFavorite: (song: MusicInfo) => Promise<void>;
   addFavorite: (song: MusicInfo) => Promise<void>;
   removeFavorite: (song: Pick<MusicInfo, "source" | "id">) => Promise<void>;
+  removeFavorites: (songs: ReadonlyArray<Pick<MusicInfo, "source" | "id">>) => Promise<void>;
   replaceAll: (songs: MusicInfo[]) => Promise<void>;
   /** WebDAV 下载合并：与远端 loveList 取并集（对齐桌面端 mergeAll） */
   mergeAll: (songs: MusicInfo[]) => Promise<void>;
@@ -105,11 +107,9 @@ export const useFavoritesStore = create<FavoritesState>((set, get) => {
     return favorites.some((item) => buildSongKey(item) === key) ? favorites : [song, ...favorites];
   }),
 
-  removeFavorite: (song) => commitFavorites((favorites) => {
-    const key = buildSongKey(song);
-    const next = favorites.filter((item) => buildSongKey(item) !== key);
-    return next.length === favorites.length ? favorites : next;
-  }),
+  removeFavorite: (song) => get().removeFavorites([song]),
+
+  removeFavorites: (songs) => commitFavorites((favorites) => removeCollectionSongs(favorites, songs)),
 
   replaceAll: (songs) => commitFavorites(() => withoutRemovedSources(songs)),
 

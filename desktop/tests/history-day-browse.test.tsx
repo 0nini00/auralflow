@@ -55,6 +55,15 @@ it("播放历史默认看今天，前后翻天后只显示当天的歌", async (
   expect(rendered).not.toContain("昨天的歌");
   expect(rendered).toContain("时间未知");
 
+  const row = view.root.findAll(node => node.props.className === 'af-song-list-row')[0];
+  expect(row.props.tabIndex).toBe(0);
+  const target = {};
+  act(() => row.props.onKeyDown({ target, currentTarget: target, key: 'Enter', preventDefault() {} }));
+  expect(playQueue).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'a' })], 0);
+  playQueue.mockClear();
+  act(() => row.props.onKeyDown({ target: {}, currentTarget: target, key: ' ', preventDefault() {} }));
+  expect(playQueue).not.toHaveBeenCalled();
+
   const prev = view.root.findAll(
     (node) => node.props["aria-label"] === "前一天" && typeof node.props.onClick === "function",
   )[0];

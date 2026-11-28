@@ -87,10 +87,24 @@ export function PlaylistsSection() {
   const [wyPlaylistDescription, setWyPlaylistDescription] = useState("");
   const [creatingWyPlaylist, setCreatingWyPlaylist] = useState(false);
   const [wyRefreshing, setWyRefreshing] = useState(false);
+  const [localLoadAttempt, setLocalLoadAttempt] = useState(0);
+  const [localLoadState, setLocalLoadState] = useState<"loading" | "ready" | "error">("loading");
+  const [localLoadError, setLocalLoadError] = useState("");
 
   useEffect(() => {
-    void loadLocalPlaylists().catch((error) => logger.error("[歌单] 加载本地歌单失败", error));
-  }, [loadLocalPlaylists]);
+    let active = true;
+    setLocalLoadState("loading");
+    setLocalLoadError("");
+    void loadLocalPlaylists().then(() => {
+      if (active) setLocalLoadState("ready");
+    }).catch((error) => {
+      logger.error("[歌单] 加载本地歌单失败", error);
+      if (!active) return;
+      setLocalLoadError(error instanceof Error ? error.message : String(error));
+      setLocalLoadState("error");
+    });
+    return () => { active = false; };
+  }, [loadLocalPlaylists, localLoadAttempt]);
 
   useEffect(() => {
     if (isLoggedIn && user) {
@@ -238,24 +252,27 @@ export function PlaylistsSection() {
     <View>
       <SectionHeader
         title="我的歌单"
-        description={`${localPlaylists.length} 个`}
+        description={localPlaylists.length > 0 || localLoadState === "ready" ? `${localPlaylists.length} 个` : undefined}
         action={(
           <View style={styles.headerActions}>
             <ActionButton
               small
               accessibilityLabel="从链接导入歌单"
+              disabled={localLoadState !== "ready"}
               onPress={() => setShowImportLinkModal(true)}
               label="链接"
             />
             <ActionButton
               small
               accessibilityLabel="导入本地歌单"
+              disabled={localLoadState !== "ready"}
               onPress={() => setShowImportLocalPlaylistModal(true)}
               label="导入"
             />
             <ActionButton
               small
               accessibilityLabel="导出本地歌单"
+              disabled={localLoadState !== "ready"}
               onPress={handleExportLocalPlaylists}
               loading={exportingLocalPlaylists}
               label="导出"
@@ -263,6 +280,7 @@ export function PlaylistsSection() {
             <ActionButton
               small
               accessibilityLabel="新建本地歌单"
+              disabled={localLoadState !== "ready"}
               onPress={() => openLocalPlaylistEditor()}
               label="新建"
             />
@@ -270,6 +288,19 @@ export function PlaylistsSection() {
         )}
       />
 
+      {localLoadState === "loading" ? (
+        <View style={styles.cloudStatus}>
+          <ActivityIndicator size="small" color={palette.primaryInk} />
+          <Text accessibilityLiveRegion="polite" style={[styles.cloudStatusText, { color: palette.textMuted }]}>正在读取本地歌单…</Text>
+        </View>
+      ) : localLoadState === "error" ? (
+        <View style={styles.cloudStatus}>
+          <Text accessibilityRole="alert" style={[styles.cloudStatusText, { color: palette.dangerInk }]}>
+            读取本地歌单失败：{localLoadError}
+          </Text>
+          <ActionButton small label="重试" accessibilityLabel="重试读取本地歌单" onPress={() => setLocalLoadAttempt(value => value + 1)} />
+        </View>
+      ) : null}
       <View style={styles.grid}>
         {localPlaylists.map((playlist) => (
           <PlaylistCard
@@ -281,7 +312,7 @@ export function PlaylistsSection() {
             onPress={() => handleLocalPlaylistPress(playlist)}
           />
         ))}
-        <NewPlaylistCard palette={palette} onPress={() => openLocalPlaylistEditor()} />
+        {localLoadState === "ready" ? <NewPlaylistCard palette={palette} onPress={() => openLocalPlaylistEditor()} /> : null}
       </View>
 
       {isLoggedIn && playlistsLoading && playlists.length === 0 ? (

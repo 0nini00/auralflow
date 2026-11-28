@@ -11,6 +11,7 @@ import {
   type LocalMusicScanProgress,
 } from "../services/localMusicService";
 import { buildLocalMusicMetadataUpdate, type LocalMusicMetadataInput } from "@/services/localMusicMetadataModel";
+import { removeCollectionSongs } from "@/services/songCollectionModel";
 
 import {
   applyLocalMetadataEdit,
@@ -38,6 +39,7 @@ interface LocalMusicActions {
   /** 手动挑选音频文件并合并进本地曲库（不覆盖已有扫描结果）。 */
   importLocalFiles: () => Promise<{ added: number; total: number }>;
   removeLocalSong: (song: Pick<MusicInfo, "id" | "source">) => Promise<void>;
+  removeLocalSongs: (songs: ReadonlyArray<Pick<MusicInfo, "id" | "source">>) => Promise<void>;
   updateLocalSongMetadata: (
     song: Pick<MusicInfo, "id" | "source">,
     input: LocalMusicMetadataInput,
@@ -160,11 +162,11 @@ export const useLocalMusicStore = create<LocalMusicStore>((set, get) => {
       }
     },
 
-    removeLocalSong: async (song) => {
+    removeLocalSong: (song) => get().removeLocalSongs([song]),
+
+    removeLocalSongs: async (targets) => {
       await ensureLocalSongsLoaded(get);
-      await commitLocalSongs((songs) => songs.filter(
-        (item) => !(String(item.id) === String(song.id) && item.source === song.source),
-      ));
+      await commitLocalSongs((songs) => removeCollectionSongs(songs, targets));
     },
 
     updateLocalSongMetadata: async (song, input) => {

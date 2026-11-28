@@ -16,6 +16,8 @@ import { buildPlaylistDetailActions, findPlaylistCurrentSongIndex, shufflePlayli
 import { usePlayerStore } from "@/stores/playerStore";
 import { layout, spacing } from "@/theme/tokens";
 import { useFavoritesStore } from "@/stores/favoritesStore";
+import { useSongCollection } from "@/hooks/useSongCollection";
+import { SongCollectionActions, SongCollectionHeader } from "@/components/library/SongCollectionControls";
 
 interface LikedSongsScreenProps {
   onBack: () => void;
@@ -31,16 +33,19 @@ interface LikedSongsScreenProps {
 export function LikedSongsScreen({ onNavigateToPlayer: _onNavigateToPlayer }: LikedSongsScreenProps) {
   const listRef = React.useRef<FlatList<MusicInfo> | null>(null);
   const favorites = useFavoritesStore((state) => state.favorites);
+  const removeFavorites = useFavoritesStore((state) => state.removeFavorites);
+  const collection = useSongCollection(favorites);
+  const visibleSongs = collection.visibleSongs;
   const currentSong = usePlayerStore((state) => state.currentSong);
   const [locatedSongIndex, setLocatedSongIndex] = React.useState<number | null>(null);
   const [playbackError, setPlaybackError] = React.useState<string | null>(null);
-  const detailActions = buildPlaylistDetailActions(favorites.length);
-  const currentSongIndex = findPlaylistCurrentSongIndex(favorites, currentSong);
+  const detailActions = buildPlaylistDetailActions(visibleSongs.length);
+  const currentSongIndex = findPlaylistCurrentSongIndex(visibleSongs, currentSong);
 
   // 切歌/当前索引变化时清掉「定位」高亮，避免 highlightedIndex 卡在旧位置。
   React.useEffect(() => {
     setLocatedSongIndex(null);
-  }, [currentSongIndex]);
+  }, [currentSongIndex, visibleSongs]);
 
   const runPlayback = React.useCallback(async (action: () => Promise<void>) => {
     setPlaybackError(null);
@@ -54,19 +59,19 @@ export function LikedSongsScreen({ onNavigateToPlayer: _onNavigateToPlayer }: Li
   // useCallback：SongList 的 memo 行依赖 onPlay，引用不稳定会让全部行失去 memo 意义
   const handlePlay = React.useCallback(
     async (_song: MusicInfo, index: number) => {
-      await runPlayback(() => playQueue(favorites, index));
+      await runPlayback(() => playQueue(visibleSongs, index));
     },
-    [favorites, runPlayback],
+    [visibleSongs, runPlayback],
   );
 
   const handlePlayAll = () => {
-    if (favorites.length === 0) return;
-    void runPlayback(() => playQueue(favorites, 0));
+    if (visibleSongs.length === 0) return;
+    void runPlayback(() => playQueue(visibleSongs, 0));
   };
 
   const handleShufflePlay = () => {
-    if (favorites.length === 0) return;
-    void runPlayback(() => playQueue(shufflePlaylistSongs(favorites), 0));
+    if (visibleSongs.length === 0) return;
+    void runPlayback(() => playQueue(shufflePlaylistSongs(visibleSongs), 0));
   };
 
   const handleLocateCurrentSong = () => {
@@ -82,6 +87,7 @@ export function LikedSongsScreen({ onNavigateToPlayer: _onNavigateToPlayer }: Li
         onDismiss={() => setPlaybackError(null)}
       />
       <SectionHeader title="我喜欢的音乐" description={`${favorites.length} 首歌曲`} />
+      <SongCollectionHeader collection={collection} label="我喜欢的音乐" />
 
       <PlaybackActionButtons
         show={detailActions.show}
@@ -102,8 +108,13 @@ export function LikedSongsScreen({ onNavigateToPlayer: _onNavigateToPlayer }: Li
       <SongList
         virtualized
         listRef={listRef}
-        songs={favorites}
+        songs={visibleSongs}
         onPlay={handlePlay}
+        selectionMode={collection.selectionMode}
+        selectedKeys={collection.selectedKeys}
+        onToggleSelection={collection.toggleSelection}
+        onLongPressSong={collection.startSelection}
+        emptyText={collection.query.trim() ? "没有匹配的收藏歌曲" : undefined}
         highlightedIndex={locatedSongIndex ?? currentSongIndex}
         ListHeaderComponent={listHeader}
         ListFooterComponent={
@@ -113,6 +124,7 @@ export function LikedSongsScreen({ onNavigateToPlayer: _onNavigateToPlayer }: Li
         }
         contentContainerStyle={styles.listContent}
       />
+      <SongCollectionActions collection={collection} label="我喜欢的音乐" onRemove={removeFavorites} />
     </ScreenScaffold>
   );
 }

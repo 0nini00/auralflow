@@ -9,6 +9,8 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   /** 危险操作：确认按钮用错误色 */
   danger?: boolean;
+  /** 所属流程结束时关闭确认框，不再接受迟到确认。 */
+  signal?: AbortSignal;
 }
 
 interface ConfirmDialogProps {
@@ -79,6 +81,7 @@ export function confirmAction(options: ConfirmOptions | string): Promise<boolean
   const normalized: ConfirmOptions = typeof options === "string"
     ? { title: "请确认", message: options }
     : options;
+  if (normalized.signal?.aborted) return Promise.resolve(false);
 
   return new Promise<boolean>((resolve) => {
     const container = document.createElement("div");
@@ -89,12 +92,16 @@ export function confirmAction(options: ConfirmOptions | string): Promise<boolean
     const finish = (value: boolean) => {
       if (settled) return;
       settled = true;
+      normalized.signal?.removeEventListener('abort', cancel);
       resolve(value);
       queueMicrotask(() => {
         root.unmount();
         container.remove();
       });
     };
+
+    const cancel = () => finish(false);
+    normalized.signal?.addEventListener('abort', cancel, { once: true });
 
     root.render(<ConfirmDialog options={normalized} onResolve={finish} />);
   });

@@ -48,6 +48,7 @@ export type RootStackParamList = {
   PlaylistDetail: { playlist: WyPlaylistInfo };
   LocalPlaylistDetail: { playlistId: string };
   LikedSongs: undefined;
+  History: undefined;
   SearchFallbackDetail: { detail: SearchFallbackDetailModel };
   Leaderboard: undefined;
   PlaylistSquare: undefined;

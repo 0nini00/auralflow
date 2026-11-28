@@ -10,10 +10,34 @@ import { requireCustomSourceAccess } from "@/services/customSourceGate";
 import { awaitCustomSourceOperation, type CustomSourceOperation } from "@/services/customSourceAccess";
 import { inflateBytes } from "@/utils/compression";
 import { logger } from "@/services/logger";
+import { PLAYBACK_HANDOFF_FILE, serializePlaybackHandoff, readPlaybackHandoff, type PlaybackHandoff } from '@lx/core';
 
 const PROBE_FILE = "auralflow-probe.txt";
 const USER_APIS_FILE = "user_apis.json";
 const PLAYLISTS_FILE = "playlists.json";
+
+export function uploadPlaybackHandoff(value: PlaybackHandoff): Promise<void> {
+  const body = serializePlaybackHandoff(value);
+  return withSyncLock('上传播放接续', async () => {
+    const cfg = await getConfig();
+    if (!cfg) throw new Error('请先保存 WebDAV 配置');
+    await ensureRemoteDirectory(cfg, REMOTE_ROOT_PATH);
+    const response = await webdavRequest(cfg, joinRemotePath(REMOTE_ROOT_PATH, PLAYBACK_HANDOFF_FILE), {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body,
+    });
+    if (!response.ok) throw new Error(formatWriteFailure('上传播放接续', response.status, response.statusText));
+  });
+}
+
+export function downloadPlaybackHandoff(): Promise<PlaybackHandoff> {
+  return withSyncLock('读取播放接续', async () => {
+    const cfg = await getConfig();
+    if (!cfg) throw new Error('请先保存 WebDAV 配置');
+    const raw = await readWebdavText(cfg, joinRemotePath(REMOTE_ROOT_PATH, PLAYBACK_HANDOFF_FILE));
+    if (!raw) throw new Error('云端还没有播放接续，请先在另一台设备上传');
+    return readPlaybackHandoff(raw);
+  });
+}
 const REMOTE_ROOT_PATH = "/AuralFlow/";
 /** 旧版远程根路径（lx-music 沿袭）。仅用于下载回读迁移：新路径 404 时
  * 回退读旧路径，避免老用户升级后云端数据“消失”。上传一律写新路径。 */

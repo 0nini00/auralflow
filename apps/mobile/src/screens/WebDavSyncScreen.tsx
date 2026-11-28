@@ -13,6 +13,7 @@ import { useWebdavStore } from "@/stores/webdavStore";
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
 import { radius, spacing, touch, typography } from "@/theme/tokens";
 import { CloudSyncRefusalError } from "@lx/core";
+import { PlaybackHandoffControls } from '@/components/PlaybackHandoffControls';
 
 /**
  * WebDAV 同步设置页面。
@@ -378,6 +379,7 @@ export function WebDavSyncScreen() {
       </SettingsCard>
 
       {/* 同步状态 / 错误提示 */}
+      <PlaybackHandoffControls palette={palette} disabled={actionsDisabled} prepare={persistForm} />
       {webdavMessage ? (
         <View
           accessibilityRole="alert"

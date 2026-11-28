@@ -33,6 +33,7 @@ function setup(options = {}) {
   const saves = [];
   const tagWrites = [];
   const fileReads = [];
+  const recordReads = [];
   let lyricsCalls = 0;
   let haptics = 0;
   const rnfs = {
@@ -93,10 +94,19 @@ function setup(options = {}) {
   };
   const load = createLoader({
     "@react-native-async-storage/async-storage": {
-      getItem: async (key) => storage.get(key) ?? null,
+      getItem: async (key) => {
+        const raw = storage.get(key) ?? null;
+        if (key === STORE_KEY) {
+          recordReads.push(raw);
+          if (options.readGate) await options.readGate.promise;
+        }
+        return raw;
+      },
       setItem: async (key, value) => {
-        saves.push(JSON.parse(value));
-        if (saves.length === 1 && options.saveGate) await options.saveGate.promise;
+        if (key === STORE_KEY) {
+          saves.push(JSON.parse(value));
+          if (saves.length === 1 && options.saveGate) await options.saveGate.promise;
+        }
         storage.set(key, value);
       },
     },
@@ -152,7 +162,7 @@ function setup(options = {}) {
   const service = load("src/services/downloadService.ts");
   const store = load("src/stores/downloadStore.ts").useDownloadStore;
   return {
-    files, storage, events, jobs, parses, probes, cloudResolutions, saves, service, store, tagWrites, fileReads,
+    files, storage, events, jobs, parses, probes, cloudResolutions, saves, service, store, tagWrites, fileReads, recordReads,
     saved: () => JSON.parse(storage.get(STORE_KEY) ?? "[]"),
     get lyricsCalls() { return lyricsCalls; },
     get haptics() { return haptics; },
@@ -631,6 +641,62 @@ test("未先读盘就完成下载：先读入已有记录再追加，不覆盖�
   h.storage.set(STORE_KEY, JSON.stringify([existing]));
   assert.equal((await h.store.getState().downloadSong(song, "flac")).status, "completed");
   assert.deepEqual(h.saved().map(item => item.song.id).sort(), ["audit", "second"]);
+});
+
+test("刷新旧快照与完成提交串行，后续下载不覆盖刚完成的记录", settings, async () => {
+  const options = { manualNative: true };
+  const h = setup(options);
+  await h.store.getState().loadDownloads();
+  const first = h.store.getState().downloadSong(song, "flac");
+  await until(() => h.jobs.length === 1);
+  const readGate = deferred();
+  options.readGate = readGate;
+  const readCount = h.recordReads.length;
+  const refreshing = h.store.getState().loadDownloads();
+  await until(() => h.recordReads.length > readCount);
+  h.jobs[0].finish();
+  await new Promise(setImmediate);
+  readGate.resolve();
+  delete options.readGate;
+  await Promise.all([first, refreshing]);
+
+  const second = h.store.getState().downloadSong(secondSong, "flac");
+  await until(() => h.jobs.length === 2);
+  h.jobs[1].finish();
+  await second;
+  assert.deepEqual(h.store.getState().downloads.map(item => item.song.id).sort(), ["audit", "second"]);
+  assert.deepEqual(h.saved().map(item => item.song.id).sort(), ["audit", "second"]);
+});
+
+test("首次读取发现同音质已下载后跳过，不重复写入外部目录文件", settings, async () => {
+  const h = setup();
+  const existing = { song, quality: "flac", localPath: "content://mock/finished.flac", fileSize: 16, downloadDate: 1 };
+  h.storage.set(STORE_KEY, JSON.stringify([existing]));
+  assert.equal((await h.store.getState().downloadSong(song, "flac")).status, "skipped");
+  assert.equal(h.jobs.length, 0);
+  assert.equal(h.parses.length, 0);
+  assert.deepEqual(h.store.getState().downloading, []);
+  assert.deepEqual(h.saved(), [existing]);
+});
+
+test("清空与在途完成记录读取串行，旧快照不会复活已清空记录", settings, async () => {
+  const options = {};
+  const h = setup(options);
+  const existing = { song, quality: "flac", localPath: `file://${audioPath}`, fileSize: 16, downloadDate: 1 };
+  h.storage.set(STORE_KEY, JSON.stringify([existing]));
+  await h.store.getState().loadDownloads();
+  const readGate = deferred();
+  options.readGate = readGate;
+  const readCount = h.recordReads.length;
+  const reading = h.store.getState().loadDownloads();
+  await until(() => h.recordReads.length > readCount);
+  const clearing = h.store.getState().clearDownloads();
+  await new Promise(setImmediate);
+  readGate.resolve();
+  delete options.readGate;
+  await Promise.all([reading, clearing]);
+  assert.deepEqual(h.store.getState().downloads, []);
+  assert.deepEqual(h.saved(), []);
 });
 
 test("读取已下载文件大小失败：记录照常保存为未知大小，并留下告警", settings, async () => {

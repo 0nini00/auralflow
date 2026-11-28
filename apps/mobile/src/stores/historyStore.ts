@@ -273,6 +273,7 @@ export const useHistoryStore = create<HistoryStore>((set, get) => ({
       set({ entries: normalized, ...derived });
     } catch (error) {
       logger.warn("[历史] 删除历史记录失败", error);
+      throw error;
     }
   },
 

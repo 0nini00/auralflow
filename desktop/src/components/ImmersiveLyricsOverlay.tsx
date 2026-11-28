@@ -1,4 +1,6 @@
 import { useDialogFocus } from '@/hooks/useDialogFocus';
+import { removeQueueItem } from '@/services/queueEditing';
+import { SaveQueueButton, QueueMoveHandle, dropQueueItem } from './QueueTools';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { ImmersivePlayerControls, type ImmersivePlayerControlsHandle, type LyricDisplayOption } from '@/components/ImmersivePlayerControls';
 import { ImmersiveBackground } from '@/components/ImmersiveBackground';
@@ -79,7 +81,6 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
   const playByIndex = usePlayerStore((s) => s.playByIndex);
   const prev = usePlayerStore((s) => s.prev);
   const next = usePlayerStore((s) => s.next);
-  const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
 
   // 设置读不到时沉浸页仍然可用：歌词按最朴素的样子显示（不带译文/读音、字体用样式表自带的、
   // 不偏移），显示开关禁用——此时没有真实值可切换，更不能把这些占位写回设置。
@@ -397,7 +398,8 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
           onSeekEnd: handleSeekEnd,
         }}
         lyrics={{ showTranslation, showRomanization, showRuby, pending: lyricSettingsPending || !settingsLoaded, onToggle: handleLyricDisplayToggle }}
-        queue={{ tracks: queue, currentIndex, play: playByIndex, remove: removeFromQueue }}
+        queue={{ tracks: queue, currentIndex, play: playByIndex, remove: removeQueueItem,
+          tools: <SaveQueueButton />, renderMove: (index, name) => <QueueMoveHandle index={index} name={name} />, onDropItem: dropQueueItem }}
         desktopLyrics={{ open: desktopLyricOpen, label: desktopLyricButtonLabel, toggle: handleDesktopLyricToggle }}
         onPanelOpenChange={setPanelOpen}
         error={[

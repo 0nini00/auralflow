@@ -10,6 +10,7 @@ import { IconButton } from "@/components/IconButton";
 import { PlaybackErrorState } from "@/components/PlaybackErrorState";
 import { CachedImage } from "@/components/CachedImage";
 import { Touchable } from "@/components/Touchable";
+import { ActionButton } from "@/components/ActionButton";
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
 import { layout, radius, spacing, typography } from "@/theme/tokens";
 import {
@@ -50,6 +51,14 @@ export function DownloadList({ downloads, downloading, failedDownloads = EMPTY_F
   const accentColor = useThemeStore((state) => state.accentColor);
   const palette = getThemePalette(getResolvedTheme(mode, systemTheme), accentColor);
   const [playbackError, setPlaybackError] = React.useState<string | null>(null);
+  const [retrying, setRetrying] = React.useState(false);
+  const retryFailedDownloads = useDownloadStore(state => state.retryFailedDownloads);
+  const retryAll = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    try { await retryFailedDownloads(); }
+    finally { setRetrying(false); }
+  };
   const handlePlay = React.useCallback(async (song: MusicInfo, localPath: string) => {
     setPlaybackError(null);
     const result = await runPlaybackUiAction(() =>
@@ -76,6 +85,8 @@ export function DownloadList({ downloads, downloading, failedDownloads = EMPTY_F
     keyExtractor={item => [item.song.source, item.song.id, item.quality ?? item.song.quality ?? "320k"].join(":")}
     renderItem={renderItem}
     ListHeaderComponent={<>{ListHeaderComponent}<PlaybackErrorState message={playbackError} onDismiss={() => setPlaybackError(null)} />
+      {failedDownloads.length > 0 ? <ActionButton label={`重试失败或中断任务（${failedDownloads.length}）`}
+        accessibilityLabel="重试全部失败或中断下载" onPress={() => void retryAll()} loading={retrying} /> : null}
       {empty && <View style={styles.emptyContainer}><Text style={[styles.emptyText, { color: palette.textMuted }]}>还没有下载记录</Text></View>}</>}
     contentContainerStyle={[styles.downloadList, contentContainerStyle]}
     initialNumToRender={12}

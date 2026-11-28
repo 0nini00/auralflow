@@ -20,6 +20,7 @@ const QUEUE_SUMMARY_HEIGHT = 36;
 const QUEUE_FOOTER_HEIGHT = 32;
 
 export interface QueueModalProps {
+  saveAction?: React.ReactNode;
   visible: boolean;
   queueModel: ImmersiveQueuePanelModel;
   /** 完整播放队列（用于渲染可拖动行） */
@@ -38,6 +39,7 @@ export interface QueueModalProps {
  * 不再为每行挂「更多」菜单，避免与播放控制区重复。
  */
 export function QueueModal({
+  saveAction,
   visible,
   queueModel,
   queue,
@@ -52,7 +54,7 @@ export function QueueModal({
   const insets = useSafeAreaInsets();
   const footerHeight = queue.length > 1 ? QUEUE_FOOTER_HEIGHT : 0;
   const panelChromeHeight = sheet.handlePaddingVertical * 2 + sheet.handleHeight
-    + QUEUE_TITLE_ROW_HEIGHT + QUEUE_SUMMARY_HEIGHT + footerHeight;
+    + QUEUE_TITLE_ROW_HEIGHT + QUEUE_SUMMARY_HEIGHT + footerHeight + (saveAction ? 44 : 0);
   const listHeight = Math.max(0, Math.min(queue.length * QUEUE_ROW_HEIGHT,
     Math.floor(windowHeight * QUEUE_SHEET_HEIGHT_RATIO) - panelChromeHeight
       - Math.max(insets.bottom, spacing.m) - StyleSheet.hairlineWidth));
@@ -138,6 +140,7 @@ export function QueueModal({
             height={listHeight}
             enabled onPlayItem={onPlayItem} onRemoveItem={onRemoveItem} />
         ) : null}
+        {saveAction ? <View style={{ height: 44, justifyContent: 'center', paddingHorizontal: spacing.l }}>{saveAction}</View> : null}
         {queue.length > 1 ? (
           <View style={styles.footer}>
             <Text style={[styles.footerText, { color: palette.textSubtle }]} maxFontSizeMultiplier={1.3}>

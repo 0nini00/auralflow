@@ -28,6 +28,7 @@ async function mount(t, result, error) {
     '@/components/ScreenScaffold': { ScreenScaffold: 'ScreenScaffold', ScreenScrollView: 'ScreenScrollView' },
     '@/components/ScreenState': { ErrorState: 'ErrorState', LoadingState: 'LoadingState' },
     '@/components/SongList': { SongList: ({ ListHeaderComponent, ...props }) => React.createElement('SongList', props, ListHeaderComponent) },
+    '@/components/library/SongCollectionControls': { SongCollectionHeader: 'SongCollectionHeader', SongCollectionActions: 'SongCollectionActions' },
   };
   for (const name of ['DownloadList', 'DownloadDirectoryRow', 'HistorySection', 'ActionButton', 'SegmentedChips', 'PlaybackErrorState']) {
     mocks[`@/components/${name}`] = { [name]: name };

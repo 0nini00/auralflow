@@ -55,7 +55,7 @@ export function openLibrarySection(section: LibrarySection) {
 }
 
 export function openHistoryScreen() {
-  openLibrarySection("history");
+  pushRoot("History");
 }
 
 export function openDownloadsScreen() {

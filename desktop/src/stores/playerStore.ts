@@ -62,6 +62,7 @@ export const usePlayerStore = createLibraryStore<PlayerStore>((set, get) => {
     removeFromQueue: queueActions.removeFromQueue,
     insertQueueAt: queueActions.insertQueueAt,
     clearQueue: queueActions.clearQueue,
+    reorderQueue: queueActions.reorderQueue,
 
     togglePlay: () => {
       const { status, current, play, resume, pause } = get();

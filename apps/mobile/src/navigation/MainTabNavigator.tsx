@@ -9,7 +9,6 @@ import { LibraryScreen } from "@/screens/LibraryScreen";
 import { MyMusicScreen } from "@/screens/MyMusicScreen";
 import { SearchScreen } from "@/screens/SearchScreen";
 import {
-  openHistoryScreen,
   openPersonalFmScreen,
   openPlayerScreen,
   openSearchScreen,
@@ -30,7 +29,6 @@ function HomeScreenWrapper() {
     <HomeScreen
       onNavigateToSearch={openSearchScreen}
       onNavigateToFm={openPersonalFmScreen}
-      onNavigateToHistory={openHistoryScreen}
     />
   );
 }
@@ -77,7 +75,7 @@ function LibraryTabContent() {
 }
 
 function MyMusicTabContent() {
-  return <MyMusicScreen onNavigateToPlayer={openPlayerScreen} />;
+  return <MyMusicScreen />;
 }
 
 export function MainTabNavigator() {

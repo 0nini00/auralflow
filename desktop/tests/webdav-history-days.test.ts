@@ -23,6 +23,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('播放接续使用独立文件往返，不将临时地址与未知字段上传', async () => {
+  f.load.mockResolvedValue(null);
+  f.save.mockResolvedValue(undefined);
+  const payload = { version: 1 as const, device: 'Windows', savedAt: Date.now(), currentIndex: 0, position: 12,
+    queue: [{ id: '123', source: 'wy' as const, name: 'Song', singer: 'Singer', albumName: '', url: 'https://private.invalid/token' }] };
+  let written = '';
+  f.request.mockImplementation(async (url: string, init: { method: string; body?: string }) => {
+    if (init.method === 'PUT') { expect(url).toContain('/AuralFlow/playback-session.json'); written = init.body!; }
+    return { ok: true, status: 200, statusText: 'OK', headers: {}, text: async () => written };
+  });
+  const { uploadPlaybackHandoff, downloadPlaybackHandoff } = await import('@/services/webdavSyncService');
+  await uploadPlaybackHandoff(payload);
+  expect(written).not.toContain('private.invalid');
+  const session = await downloadPlaybackHandoff();
+  expect(session.position).toBe(12);
+  expect(session.queue[0].name).toBe('Song');
+  f.request.mockResolvedValue({ ok: false, status: 404, statusText: 'Not Found', text: async () => '' });
+  await expect(downloadPlaybackHandoff()).rejects.toThrow('还没有播放接续');
+});
+
 it("同曲不同天的历史按条目往返 WebDAV，不被压成一条", async () => {
   const values = new Map<string, string>();
   vi.stubGlobal("localStorage", {

@@ -41,3 +41,18 @@ it("Esc 等同取消", async () => {
   expect(await promise).toBe(false);
   vi.unstubAllGlobals();
 });
+
+it('所属页面取消后确认框卸载并返回 false，旧确认无法再次生效', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const controller = new AbortController();
+  const { promise, button } = await open({ title: '接续', signal: controller.signal });
+  const confirm = button('确定');
+  await act(async () => controller.abort());
+  expect(await promise).toBe(false);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  confirm.click();
+  expect(await promise).toBe(false);
+  expect(await confirmAction({ title: '已取消', signal: controller.signal })).toBe(false);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  vi.unstubAllGlobals();
+});

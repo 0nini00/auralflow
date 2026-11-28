@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { VirtualList } from './VirtualList';
+import type { ReactNode } from 'react';
 
 /** 队列项只取渲染所需的最少字段，播放队列的 MusicInfo 与沉浸页的队列 props 都能直接传入 */
 export interface QueuePanelTrack {
@@ -38,13 +39,17 @@ export interface QueuePanelProps {
   id?: string;
   /** 选中曲目后的收尾（通常是收起面板）；移除不触发，方便连续清理 */
   onClose?: () => void;
+  tools?: ReactNode;
+  renderMove?: (index: number, name: string) => ReactNode;
+  onDropItem?: (index: number) => void;
 }
 
 /** 当前播放队列面板：沉浸式播放页与底部迷你栏共用，差异全在 id 与 classes 上 */
-export function QueuePanel({ tracks, currentIndex, play, remove, classes, id, onClose }: QueuePanelProps) {
+export function QueuePanel({ tracks, currentIndex, play, remove, classes, id, onClose, tools, renderMove, onDropItem }: QueuePanelProps) {
   return (
     <div id={id} className={classes.panel} role="dialog" aria-label="当前播放队列">
       <div className={classes.header}><strong>播放列表</strong><span>{tracks.length} 首</span></div>
+      {tools}
       {tracks.length === 0 && classes.empty ? (
           <div className={classes.empty}>播放列表为空</div>
         ) : <VirtualList items={tracks} rowHeight={64} className={classes.list}
@@ -52,7 +57,9 @@ export function QueuePanel({ tracks, currentIndex, play, remove, classes, id, on
           getItemKey={(track, index) => `${track.source}:${track.id}:${index}`}
           renderItem={(track, index) => (
           <div
-            className={`${classes.item}${index === currentIndex ? ` ${classes.playing}` : ''}`}>
+            className={`${classes.item}${index === currentIndex ? ` ${classes.playing}` : ''}`}
+            onDragOver={event => event.preventDefault()}
+            onDrop={event => { event.preventDefault(); onDropItem?.(index); }}>
             {/* 播放与移除是兄弟原生按钮，不做嵌套交互容器，键盘 Tab 才不会被整行吞掉 */}
             <button type="button" className={classes.play} aria-label={`播放 ${track.name}`}
               aria-current={index === currentIndex ? 'true' : undefined}
@@ -60,6 +67,7 @@ export function QueuePanel({ tracks, currentIndex, play, remove, classes, id, on
               <span className={classes.index}>{index + 1}</span>
               <span className={classes.info}><strong>{track.name}</strong><span>{track.singer || '未知歌手'}</span></span>
             </button>
+            {renderMove?.(index, track.name)}
             <button type="button" className={classes.remove} onClick={() => remove(index)}
               aria-label={`从播放列表移除 ${track.name}`} data-tooltip="从播放列表移除" data-tooltip-placement="top-end"><X size={15} /></button>
           </div>

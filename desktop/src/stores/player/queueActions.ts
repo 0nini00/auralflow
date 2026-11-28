@@ -2,16 +2,24 @@
  * 队列编辑：整队替换、追加、插到下一首、移除 / 撤销移除、清空。
  * 只改队列与下标；需要出声时回头调 store 自己的 play。
  */
-import type { MusicInfo } from "@lx/core";
+import { moveQueueSlot, type MusicInfo } from "@lx/core";
 import { prefetchTracks } from "@/services/playback/prefetchService";
 import { playerEngine } from "@/services/playerEngine";
 import { invalidatePlayRequest } from "./playRequestState";
 import type { PlayerGet, PlayerSet, PlayerStore } from "./types";
 
-type QueueActions = Pick<PlayerStore, "playQueue" | "addToQueue" | "playNext" | "removeFromQueue" | "insertQueueAt" | "clearQueue">;
+type QueueActions = Pick<PlayerStore, "playQueue" | "addToQueue" | "playNext" | "removeFromQueue" | "insertQueueAt" | "clearQueue" | "reorderQueue">;
 
 export function createQueueActions(set: PlayerSet, get: PlayerGet): QueueActions {
   return {
+    reorderQueue: (expected, from, to) => {
+      const state = get();
+      if (state.queue !== expected) return false;
+      if (from === to) return true;
+      const { items, remap } = moveQueueSlot(state.queue, from, to);
+      set({ queue: items, currentIndex: remap(state.currentIndex), playHistory: state.playHistory.map(remap) });
+      return true;
+    },
     playQueue: async (queue, startIndex = 0) => {
       // 用户主动选了别的歌单/队列，自动退出 FM 模式，清空播放历史
       set({ queue, currentIndex: startIndex, fmMode: false, playHistory: [], pinnedNextSong: null });

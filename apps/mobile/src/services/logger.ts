@@ -59,6 +59,22 @@ export function getLogDirectoryPath(): string {
   return LOG_DIR;
 }
 
+/** 只读本应用最新日志尾部，供用户预览脱敏诊断报告。 */
+export async function readRecentLog(): Promise<string> {
+  await writeChain;
+  if (!(await RNFS.exists(LOG_DIR))) return '暂无运行日志';
+  const files = (await RNFS.readDir(LOG_DIR)).filter(file => file.isFile() && LOG_FILE_PATTERN.test(file.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const file = files.at(-1);
+  if (!file) return '暂无运行日志';
+  const start = Math.max(0, Number(file.size) - 64 * 1024);
+  // RNFS 的 UTF-8 解码拒绝半个汉字，必须先按原始字节跳过被截断的首行。
+  const bytes = await RNFS.read(file.path, 64 * 1024, start, 'ascii');
+  const newline = bytes.indexOf('\n');
+  const complete = start ? (newline < 0 ? '' : bytes.slice(newline + 1)) : bytes;
+  return decodeURIComponent(Array.from(complete, byte => `%${byte.charCodeAt(0).toString(16).padStart(2, '0')}`).join(''));
+}
+
 /** 文件名里的日期 → 该本地日 00:00 的毫秒时间戳；不是本模块的日志文件返回 null */
 function parseLogFileDayStart(name: string): number | null {
   const match = LOG_FILE_PATTERN.exec(name);

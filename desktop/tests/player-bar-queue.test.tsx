@@ -17,7 +17,7 @@ const deps = vi.hoisted(() => ({
 }));
 
 vi.mock('@/stores/playerStore', () => ({
-  usePlayerStore: (selector?: (state: any) => unknown) => (selector ? selector(deps.state) : deps.state),
+  usePlayerStore: Object.assign((selector?: (state: any) => unknown) => (selector ? selector(deps.state) : deps.state), { getState: () => deps.state }),
 }));
 vi.mock('@/hooks/useInterpolatedPlaybackProgress', () => ({ useInterpolatedPlaybackProgress: () => deps.time }));
 vi.mock('@/hooks/useArtworkAmbience', () => ({ useArtworkAmbience: vi.fn() }));
