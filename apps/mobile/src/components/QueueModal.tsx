@@ -17,7 +17,6 @@ import { spacing, touch } from "@/theme/tokens";
 const QUEUE_SHEET_HEIGHT_RATIO = 0.72;
 const QUEUE_TITLE_ROW_HEIGHT = 48;
 const QUEUE_SUMMARY_HEIGHT = 36;
-const QUEUE_FOOTER_HEIGHT = 32;
 
 export interface QueueModalProps {
   saveAction?: React.ReactNode;
@@ -52,9 +51,8 @@ export function QueueModal({
   const listRef = useRef<QueueListHandle>(null);
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const footerHeight = queue.length > 1 ? QUEUE_FOOTER_HEIGHT : 0;
   const panelChromeHeight = sheet.handlePaddingVertical * 2 + sheet.handleHeight
-    + QUEUE_TITLE_ROW_HEIGHT + QUEUE_SUMMARY_HEIGHT + footerHeight + (saveAction ? 44 : 0);
+    + QUEUE_TITLE_ROW_HEIGHT + QUEUE_SUMMARY_HEIGHT + (saveAction ? 44 : 0);
   const listHeight = Math.max(0, Math.min(queue.length * QUEUE_ROW_HEIGHT,
     Math.floor(windowHeight * QUEUE_SHEET_HEIGHT_RATIO) - panelChromeHeight
       - Math.max(insets.bottom, spacing.m) - StyleSheet.hairlineWidth));
@@ -141,13 +139,6 @@ export function QueueModal({
             enabled onPlayItem={onPlayItem} onRemoveItem={onRemoveItem} />
         ) : null}
         {saveAction ? <View style={{ height: 44, justifyContent: 'center', paddingHorizontal: spacing.l }}>{saveAction}</View> : null}
-        {queue.length > 1 ? (
-          <View style={styles.footer}>
-            <Text style={[styles.footerText, { color: palette.textSubtle }]} maxFontSizeMultiplier={1.3}>
-              长按拖动排序
-            </Text>
-          </View>
-        ) : null}
       </View>
     </BottomSheet>
   );
@@ -239,10 +230,4 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  footer: {
-    height: QUEUE_FOOTER_HEIGHT,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  footerText: { fontSize: 11 },
 });

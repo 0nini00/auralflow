@@ -106,8 +106,8 @@ test("队列面板默认即以应用内弹层呈现，不经过 RN Modal", t => 
   const rendered = JSON.stringify(h.renderer.toJSON());
   assert.match(rendered, /播放队列/);
   assert.match(rendered, /共 2 首/);
-  assert.match(rendered, /长按拖动排序/);
   assert.match(rendered, /清空队列/);
+  assert.doesNotMatch(rendered, /长按拖动排序/);
 });
 
 test("弹层头部的关闭与清空仍先取消拖动再走原回调", t => {
@@ -122,11 +122,11 @@ test("长队列为底部安全区留出空间，短队列仍按歌曲数量收�
   const regular = renderQueueModal(t, { queue });
   const inset = renderQueueModal(t, { queue, bottomInset: 48 });
   const short = renderQueueModal(t, { bottomInset: 48 });
-  const compact = renderQueueModal(t, { queue, bottomInset: 48, windowHeight: 320 });
+  const compact = renderQueueModal(t, { queue, bottomInset: 48, windowHeight: 260 });
   const height = h => h.renderer.root.findByType("DraggableQueueList").props.height;
   assert.equal(height(regular) - height(inset), 48 - tokens.spacing.m);
   assert.equal(height(short), 2 * queueReorderModel.QUEUE_ROW_HEIGHT);
   assert.ok(height(inset) > queueReorderModel.QUEUE_ROW_HEIGHT);
   assert.ok(height(compact) > 0 && height(compact) < queueReorderModel.QUEUE_ROW_HEIGHT,
-    "短视口应允许不足一整行的列表高度，避免挤掉排序提示和安全区");
+    "短视口应允许不足一整行的列表高度，避免挤掉底部安全区");
 });

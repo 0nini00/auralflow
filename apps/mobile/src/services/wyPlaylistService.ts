@@ -366,13 +366,15 @@ async function manipulatePlaylistTracks(
     imme: "true",
   });
 
-  // 歌曲增删保留登录会话形态，与桌面端一致。
-  let data = await postWyWeapi("/playlist/manipulate/tracks", buildPayload(ids), cookie, { pcCookie: false });
+  // 写接口必须带 PC 会话形态（os=pc），与 like / subscribe 一致。
+  // 移动端网页登录拿到的 Cookie 常带 os=android，原样发出会被服务端按非 PC 会话拒绝，
+  // 表现为「添加不上去」；只读接口才需要保留原始形态（见 getUserPlaylists）。
+  let data = await postWyWeapi("/playlist/manipulate/tracks", buildPayload(ids), cookie);
   if (op === "add" && data.code === 512) {
-    data = await postWyWeapi("/playlist/manipulate/tracks", buildPayload([...ids, ...ids]), cookie, { pcCookie: false });
+    data = await postWyWeapi("/playlist/manipulate/tracks", buildPayload([...ids, ...ids]), cookie);
   }
   if (data.code !== 200 && data.code !== 201) {
-    throw new Error(String(data.message || "网易云歌单歌曲操作失败"));
+    throw new Error(String(data.message || `网易云歌单歌曲操作失败 (code=${String(data.code)})`));
   }
 }
 

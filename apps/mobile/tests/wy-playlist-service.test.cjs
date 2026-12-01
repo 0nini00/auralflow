@@ -5,6 +5,11 @@ const { createLoader } = require("./helpers/loadTs.cjs");
 const COOKIE = "MUSIC_U=FAKE_SESSION; __csrf=FAKE_CSRF; os=android";
 const RISK_MESSAGE = "检测到您的网络环境存在风险，请稍后再试";
 
+/** 写接口的 Cookie 必须统一改写成 PC 会话形态：去掉已有 os，追加 os=pc。 */
+function pcCookie(cookie) {
+  return [...cookie.split(";").map((part) => part.trim()).filter(Boolean).filter((part) => !/^os=/i.test(part)), "os=pc"].join("; ");
+}
+
 function setup(responses, cookie = COOKIE) {
   const requests = [];
   const payloads = [];
@@ -32,13 +37,13 @@ function setup(responses, cookie = COOKIE) {
 
 for (const [method, op] of [["addPlaylistTracks", "add"], ["removePlaylistTracks", "del"]]) {
   for (const cookie of [COOKIE, "MUSIC_U=FAKE_SESSION; __csrf=FAKE_CSRF"]) {
-    test(`${method} 保留登录会话 Cookie：${cookie.includes("os=") ? "已有 os" : "无 os"}`, async () => {
+    test(`${method} 写请求统一改写为 PC 会话 Cookie：${cookie.includes("os=") ? "已有 os" : "无 os"}`, async () => {
       const h = setup([{ code: 200 }], cookie);
       await h.api[method]("playlist-1", ["song-1", "song-2"]);
       assert.equal(h.requests.length, 1);
       assert.equal(h.requests[0].url, "https://music.163.com/weapi/playlist/manipulate/tracks");
       assert.equal(h.requests[0].method, "POST");
-      assert.equal(h.requests[0].headers.Cookie, cookie);
+      assert.equal(h.requests[0].headers.Cookie, pcCookie(cookie));
       assert.equal(h.requests[0].headers["Content-Type"], "application/x-www-form-urlencoded");
       assert.deepEqual(Object.fromEntries(new URLSearchParams(h.requests[0].body)), {
         params: "encrypted+params", encSecKey: "test-key",
@@ -50,11 +55,11 @@ for (const [method, op] of [["addPlaylistTracks", "add"], ["removePlaylistTracks
   }
 }
 
-test("添加歌曲的 512 兼容重试保留原始 Cookie 并仅重复一次歌曲 ID", async () => {
+test("添加歌曲的 512 兼容重试保留 PC 会话 Cookie 并仅重复一次歌曲 ID", async () => {
   const h = setup([{ code: 512 }, { code: 201 }]);
   await h.api.addPlaylistTracks("playlist-1", ["song-1", "song-2"]);
   assert.equal(h.requests.length, 2);
-  assert.deepEqual(h.requests.map((request) => request.headers.Cookie), [COOKIE, COOKIE]);
+  assert.deepEqual(h.requests.map((request) => request.headers.Cookie), [pcCookie(COOKIE), pcCookie(COOKIE)]);
   assert.deepEqual(h.payloads.map((payload) => JSON.parse(payload.trackIds)), [
     ["song-1", "song-2"], ["song-1", "song-2", "song-1", "song-2"],
   ]);
