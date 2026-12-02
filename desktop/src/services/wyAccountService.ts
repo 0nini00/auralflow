@@ -7,6 +7,7 @@ export { normalizeWyCookie } from "@lx/core";
 import {
   WyAuthExpiredError,
   buildNeteasePcCookie,
+  changeWyPlaylistTracks,
   isWyAuthExpiredCode,
   normalizeWyCookie,
   parseWyResponseText,
@@ -392,37 +393,12 @@ function getSongDetails(ids: number[]) {
 
 // ─── 歌单写操作 ────────────────────────────────────────────────
 
-async function manipulatePlaylistTracks(
-  op: "add" | "del",
-  playlistId: string,
-  trackIds: string[],
-): Promise<void> {
-  const ids = trackIds.map((id) => String(id)).filter(Boolean);
-  if (!ids.length) throw new Error("缺少网易云歌曲 ID");
-
-  const buildData = (targetIds: string[]) => ({
-    op,
-    pid: String(playlistId),
-    trackIds: JSON.stringify(targetIds),
-    imme: "true",
-  });
-
-  let res = await weapiCall("/playlist/manipulate/tracks", buildData(ids));
-  // 网易云对重复添加返回 code=512，重试时把 trackIds 翻倍 — 与 desktop 行为一致
-  if (op === "add" && res.code === 512) {
-    res = await weapiCall("/playlist/manipulate/tracks", buildData([...ids, ...ids]));
-  }
-  if (res.code !== 200 && res.code !== 201) {
-    throw new Error(String(res.message || "网易云歌单歌曲操作失败"));
-  }
-}
-
 export async function addPlaylistTracks(playlistId: string, trackIds: string[]): Promise<void> {
-  await manipulatePlaylistTracks("add", playlistId, trackIds);
+  await changeWyPlaylistTracks("add", playlistId, trackIds, weapiCall);
 }
 
 export async function removePlaylistTracks(playlistId: string, trackIds: string[]): Promise<void> {
-  await manipulatePlaylistTracks("del", playlistId, trackIds);
+  await changeWyPlaylistTracks("del", playlistId, trackIds, weapiCall);
 }
 
 export async function subscribePlaylist(playlistId: string, isSub: boolean): Promise<void> {

@@ -87,7 +87,7 @@ for (const action of ["addSongToWyPlaylist", "removeSongFromWyPlaylist"]) {
   });
 }
 
-test("本人添加成功后才发布歌曲和计数，失败保留原数据", async () => {
+test("本人添加成功后才发布歌曲和计数", async () => {
   const pending = deferred();
   const h = fixture({ write: () => pending.promise });
   h.store.setState({ playlists: [owned], currentPlaylist: owned, currentPlaylistSongs: [] });
@@ -98,11 +98,22 @@ test("本人添加成功后才发布歌曲和计数，失败保留原数据", as
   assert.deepEqual(h.calls, [["add", owned.id, [song.id]]]);
   assert.equal(h.store.getState().playlists[0].trackCount, 24);
   assert.deepEqual(h.store.getState().currentPlaylistSongs, [song]);
+});
 
-  const failed = fixture({ write: async () => { throw new Error("网络环境存在风险"); } });
-  failed.store.setState({ playlists: [owned] });
-  await assert.rejects(failed.store.getState().addSongToWyPlaylist(owned.id, song), /网络环境存在风险/);
-  assert.deepEqual(failed.store.getState().playlists, [owned]);
+test("添加到另一歌单被拒绝时，弹窗收到错误原文，已打开的详情仍保留曲目和计数", async () => {
+  const message = "检测到您的网络环境存在风险，请稍后再试";
+  const { store } = fixture({ write: async () => { throw new Error(message); } });
+  const opened = { ...collected, trackCount: 1 };
+  store.setState({ playlists: [opened, owned], currentPlaylist: opened, currentPlaylistSongs: [song] });
+
+  await assert.rejects(store.getState().addSongToWyPlaylist(owned.id, song), { message });
+
+  const { error, currentPlaylist, currentPlaylistSongs, playlists } = store.getState();
+  assert.equal(error, null, "详情页遇到错误会隐藏已加载的曲目");
+  assert.deepEqual(currentPlaylistSongs, [song]);
+  assert.equal(currentPlaylist.id, opened.id);
+  assert.equal(currentPlaylist.trackCount, 1);
+  assert.deepEqual(playlists.map((playlist) => playlist.trackCount), [1, 23]);
 });
 
 test("在线刷新替换同步引用并恢复真实歌曲数", async () => {

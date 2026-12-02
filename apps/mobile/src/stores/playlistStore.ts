@@ -414,45 +414,40 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => {
   }),
 
   addSongToWyPlaylist: async (playlistId, song) => {
-    try {
-      if (song.source !== "wy") {
-        throw new Error("当前只支持添加网易云歌曲到网易云歌单");
-      }
-
-      const target = get().playlists.find((playlist) => playlist.id === playlistId && playlist.source === "wy");
-      if (!target) {
-        throw new Error("网易云歌单不存在");
-      }
-      const account = useAccountStore.getState();
-      if (!isOwnedWyPlaylist(target, account.isLoggedIn ? account.user?.userId : undefined)) {
-        throw new Error("只能向当前账号创建的网易云歌单添加歌曲");
-      }
-
-      await addPlaylistTracks(playlistId, [String(song.id)]);
-      const key = buildSongKey(song);
-      const { currentPlaylist, currentPlaylistSongs } = get();
-      const shouldUpdateCurrentSongs = currentPlaylist?.source === "wy" && currentPlaylist.id === playlistId;
-      const hasSongInCurrent = currentPlaylistSongs.some((item) => buildSongKey(item) === key);
-
-      set({
-        playlists: get().playlists.map((playlist) =>
-          playlist.id === playlistId && playlist.source === "wy"
-            ? { ...playlist, trackCount: (playlist.trackCount ?? 0) + 1 }
-            : playlist,
-        ),
-        currentPlaylist: currentPlaylist && currentPlaylist.source === "wy" && currentPlaylist.id === playlistId
-          ? { ...currentPlaylist, trackCount: (currentPlaylist.trackCount ?? 0) + 1 }
-          : currentPlaylist,
-        currentPlaylistSongs: shouldUpdateCurrentSongs && !hasSongInCurrent
-          ? [song, ...currentPlaylistSongs]
-          : currentPlaylistSongs,
-        error: null,
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "添加到网易云歌单失败";
-      set({ error: message });
-      throw error;
+    if (song.source !== "wy") {
+      throw new Error("当前只支持添加网易云歌曲到网易云歌单");
     }
+
+    const target = get().playlists.find((playlist) => playlist.id === playlistId && playlist.source === "wy");
+    if (!target) {
+      throw new Error("网易云歌单不存在");
+    }
+    const account = useAccountStore.getState();
+    if (!isOwnedWyPlaylist(target, account.isLoggedIn ? account.user?.userId : undefined)) {
+      throw new Error("只能向当前账号创建的网易云歌单添加歌曲");
+    }
+
+    // 加歌失败由弹窗展示，详情页用共享 error 决定是否显示曲目。
+    await addPlaylistTracks(playlistId, [String(song.id)]);
+    const key = buildSongKey(song);
+    const { currentPlaylist, currentPlaylistSongs } = get();
+    const shouldUpdateCurrentSongs = currentPlaylist?.source === "wy" && currentPlaylist.id === playlistId;
+    const hasSongInCurrent = currentPlaylistSongs.some((item) => buildSongKey(item) === key);
+
+    set({
+      playlists: get().playlists.map((playlist) =>
+        playlist.id === playlistId && playlist.source === "wy"
+          ? { ...playlist, trackCount: (playlist.trackCount ?? 0) + 1 }
+          : playlist,
+      ),
+      currentPlaylist: currentPlaylist && currentPlaylist.source === "wy" && currentPlaylist.id === playlistId
+        ? { ...currentPlaylist, trackCount: (currentPlaylist.trackCount ?? 0) + 1 }
+        : currentPlaylist,
+      currentPlaylistSongs: shouldUpdateCurrentSongs && !hasSongInCurrent
+        ? [song, ...currentPlaylistSongs]
+        : currentPlaylistSongs,
+      error: null,
+    });
   },
 
   removeSongFromWyPlaylist: async (playlistId, song) => {

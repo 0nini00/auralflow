@@ -51,6 +51,22 @@ describe('sendWyWeapi', () => {
   });
 });
 
+it('添加到自建歌单沿用原登录会话，服务端拒绝时只提交一次', async () => {
+  const { setWyCookie, addPlaylistTracks } = await vi.importActual<typeof import('@/services/wyAccountService')>('@/services/wyAccountService');
+  const cookie = 'MUSIC_U=test-session; os=android; __csrf=test-token';
+  setWyCookie(cookie);
+  try {
+    api.fetch.mockResolvedValueOnce(jsonResponse({ code: 405, message: '服务端拒绝写入' }));
+    await expect(addPlaylistTracks('42', ['17'])).rejects.toThrow('服务端拒绝写入');
+    expect(api.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = api.fetch.mock.calls[0];
+    expect(url).toBe('https://music.163.com/weapi/playlist/manipulate/tracks');
+    expect(init.headers.Cookie).toBe(cookie);
+  } finally {
+    setWyCookie('');
+  }
+});
+
 describe('assertWyOk', () => {
   it('200 通过；301/401/403 是带类型的登录失效；其余带上服务端文案', () => {
     expect(() => assertWyOk({ code: 200 })).not.toThrow();

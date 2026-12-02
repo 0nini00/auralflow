@@ -1,9 +1,12 @@
 import { getWyCookie } from "./wyAccountService";
+import { logger } from "./logger";
 import {
   WY_WEB_USER_AGENT,
+  WY_PLAYLIST_TRACKS_PATH,
   WyAuthExpiredError,
   buildNeteasePcCookie,
   buildWyWeapiRequest,
+  changeWyPlaylistTracks,
   extractWyCsrfToken,
   type MusicInfo,
   type PlaylistInfo,
@@ -62,9 +65,10 @@ export async function postWyWeapi<TResponse = JsonRecord>(
   cookie: string,
   options: WyWeapiOptions = {},
 ): Promise<TResponse> {
+  const csrf = extractWyCsrfToken(cookie);
   const { params, encSecKey } = await weapi({
     ...payload,
-    csrf_token: extractWyCsrfToken(cookie),
+    csrf_token: csrf,
   });
   const request = buildWyWeapiRequest({
     path,
@@ -79,20 +83,27 @@ export async function postWyWeapi<TResponse = JsonRecord>(
     body: request.body,
   });
 
-  return parseWyJsonResponse<TResponse>(response);
+  return parseWyJsonResponse<TResponse>(response, path, Boolean(csrf));
 }
 
 /**
  * 解析网易云响应：先 text 再 try-parse（风控/重定向返回非 JSON 时给出可读错误），
  * code=301 视为登录过期（WyAuthExpiredError），上层可统一引导重新登录。
  */
-async function parseWyJsonResponse<TResponse>(response: Response): Promise<TResponse> {
+async function parseWyJsonResponse<TResponse>(response: Response, path: string, hasCsrf: boolean): Promise<TResponse> {
   const text = await response.text();
   let data: JsonRecord;
   try {
     data = JSON.parse(text) as JsonRecord;
   } catch {
     throw new Error("网易云返回异常响应，请稍后重试（可能触发了风控）");
+  }
+  if (path === WY_PLAYLIST_TRACKS_PATH && (!response.ok || (data.code !== 200 && data.code !== 201))) {
+    logger.warn("[网易云歌单] 曲目写入未获确认", {
+      httpStatus: response.status,
+      code: typeof data.code === "number" ? data.code : null,
+      hasCsrf,
+    });
   }
   if (data.code === 301) {
     throw new WyAuthExpiredError();
@@ -354,28 +365,9 @@ async function manipulatePlaylistTracks(
     throw new Error("未登录");
   }
 
-  const ids = trackIds.map((id) => String(id)).filter(Boolean);
-  if (ids.length === 0) {
-    throw new Error("缺少网易云歌曲 ID");
-  }
-
-  const buildPayload = (targetIds: string[]) => ({
-    op,
-    pid: String(playlistId),
-    trackIds: JSON.stringify(targetIds),
-    imme: "true",
-  });
-
-  // 写接口必须带 PC 会话形态（os=pc），与 like / subscribe 一致。
-  // 移动端网页登录拿到的 Cookie 常带 os=android，原样发出会被服务端按非 PC 会话拒绝，
-  // 表现为「添加不上去」；只读接口才需要保留原始形态（见 getUserPlaylists）。
-  let data = await postWyWeapi("/playlist/manipulate/tracks", buildPayload(ids), cookie);
-  if (op === "add" && data.code === 512) {
-    data = await postWyWeapi("/playlist/manipulate/tracks", buildPayload([...ids, ...ids]), cookie);
-  }
-  if (data.code !== 200 && data.code !== 201) {
-    throw new Error(String(data.message || `网易云歌单歌曲操作失败 (code=${String(data.code)})`));
-  }
+  await changeWyPlaylistTracks(op, playlistId, trackIds, (path, payload, options) =>
+    postWyWeapi(path, payload, cookie, options),
+  );
 }
 
 export async function addPlaylistTracks(playlistId: string, trackIds: string[]): Promise<void> {

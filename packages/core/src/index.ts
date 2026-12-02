@@ -27,6 +27,7 @@ export * from "./search-cache";
 export * from "./wy-cookie";
 export * from "./wy-crypto";
 export * from "./wy-request";
+export * from "./wy-playlist-tracks";
 export * from "./cloud-drive-snapshot";
 export * from "./cloud-drive-store";
 export * from "./cloud-upload";
