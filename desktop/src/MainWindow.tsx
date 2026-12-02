@@ -29,7 +29,7 @@ import { ensureSettingsLoaded, useSettingsStore } from "./stores/settingsStore";
 import { playerEngine } from "./services/playerEngine";
 import { logger } from "./services/logger";
 import { flushLibraryPersistence } from "./stores/libraryPersistence";
-import { TAURI_EVENTS, completeAppQuit, listenTauriEvent } from "@lx/tauri-bridge";
+import { TAURI_EVENTS, completeAppQuit, listenTauriEvent, showMainWindow } from "@lx/tauri-bridge";
 
 /**
  * 路由页面按需加载：进入哪个页面才拉取那一份 chunk。
@@ -113,6 +113,14 @@ export default function MainWindow() {
       logger.warn('退出已取消', message);
       showToast(message, { kind: 'error' });
     }).then(registerUnlisten).catch((error) => logger.warn('无法监听退出失败通知', error));
+    void listenTauriEvent(TAURI_EVENTS.lyricWindowLockFailed, async ({ message }) => {
+      if (disposed) return;
+      // 操作可能来自置顶歌词窗，此时主窗口即使可见也可能被遮住。
+      if (!document.hasFocus()) {
+        await showMainWindow().catch((error) => logger.warn("显示歌词错误时恢复主窗口失败", error));
+      }
+      if (!disposed) showToast(message, { kind: "error" });
+    }).then(registerUnlisten).catch((error) => logger.warn("无法监听桌面歌词锁定失败通知", error));
     return () => {
       disposed = true;
       window.removeEventListener("pagehide", flush);

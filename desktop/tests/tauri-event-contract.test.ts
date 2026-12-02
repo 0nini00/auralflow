@@ -77,13 +77,9 @@ describe("Tauri 事件名与 Rust 侧一致", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("每个事件都有前端监听者；没人听的必须在这里点名", () => {
-    // lyric-window-lock-failed：Rust 在锁定/解锁落到窗口失败时发出（lyric_window.rs），
-    // 注释写明「必须把错误暴露到前端」，但前端至今没有监听——失败仍然是静默的。
-    // 补上监听后把它从这里删掉。
-    const knownUnheard = ["lyricWindowLockFailed"];
+  it("每个原生事件都有前端监听者", () => {
     const frontend = readSources(join(desktopRoot, "src"), [".ts", ".tsx"]).map(({ text }) => text).join("\n");
     const unheard = Object.keys(TAURI_EVENTS).filter((key) => !frontend.includes(`TAURI_EVENTS.${key}`));
-    expect(unheard).toEqual(knownUnheard);
+    expect(unheard).toEqual([]);
   });
 });

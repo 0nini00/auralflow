@@ -1,5 +1,6 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TAURI_EVENTS, type listenTauriEvent } from "@lx/tauri-bridge";
 import App from "../src/App";
 import { customSourcePersistence, useCustomSourceStore } from "../src/stores/customSourceStore";
 import { __resetSettingsStoreForTests } from "../src/stores/settingsStore";
@@ -8,7 +9,8 @@ const dependencies = vi.hoisted(() => ({
   loadSettings: vi.fn(), checkForUpdate: vi.fn(), autoSyncPlaylistsOnce: vi.fn(),
   setVolume: vi.fn(), setPauseOnExternalPlayback: vi.fn(),
   setAvailable: vi.fn(), setupSystemMediaControls: vi.fn(), setupTaskbarThumbnails: vi.fn(),
-  flush: vi.fn(), completeAppQuit: vi.fn(), listen: vi.fn(async () => vi.fn()), toast: vi.fn(),
+  flush: vi.fn(), completeAppQuit: vi.fn(), showMainWindow: vi.fn(async () => {}),
+  listen: vi.fn<typeof listenTauriEvent>(async () => vi.fn()), toast: vi.fn(),
 }));
 vi.mock("@/stores/customSourceStore", async () => {
   const { create } = await import("zustand");
@@ -22,6 +24,7 @@ vi.mock("@lx/tauri-bridge", async (importOriginal) => ({
   listenTauriEvent: dependencies.listen,
   loadSettings: dependencies.loadSettings,
   completeAppQuit: dependencies.completeAppQuit,
+  showMainWindow: dependencies.showMainWindow,
 }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: "main" }) }));
 vi.mock("react-router-dom", () => ({
@@ -132,6 +135,28 @@ it('原生退出应答超时向用户显示失败原因', async () => {
   expect(callback).toBeDefined();
   await act(async () => { callback!('等待保存完成超时，已取消退出'); });
   expect(dependencies.toast).toHaveBeenCalledWith('等待保存完成超时，已取消退出', { kind: 'error' });
+});
+
+it.each([
+  { visibilityState: "visible", focused: true, locked: true, message: "设置桌面歌词锁定失败: 拒绝访问" },
+  { visibilityState: "visible", focused: false, locked: false, message: "设置桌面歌词解锁失败: 无法关闭鼠标穿透" },
+  { visibilityState: "hidden", focused: false, locked: false, message: "设置桌面歌词解锁失败: 窗口句柄已失效" },
+])("主窗口 $visibilityState、焦点为 $focused 时显示原生错误", async ({ visibilityState, focused, locked, message }) => {
+  Object.assign(document, { visibilityState, hasFocus: () => focused });
+  let restore!: () => void;
+  if (!focused) {
+    dependencies.showMainWindow.mockImplementationOnce(() => new Promise<void>((resolve) => { restore = resolve; }));
+  }
+  await mount();
+  const registrations = dependencies.listen.mock.calls.filter(([event]) => event === TAURI_EVENTS.lyricWindowLockFailed);
+  expect(registrations).toHaveLength(1);
+  await act(async () => { registrations[0][1]({ locked, message }); });
+  expect(dependencies.showMainWindow).toHaveBeenCalledTimes(focused ? 0 : 1);
+  if (!focused) {
+    expect(dependencies.toast).not.toHaveBeenCalled();
+    await act(async () => { restore(); });
+  }
+  expect(dependencies.toast).toHaveBeenCalledExactlyOnceWith(message, { kind: "error" });
 });
 
 it('设置读取失败时提示用户，不静默套用默认音量与播放策略', async () => {

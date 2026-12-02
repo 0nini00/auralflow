@@ -588,7 +588,7 @@ export const TAURI_EVENTS = {
   lyricWindowOpenChanged: "lyric-window-open-changed",
   /** Rust 只在锁定状态变化时发，载荷只有 lyricLocked */
   lyricSettingsChanged: "lyric-settings-changed",
-  /** 锁定/解锁落到窗口上失败。注意：目前前端没有任何监听者 */
+  /** 应用鼠标穿透状态失败，message 包含操作和原生错误原因。 */
   lyricWindowLockFailed: "lyric-window-lock-failed",
   /** 锁定态下光标进出歌词窗口 */
   lyricCursorEnter: "lyric-cursor-enter",
