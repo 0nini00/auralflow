@@ -880,281 +880,202 @@ button.af-playlist-card {
   justify-content: flex-end;
 }
 
-/* 歌单 / 专辑 / 歌手 / 历史 详情页共用的根容器 */
+/* 详情按内容区域的实际宽度排版，侧栏和播放面板也会改变可用空间。 */
 .af-playlist-detail-view {
-  padding: 32px 0;
+  padding: 8px 0 32px;
   max-width: var(--af-content-max);
-  margin: 0;
-  /*
-   * 让头部按「自身可用宽度」响应，而不是按窗口宽度。
-   *
-   * 原因是这个容器会被右侧「正在播放」栏挤压：窗口 1360 下打开右栏，
-   * 内容区从 1044px 掉到 724px（-31%），但窗口宽度没变，@media 不触发。
-   * 实测后果是头部从 380px 涨到 487px：标题折成 2 行、操作按钮折成 2 行。
-   * 容器查询能在容器真正变窄时收紧（见下方 @container）。
-   */
-  container-type: inline-size;
-  container-name: detail;
+  container: detail / inline-size;
 }
 
 .af-playlist-detail-header {
+  --af-detail-cover-size: clamp(136px, 15cqi, 156px);
   position: relative;
-  overflow: hidden;
-  margin-bottom: 24px;
-  padding: 26px 32px 28px;
-  border-radius: var(--af-radius-xl);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--af-accent-primary) 16%, #14181a), #121615 72%);
   isolation: isolate;
+  color: var(--af-text-primary);
+  padding-bottom: 22px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--af-border-primary);
 }
 
 .af-playlist-detail-backdrop {
+  display: none;
+}
+
+[data-theme="dark"] .af-playlist-detail-header {
+  padding: 24px;
+  overflow: hidden;
+  border: 1px solid var(--af-border-primary);
+  border-radius: var(--af-radius-xl);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--af-accent-primary) 9%, var(--af-bg-page)), var(--af-bg-page) 75%);
+}
+
+[data-theme="dark"] .af-playlist-detail-backdrop {
+  display: block;
   position: absolute;
+  z-index: -1;
   inset: -12%;
-  z-index: -3;
   width: 124%;
   height: 124%;
   object-fit: cover;
-  filter: blur(48px) saturate(1.15) brightness(0.5);
-  transform: scale(1.08);
+  filter: blur(48px);
+  opacity: 0.16;
   pointer-events: none;
 }
 
-.af-playlist-detail-shade {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  background:
-    linear-gradient(90deg, rgba(7, 11, 9, 0.9) 0%, rgba(7, 11, 9, 0.58) 55%, rgba(7, 11, 9, 0.22) 100%),
-    linear-gradient(0deg, rgba(7, 11, 9, 0.5) 0%, transparent 60%);
-  pointer-events: none;
-}
-
-/* 壁纸模式：详情页头部同样是「封面打底 + 深色蒙层」的固定深色头部
-   （底色 #14181a → #121615 与主题无关，蒙层 0.9→0.22），铺上壁纸后就是一大块黑。
-   这里把底色与蒙层都改成半透明、把打底封面提亮，保留浅色文字的可读性。 */
+/* 壁纸亮度可调。页头用当前主题的画布衬底，让文字与任意壁纸保持分离。 */
 .af-app-has-background .af-playlist-detail-header {
-  background: rgba(9, 13, 11, calc(0.42 * var(--af-app-bg-mask)));
-  backdrop-filter: blur(calc(var(--af-app-bg-blur) / 2));
+  background: color-mix(in srgb, var(--af-bg-page) calc(82% + 12% * var(--af-app-bg-mask, 1)), transparent);
+  backdrop-filter: blur(calc(var(--af-app-bg-blur, 0px) / 2));
+  padding: 20px;
+  border: 1px solid var(--af-border-primary);
+  border-radius: var(--af-radius-xl);
 }
-
-.af-app-has-background .af-playlist-detail-backdrop {
-  filter: blur(48px) saturate(1.15) brightness(0.85);
-}
-
-.af-app-has-background .af-playlist-detail-shade {
-  background:
-    linear-gradient(
-      90deg,
-      rgba(7, 11, 9, calc(0.5 * var(--af-app-bg-mask))) 0%,
-      rgba(7, 11, 9, calc(0.3 * var(--af-app-bg-mask))) 55%,
-      rgba(7, 11, 9, 0.08) 100%
-    ),
-    linear-gradient(0deg, rgba(7, 11, 9, calc(0.26 * var(--af-app-bg-mask))) 0%, transparent 60%);
-}
-
-/* 详情页头部：只有 info 需要抬到封面背景之上（返回键已移除，顶栏自带前进/后退） */
-.af-playlist-detail-header .af-playlist-detail-info {
-  position: relative;
-  z-index: 1;
-}
-
-.af-playlist-detail-header .af-playlist-detail-cover {
-  border-radius: var(--af-radius-lg);
-  /* 头部是深色封面底：容器本身也要透明，否则占位块下面透出一块浅色 */
-  background: rgba(255, 255, 255, 0.07);
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45);
-}
-
-.af-playlist-detail-header .af-playlist-detail-meta h1 {
-  color: #f8fafc;
-  font-size: clamp(28px, 3vw, 38px);
-  letter-spacing: -0.03em;
-  line-height: 1.12;
-}
-
-.af-playlist-detail-header .af-playlist-description,
-.af-playlist-detail-header .af-playlist-stats {
-  color: rgba(248, 250, 252, 0.72);
-}
-
-.af-playlist-detail-header .af-playlist-actions .af-btn-primary {
-  border-color: transparent;
-  background: var(--af-accent-primary);
-  color: var(--af-text-on-accent);
-  box-shadow: 0 6px 18px -8px rgba(var(--af-accent-primary-rgb), 0.6);
-}
-
-.af-playlist-detail-header .af-playlist-actions .af-btn-primary:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--af-accent-hover);
-  color: var(--af-text-on-accent);
-  box-shadow: 0 8px 22px -8px rgba(var(--af-accent-primary-rgb), 0.7);
-}
-
-.af-playlist-detail-header .af-playlist-actions .af-btn-secondary {
-  border-color: rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.10);
-  color: #f8fafc;
-}
-
-.af-playlist-detail-header .af-playlist-actions .af-btn-secondary:hover:not(:disabled) {
-  border-color: rgba(255, 255, 255, 0.34);
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-}
-
-/*
- * 头部自适应——用容器查询而不是媒体查询。
- *
- * 阈值按「头部实际可用宽度」标定（实测，见每条注释）：
- *   · 窗口 1360、右栏关闭 → 容器 1044px → 按桌面尺寸排版
- *   · 窗口 1360、右栏打开 → 容器 724px  → 收紧（原先这里会涨到 487px 高）
- *   · 窗口 900、右栏关闭 → 容器 584px  → 转为纵向
- * 原来的 @media (max-width: 900px) 只看窗口宽度，右栏挤压它感知不到。
- */
-@container detail (max-width: 780px) {
-  .af-playlist-detail-header {
-    padding: 22px 24px 24px;
-  }
-
-  .af-playlist-detail-header .af-playlist-detail-info {
-    gap: 20px;
-  }
-
-  .af-playlist-detail-header .af-playlist-detail-cover {
-    width: 152px;
-    height: 152px;
-  }
-
-  /* 标题降到 28px 才能在这个宽度下保持单行，操作按钮也才不会被挤成两排 */
-  .af-playlist-detail-header .af-playlist-detail-meta h1 {
-    font-size: 28px;
-  }
-}
-
-/* 再窄（窗口约 900 及以下）才改纵向：封面在上、信息在下 */
-@container detail (max-width: 620px) {
-  .af-playlist-detail-header .af-playlist-detail-info {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 16px;
-  }
-
-  .af-playlist-detail-header .af-playlist-detail-cover {
-    width: 132px;
-    height: 132px;
-  }
-}
-
-/* .af-back-btn 已随详情页返回键一起删除 —— 顶栏的前进/后退是唯一入口。
-   不要为详情页再加页内返回键：它会把头部顶出一条 50px 高的空白带。 */
 
 .af-playlist-detail-info {
   display: flex;
-  gap: 26px;
-  /*
-   * 顶端对齐，不是底部对齐。
-   *
-   * 曾经是 flex-end：封面与右侧文字块底部齐平，而文字块（标题 + 描述 + 统计
-   * + 操作行）比封面高得多，差额全堆在封面上方。实测右栏打开时封面顶部空白
-   * 达 109px（文字块 261px、封面 152px），看起来像封面被压到了角落。
-   * flex-start 让封面顶部与标题顶部精确对齐（h1 的 margin-top 为 0），
-   * 空白移到封面下方，那里本来就是留白区，不刺眼。
-   */
   align-items: flex-start;
+  gap: 24px;
 }
 
-.af-playlist-detail-meta {
-  flex: 1 1 0;
-  min-width: 0;
+.af-playlist-overview {
+  display: grid;
+  grid-template-columns: var(--af-detail-cover-size) minmax(0, 1fr);
+  grid-template-areas: 'cover meta' 'cover actions';
+  align-items: center;
+  gap: 16px 24px;
 }
 
 .af-playlist-detail-cover {
-  width: 196px;
-  height: 196px;
-  border-radius: var(--af-radius-xl);
+  flex: 0 0 auto;
+  width: var(--af-detail-cover-size);
+  aspect-ratio: 1;
   overflow: hidden;
-  background: var(--af-bg-secondary);
-  flex-shrink: 0;
+  border-radius: var(--af-radius-lg);
+  background: var(--af-bg-surface);
+  box-shadow: var(--af-shadow-md);
 }
 
+.af-playlist-overview > .af-playlist-detail-cover { grid-area: cover; }
+.af-playlist-overview > .af-playlist-detail-meta { grid-area: meta; align-self: end; }
+.af-playlist-overview > .af-playlist-actions { grid-area: actions; align-self: start; }
+
 .af-playlist-detail-cover img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
 .af-playlist-detail-cover .af-cover-placeholder {
+  display: grid;
+  place-items: center;
   width: 100%;
   height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  /* 头部是深色封面底：占位块用半透明白，避免一块亮色方块跳出来 */
-  color: rgba(248, 250, 252, 0.42);
-  background: rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  font-size: var(--af-font-size-sm);
+  color: var(--af-text-secondary);
+  background: var(--af-bg-surface);
+}
+
+.af-playlist-detail-meta {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .af-playlist-detail-meta h1 {
-  font-size: var(--af-font-size-3xl);
-  font-weight: 700;
+  margin: 0;
   color: var(--af-text-primary);
-  margin-bottom: 12px;
+  font-size: clamp(26px, 3.4cqi, 36px);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
 }
 
-.af-playlist-description {
-  font-size: var(--af-font-size-base);
+.af-playlist-byline,
+.af-playlist-description,
+.af-playlist-stats {
+  margin: 8px 0 0;
   color: var(--af-text-secondary);
-  margin-bottom: 12px;
+  font-size: var(--af-font-size-base);
   line-height: 1.5;
 }
 
-.af-playlist-stats {
-  font-size: var(--af-font-size-base);
+.af-playlist-byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.af-playlist-byline li:first-child {
+  color: var(--af-accent-ink);
+  font-weight: var(--af-font-weight-semibold);
+}
+
+.af-playlist-byline li + li::before {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  margin: 0 8px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--af-text-quaternary);
+}
+
+.af-playlist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.af-playlist-detail-meta > .af-playlist-actions { margin-top: 16px; }
+
+.af-playlist-actions .af-playlist-tool {
+  padding-inline: 10px;
+  background: transparent;
   color: var(--af-text-secondary);
-  margin-bottom: 24px;
 }
 
-/*
- * 简介的「展开 / 收起」触发器（ArtistDetailView 与 AlbumDetailView 共用）。
- *
- * 颜色、字号、内边距由两个视图各自的内联样式给出（它们跟详情页头部的
- * 深浅背景走，不是全局常量）；这里只补内联样式表达不了的 hover 与
- * 键盘焦点反馈，让这个按钮在鼠标与键盘下都可辨识。
- */
-.af-desc-toggle:hover {
-  text-decoration: underline;
+.af-playlist-actions .af-playlist-tool:hover:not(:disabled) {
+  background: var(--af-button-secondary-hover-bg);
+  color: var(--af-text-primary);
 }
 
-.af-desc-toggle:focus-visible {
+@container detail (max-width: 780px) {
+  .af-playlist-detail-header { --af-detail-cover-size: 116px; }
+  .af-playlist-detail-info { column-gap: 18px; }
+}
+
+@container detail (max-width: 620px) {
+  .af-playlist-detail-header { --af-detail-cover-size: 92px; }
+  .af-playlist-detail-info { flex-direction: column; align-items: flex-start; gap: 14px; }
+  .af-playlist-overview {
+    grid-template-areas: 'cover meta' 'actions actions';
+    align-items: center;
+  }
+  .af-playlist-overview > .af-playlist-detail-meta { align-self: center; }
+}
+
+.af-desc-toggle:hover { text-decoration: underline; }
+
+.af-desc-toggle:focus-visible,
+.af-daily-date-trigger:focus-visible {
   outline: 2px solid var(--af-border-focus);
   outline-offset: 2px;
-  border-radius: var(--af-radius-xs);
 }
 
-/*
- * 每日推荐的「推荐日期」控件。
- *
- * 它位于 .af-playlist-detail-header 里，而那个头部是固定深色渐变（#14181a → #121615，
- * 与主题无关），所以这里的文字和控件都按深色底配色，不跟 var(--af-bg-*) 走——
- * 否则浅色主题下会变成「深底上放一个白底控件 + 深灰标签」。
- * 展开列表已从原生 <select> 换成自绘菜单（见 components/ui/Select）。
- */
 .af-daily-history-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
-  color: rgba(248, 250, 252, 0.72);
+  margin-top: 12px;
+  color: var(--af-text-secondary);
   font-size: var(--af-font-size-sm);
-}
-
-.af-daily-history-label {
-  color: rgba(248, 250, 252, 0.72);
 }
 
 .af-daily-date-trigger {
@@ -1164,63 +1085,27 @@ button.af-playlist-card {
   gap: 8px;
   min-width: 148px;
   padding: 8px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid var(--af-border-primary);
   border-radius: var(--af-radius-sm);
-  background: rgba(255, 255, 255, 0.1);
-  color: #f8fafc;
+  background: var(--af-button-secondary-bg);
+  color: var(--af-text-primary);
   font-size: var(--af-font-size-sm);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition:
-    background var(--af-transition-fast),
-    border-color var(--af-transition-fast);
 }
 
-.af-daily-date-trigger:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.34);
-}
-
-.af-daily-date-trigger:focus-visible {
-  outline: 2px solid rgba(248, 250, 252, 0.65);
-  outline-offset: 2px;
-}
-
-.af-daily-date-trigger:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-/* 「返回今日」与日期触发器同一行；它不在 .af-playlist-actions 里，吃不到头部已有的
-   次级按钮覆盖，这里补上同一套深色底处理（数值与该覆盖保持一致） */
-.af-daily-history-controls .af-btn-secondary {
-  border-color: rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.1);
-  color: #f8fafc;
-}
-
-.af-daily-history-controls .af-btn-secondary:hover:not(:disabled) {
-  border-color: rgba(255, 255, 255, 0.34);
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-}
-
-.af-playlist-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
+.af-daily-date-trigger:hover:not(:disabled) { background: var(--af-button-secondary-hover-bg); }
+.af-daily-date-trigger:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .af-playlist-action-status {
-  margin: -20px 0 20px;
-  color: var(--af-text-tertiary);
+  margin: 0 0 12px;
+  color: var(--af-text-secondary);
   font-size: var(--af-font-size-sm);
 }
 
 /* 歌曲列表 */
 .af-playlist-songs {
-  margin-top: 32px;
+  margin-top: 12px;
   /*
    * 按「列表自身宽度」响应，而不是窗口宽度。
    *
@@ -1233,18 +1118,31 @@ button.af-playlist-card {
   container-name: songlist;
 }
 
-.af-song-list-header {
+.af-song-list-header,
+.af-song-list-row {
   display: grid;
   grid-template-columns: 34px minmax(0, 2.4fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 62px 132px;
+  align-items: center;
   gap: 12px;
-  height: 32px;
   padding: 0 10px;
+}
+
+.af-song-list-header {
+  height: 32px;
   border-bottom: 1px solid var(--af-border-secondary);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
+  font-size: var(--af-font-size-xs);
+  font-weight: var(--af-font-weight-semibold);
   color: var(--af-text-tertiary);
-  text-transform: uppercase;
+}
+
+.af-song-list-header > div {
+  color: inherit;
+  font-size: inherit;
+}
+
+.af-song-list-header .af-col-duration {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .af-song-list-body {
@@ -1300,16 +1198,11 @@ button.af-playlist-card {
 }
 
 .af-song-list-row {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 2.4fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 62px 132px;
-  gap: 12px;
+  position: relative;
   height: 52px;
-  padding: 0 10px;
   border-radius: var(--af-radius-md);
   cursor: pointer;
   transition: background var(--af-transition-fast);
-  align-items: center;
-  position: relative;
 }
 
 

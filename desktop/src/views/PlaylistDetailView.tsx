@@ -12,9 +12,8 @@ import { VirtualList } from '@/components/VirtualList';
 import { formatDuration } from '@/lib/utils';
 import { buildImportedPlaylistMarker } from '@/utils/shared';
 import { getPlaylistCover } from '@/utils/playlistCover';
-import { formatPlaylistSearchMeta } from '@/services/neteasePlaylistUtils';
 import { DETAIL_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
-import { shuffleItems, type MusicInfo, type PlaylistInfo, type SourceTag } from '@lx/core';
+import { formatPlayCount, shuffleItems, type MusicInfo, type PlaylistInfo, type SourceTag } from '@lx/core';
 import { Play, Shuffle, Trash2, Clock, Loader2, CornerDownRight, Bookmark, BookmarkCheck, BookmarkX, RefreshCw, LocateFixed, ListPlus, Download } from 'lucide-react';
 
 import { usePlayNextAction } from "@/hooks/usePlayNextAction";
@@ -178,7 +177,7 @@ export function PlaylistDetailView() {
   const resolvedPlaylist = localPlaylist
     ? localPlaylist
     : wyPlaylist
-      ? { id: wyPlaylist.id, name: wyPlaylist.name, songs: loadedSongs, createdAt: 0, updatedAt: 0, description: wyPlaylist.author ? `by ${wyPlaylist.author}` : undefined, cover: wyPlaylist.picUrl }
+      ? { id: wyPlaylist.id, name: wyPlaylist.name, songs: loadedSongs, createdAt: 0, updatedAt: 0, description: undefined, cover: wyPlaylist.picUrl }
       : remotePlaylistInfo
         ? {
             id: remotePlaylistInfo.id,
@@ -186,7 +185,7 @@ export function PlaylistDetailView() {
             songs: loadedSongs,
             createdAt: 0,
             updatedAt: 0,
-            description: remotePlaylistInfo.desc || (remotePlaylistInfo.author ? `by ${remotePlaylistInfo.author}` : undefined),
+            description: remotePlaylistInfo.desc,
             cover: remotePlaylistInfo.picUrl,
           }
       : null;
@@ -249,8 +248,11 @@ export function PlaylistDetailView() {
 
   // 未登录网易云时不显示「收藏到网易云账号」这类需要账号的操作；tx 等来源是收藏到本地歌单，与登录无关
   const remoteCollectNeedsWyAccount = remotePlaylistInfo?.source === "wy";
-  const remotePlaylistMeta = remotePlaylistInfo ? formatPlaylistSearchMeta(remotePlaylistInfo) : "--";
   const songs = playlist.songs;
+  const sourceLabel = localPlaylist ? '本地歌单' : remoteSource === 'tx' ? 'QQ 音乐' : '网易云音乐';
+  const author = wyPlaylist?.author || remotePlaylistInfo?.author;
+  const trackCount = wyPlaylist?.trackCount ?? remotePlaylistInfo?.trackCount ?? (isSongsLoading ? null : songs.length);
+  const playCount = formatPlayCount(remotePlaylistInfo?.playCount);
   const isPlayAllPending = pendingPlayAction === 'play-all';
   const isShufflePending = pendingPlayAction === 'shuffle';
 
@@ -390,14 +392,9 @@ export function PlaylistDetailView() {
 
   return (
     <div className="af-playlist-detail-view">
-      <div className="af-playlist-detail-header">
-        {playlistCoverUrl && (
-          <>
-            <img className="af-playlist-detail-backdrop" src={playlistCoverUrl} alt="" aria-hidden="true" />
-            <div className="af-playlist-detail-shade" aria-hidden="true" />
-          </>
-        )}
-        <div className="af-playlist-detail-info">
+      <header className="af-playlist-detail-header">
+        {playlistCoverUrl && <img className="af-playlist-detail-backdrop" src={playlistCoverUrl} alt="" aria-hidden="true" />}
+        <div className="af-playlist-detail-info af-playlist-overview">
           <div className="af-playlist-detail-cover">
             {playlistCoverUrl ? (
               <img src={playlistCoverUrl} alt={playlist.name} />
@@ -415,99 +412,84 @@ export function PlaylistDetailView() {
                 <button type="button" className="af-btn-secondary" onClick={handleRefreshSongs}>重试</button>
               </div>
             )}
-            {!isFavoritesPlaylist && !isWyPlaylist && playlist.description && (
-              <p className="af-playlist-description">{playlist.description}</p>
-            )}
-            {isWyPlaylist && wyPlaylist && (
-              <p className="af-playlist-description">by {wyPlaylist.author}{wyPlaylist.trackCount != null && ` · ${wyPlaylist.trackCount} 首`}</p>
-            )}
-            {isRemotePlaylist && remotePlaylistInfo && (
-              <p className="af-playlist-description">
-                {remotePlaylistInfo.author ? `by ${remotePlaylistInfo.author}` : remotePlaylistInfo.source.toUpperCase()}
-                {remotePlaylistMeta !== "--" && ` · ${remotePlaylistMeta}`}
-              </p>
-            )}
-            {!isWyPlaylist && (
-              <p className="af-playlist-stats">
-                {songs.length} 首歌曲
-                {!isFavoritesPlaylist && playlist.createdAt > 0 && (
-                  <>
-                    {' · '}
-                    创建于 {new Date(playlist.createdAt).toLocaleDateString('zh-CN')}
-                  </>
-                )}
-              </p>
-            )}
+            <ul className="af-playlist-byline" aria-label="歌单信息">
+              <li>{sourceLabel}</li>
+              {author && <li>{author}</li>}
+              {trackCount != null && <li>{trackCount} 首歌曲</li>}
+              {playCount && <li>{playCount}次播放</li>}
+              {playlist.createdAt > 0 && <li>创建于 {new Date(playlist.createdAt).toLocaleDateString('zh-CN')}</li>}
+            </ul>
+            {playlist.description && <p className="af-playlist-description">{playlist.description}</p>}
+          </div>
 
-            <div className="af-playlist-actions">
+          <div className="af-playlist-actions">
+            <button
+              className="af-btn-primary"
+              onClick={handlePlayAll}
+              disabled={songs.length === 0 || isPlayAllPending}
+            >
+              {isPlayAllPending ? <Loader2 size={16} className="af-spin" /> : <Play size={16} fill="currentColor" />}
+              <span>{isPlayAllPending ? '加载中' : '播放全部'}</span>
+            </button>
+            <button
+              className="af-btn-secondary"
+              onClick={handleShufflePlay}
+              disabled={songs.length === 0 || isShufflePending}
+            >
+              {isShufflePending ? <Loader2 size={16} className="af-spin" /> : <Shuffle size={16} />}
+              <span>{isShufflePending ? '加载中' : '随机播放'}</span>
+            </button>
+            <button
+              className="af-btn-secondary af-playlist-tool"
+              onClick={handleLocateCurrentSong}
+              disabled={songs.length === 0}
+              title={currentSongIndex >= 0 ? '定位当前播放歌曲' : '定位当前播放'}
+            >
+              <LocateFixed size={16} />
+              <span>定位</span>
+            </button>
+            {isAsyncPlaylist && (
               <button
-                className="af-btn-primary"
-                onClick={handlePlayAll}
-                disabled={songs.length === 0 || isPlayAllPending}
+                className="af-btn-secondary af-playlist-tool"
+                onClick={handleRefreshSongs}
+                disabled={isRefreshing || isSongsLoading}
+                title={isWyPlaylist ? "重新从网易云拉取最新歌单内容" : "重新拉取最新歌单内容"}
               >
-                {isPlayAllPending ? <Loader2 size={16} className="af-spin" /> : <Play size={16} fill="currentColor" />}
-                <span>{isPlayAllPending ? '加载中' : '播放全部'}</span>
+                <RefreshCw size={16} className={isRefreshing ? 'af-spin' : ''} />
+                <span>{isRefreshing ? '刷新中' : '刷新'}</span>
               </button>
+            )}
+            {isRemotePlaylist && remotePlaylistInfo && (!remoteCollectNeedsWyAccount || !!wyAccount) && (
               <button
                 className="af-btn-secondary"
-                onClick={handleShufflePlay}
-                disabled={songs.length === 0 || isShufflePending}
+                onClick={() => { void handleCollectRemotePlaylist(); }}
+                disabled={wyActionPending || isRemoteCollected}
+                title={isRemoteCollected ? '已收藏' : remoteCollectLabel}
               >
-                {isShufflePending ? <Loader2 size={16} className="af-spin" /> : <Shuffle size={16} />}
-                <span>{isShufflePending ? '加载中' : '随机播放'}</span>
+                {isRemoteCollected ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
+                <span>
+                  {wyActionPending
+                    ? '处理中'
+                    : isRemoteCollected
+                      ? '已收藏'
+                      : remoteCollectLabel}
+                </span>
               </button>
+            )}
+            {isWySubscribed && (
               <button
                 className="af-btn-secondary"
-                onClick={handleLocateCurrentSong}
-                disabled={songs.length === 0}
-                title={currentSongIndex >= 0 ? '定位当前播放歌曲' : '定位当前播放'}
+                onClick={handleUnsubscribe}
+                disabled={wyActionPending}
+                title="取消收藏该歌单"
               >
-                <LocateFixed size={16} />
-                <span>定位</span>
+                <BookmarkX size={16} />
+                <span>{wyActionPending ? '处理中' : '取消收藏'}</span>
               </button>
-              {isAsyncPlaylist && (
-                <button
-                  className="af-btn-secondary"
-                  onClick={handleRefreshSongs}
-                  disabled={isRefreshing || isSongsLoading}
-                  title={isWyPlaylist ? "重新从网易云拉取最新歌单内容" : "重新拉取最新歌单内容"}
-                >
-                  <RefreshCw size={16} className={isRefreshing ? 'af-spin' : ''} />
-                  <span>{isRefreshing ? '刷新中' : '刷新'}</span>
-                </button>
-              )}
-              {isRemotePlaylist && remotePlaylistInfo && (!remoteCollectNeedsWyAccount || !!wyAccount) && (
-                <button
-                  className="af-btn-secondary"
-                  onClick={() => { void handleCollectRemotePlaylist(); }}
-                  disabled={wyActionPending || isRemoteCollected}
-                  title={isRemoteCollected ? '已收藏' : remoteCollectLabel}
-                >
-                  {isRemoteCollected ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
-                  <span>
-                    {wyActionPending
-                      ? '处理中'
-                      : isRemoteCollected
-                        ? '已收藏'
-                        : remoteCollectLabel}
-                  </span>
-                </button>
-              )}
-              {isWySubscribed && (
-                <button
-                  className="af-btn-secondary"
-                  onClick={handleUnsubscribe}
-                  disabled={wyActionPending}
-                  title="取消收藏该歌单"
-                >
-                  <BookmarkX size={16} />
-                  <span>{wyActionPending ? '处理中' : '取消收藏'}</span>
-                </button>
-              )}
-            </div>
+            )}
           </div>
         </div>
-      </div>
+      </header>
 
       {actionStatus && <p className="af-playlist-action-status">{actionStatus}</p>}
 

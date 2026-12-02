@@ -437,6 +437,25 @@ describe('歌单来源、身份及请求代次', () => {
     expect(page()).not.toContain('正在加载歌曲');
   });
 
+  it('歌单页头把来源、作者和远端总数各展示一次', async () => {
+    useWyAccountStore.setState({ playlists: [{ id: 'owned', name: '[喜欢]', author: '温水-o', subscribed: false, trackCount: 412 }] });
+    api.accountSongs.mockResolvedValueOnce([song('First')]);
+    await mount('/playlist/owned');
+    expect(renderer!.root.findByType('h1').children).toEqual(['[喜欢]']);
+    const byline = renderer!.root.findByProps({ 'aria-label': '歌单信息' });
+    expect(byline.findAllByType('li').map(text)).toEqual(['网易云音乐', '温水-o', '412 首歌曲']);
+  });
+
+  it('在线歌单总数未知时，加载完成前不把它显示成空歌单', async () => {
+    const pending = deferred<MusicInfo[]>();
+    api.remote.mockReturnValueOnce(pending.promise);
+    await mount('/playlist/remote?source=tx');
+    const byline = () => renderer!.root.findByProps({ 'aria-label': '歌单信息' }).findAllByType('li').map(text);
+    expect(byline()).toEqual(['QQ 音乐']);
+    await act(async () => { pending.resolve([]); });
+    expect(byline()).toEqual(['QQ 音乐', '0 首歌曲']);
+  });
+
   it('同一个 ID 切换 account/remote/local，各自仅展示当前来源歌曲', async () => {
     const owned = deferred<MusicInfo[]>();
     api.accountSongs.mockImplementationOnce(() => owned.promise);
