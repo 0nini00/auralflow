@@ -58,7 +58,6 @@ export function HomeView() {
       {featured && featuredCover ? (
         <section className="af-home-featured">
           <img className="af-home-featured-art" src={featuredCover} alt="" aria-hidden="true" />
-          <div className="af-home-featured-shade" aria-hidden="true" />
           <div className="af-home-featured-copy">
             <span className="af-home-eyebrow">今日精选</span>
             <h1 className="af-home-featured-title" title={featured.name}>

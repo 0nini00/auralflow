@@ -200,6 +200,7 @@
   /* 与其它页面共用同一条主干线（见 theme.css 的 --af-content-max） */
   max-width: var(--af-content-max);
   margin: 0;
+  container: home / inline-size;
 }
 
 /* 没有推荐数据时的兜底 hero：一张干净的表面，不抢主推的位置 */
@@ -216,41 +217,40 @@
   box-shadow: var(--af-shadow-sm);
 }
 
-/* 封面驱动的首页主推：模糊封面铺底 + 深色遮罩保证文字对比度，
-   右侧保留一张清晰封面。主推只承担“今天先听这张”的入口，不重复出现在下方网格。 */
+/* 主推与详情页使用同一套主题表面，浅色下直接融入画布。 */
 .af-home-featured {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 32px;
-  min-height: 272px;
-  padding: 0 34px;
-  overflow: hidden;
-  border-radius: var(--af-radius-xl);
-  background: #101513;
+  padding: 8px 0 24px;
+  border-bottom: 1px solid var(--af-border-primary);
   isolation: isolate;
 }
 
 .af-home-featured-art {
+  display: none;
+}
+
+[data-theme="dark"] .af-home-featured {
+  padding: 24px;
+  overflow: hidden;
+  border: 1px solid var(--af-border-primary);
+  border-radius: var(--af-radius-xl);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--af-accent-primary) 9%, var(--af-bg-page)), var(--af-bg-page) 75%);
+}
+
+[data-theme="dark"] .af-home-featured-art {
+  display: block;
   position: absolute;
   inset: -12%;
-  z-index: -3;
+  z-index: -1;
   width: 124%;
   height: 124%;
   object-fit: cover;
-  filter: blur(48px) saturate(1.15) brightness(0.55);
-  transform: scale(1.08);
-  pointer-events: none;
-}
-
-.af-home-featured-shade {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  background:
-    linear-gradient(90deg, rgba(7, 11, 9, 0.88) 0%, rgba(7, 11, 9, 0.62) 48%, rgba(7, 11, 9, 0.18) 100%),
-    linear-gradient(0deg, rgba(7, 11, 9, 0.5) 0%, transparent 60%);
+  filter: blur(48px);
+  opacity: 0.16;
   pointer-events: none;
 }
 
@@ -263,10 +263,10 @@
 
 .af-home-featured-title {
   margin: 10px 0 10px;
-  color: #f8fafc;
-  font-size: clamp(24px, 2.5vw, 34px);
+  color: var(--af-text-primary);
+  font-size: clamp(24px, 3.2cqi, 32px);
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.25;
   letter-spacing: -0.03em;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -275,8 +275,8 @@
 }
 
 .af-home-featured-meta {
-  color: rgba(248, 250, 252, 0.72);
-  font-size: 13px;
+  color: var(--af-text-secondary);
+  font-size: var(--af-font-size-sm);
 }
 
 .af-home-featured-actions {
@@ -288,41 +288,17 @@
 }
 
 .af-home-featured .af-home-eyebrow {
-  color: rgba(248, 250, 252, 0.68);
-}
-
-.af-home-featured .af-home-primary-action {
-  border-color: transparent;
-  background: var(--af-accent-primary);
-  color: var(--af-text-on-accent);
-  box-shadow: 0 6px 18px -8px rgba(var(--af-accent-primary-rgb), 0.6);
-}
-
-.af-home-featured .af-home-primary-action:hover:not(:disabled) {
-  background: var(--af-accent-hover);
-  box-shadow: 0 8px 22px -8px rgba(var(--af-accent-primary-rgb), 0.7);
-}
-
-.af-home-featured .af-home-secondary-action {
-  border-color: rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.10);
-  color: #f8fafc;
-  backdrop-filter: blur(8px);
-}
-
-.af-home-featured .af-home-secondary-action:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.34);
+  margin-bottom: 0;
 }
 
 .af-home-featured-cover {
   position: relative;
   z-index: 1;
-  width: 184px;
-  height: 184px;
+  width: clamp(136px, 18cqi, 176px);
+  aspect-ratio: 1;
   object-fit: cover;
   border-radius: var(--af-radius-lg);
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--af-shadow-md);
 }
 
 /* 没有推荐数据时的兜底 hero：同样去掉描边与阴影，靠表面渐变分层。 */
@@ -360,10 +336,19 @@
   max-width: none;
 }
 
-@media (max-width: 1100px) {
+@container home (max-width: 620px) {
+  .af-home-featured {
+    gap: 20px;
+  }
+
+  .af-home-featured-cover {
+    width: 112px;
+  }
+}
+
+@container home (max-width: 420px) {
   .af-home-featured {
     grid-template-columns: minmax(0, 1fr);
-    padding: 0 26px;
   }
 
   .af-home-featured-cover {
@@ -383,27 +368,13 @@
   background: rgba(15, 23, 42, 0.16);
 }
 
-/* 主推卡片（.af-home-featured）是「封面打底 + 深色蒙层」的有意设计：底色写死 #101513，
-   蒙层是 0.88→0.18 的黑渐变。壁纸模式下它就成了一块纯黑，所以这里把底色换成半透明、
-   把蒙层压薄、并把打底封面的压暗从 0.55 提到 0.8——文字仍是浅色，可读性靠半透明底兜。 */
+/* 自定义壁纸下保留主题底衬，文字不直接落在明暗不定的图片上。 */
 .af-app-has-background .af-home-featured {
-  background: rgba(9, 13, 11, calc(0.42 * var(--af-app-bg-mask)));
-  backdrop-filter: blur(calc(var(--af-app-bg-blur) / 2));
-}
-
-.af-app-has-background .af-home-featured-art {
-  filter: blur(48px) saturate(1.15) brightness(0.85);
-}
-
-.af-app-has-background .af-home-featured-shade {
-  background:
-    linear-gradient(
-      90deg,
-      rgba(7, 11, 9, calc(0.5 * var(--af-app-bg-mask))) 0%,
-      rgba(7, 11, 9, calc(0.3 * var(--af-app-bg-mask))) 48%,
-      rgba(7, 11, 9, 0.08) 100%
-    ),
-    linear-gradient(0deg, rgba(7, 11, 9, calc(0.26 * var(--af-app-bg-mask))) 0%, transparent 60%);
+  padding: 24px;
+  border: 1px solid var(--af-border-primary);
+  border-radius: var(--af-radius-xl);
+  background: color-mix(in srgb, var(--af-bg-page) calc(82% + 12% * var(--af-app-bg-mask, 1)), transparent);
+  backdrop-filter: blur(calc(var(--af-app-bg-blur, 0px) / 2));
 }
 
 .af-app-has-background .af-section-action,
