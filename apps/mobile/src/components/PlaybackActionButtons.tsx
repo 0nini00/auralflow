@@ -15,7 +15,7 @@ export interface PlaybackExtraAction {
 
 export interface PlaybackActionButtonsProps {
   /**
-   * 三键组是否可见（歌曲数为 0 时隐藏）。也兼容 playlist 场景的 detailActions.show。
+   * 播放三键组是否可见；歌单管理等 extraActions 不受歌曲数影响。
    */
   show: boolean;
   playAllLabel: string;
@@ -61,38 +61,42 @@ export function PlaybackActionButtons({
   dense = false,
   style,
 }: PlaybackActionButtonsProps) {
-  if (!show) return null;
+  if (!show && extraActions.length === 0) return null;
 
   return (
     <View style={[styles.row, dense && styles.rowDense, style]}>
-      <ActionButton
-        label={playAllLabel}
-        count={playAllCount}
-        variant="brand"
-        shrink
-        dense={dense}
-        loading={playAllBusy}
-        onPress={onPlayAll}
-        accessibilityLabel={playAllLabel}
-      />
-      <ActionButton
-        label={shuffleLabel}
-        variant="secondary"
-        shrink
-        dense={dense}
-        loading={shuffleBusy}
-        onPress={onShuffle}
-        accessibilityLabel={shuffleLabel}
-      />
-      <ActionButton
-        label={locateLabel}
-        variant="secondary"
-        shrink
-        dense={dense}
-        disabled={!canLocateCurrentSong}
-        onPress={onLocate}
-        accessibilityLabel={locateLabel}
-      />
+      {show && (
+        <>
+          <ActionButton
+            label={playAllLabel}
+            count={playAllCount}
+            variant="brand"
+            shrink
+            dense={dense}
+            loading={playAllBusy}
+            onPress={onPlayAll}
+            accessibilityLabel={playAllLabel}
+          />
+          <ActionButton
+            label={shuffleLabel}
+            variant="secondary"
+            shrink
+            dense={dense}
+            loading={shuffleBusy}
+            onPress={onShuffle}
+            accessibilityLabel={shuffleLabel}
+          />
+          <ActionButton
+            label={locateLabel}
+            variant="secondary"
+            shrink
+            dense={dense}
+            disabled={!canLocateCurrentSong}
+            onPress={onLocate}
+            accessibilityLabel={locateLabel}
+          />
+        </>
+      )}
       {extraActions.map((action) => (
         <ActionButton
           key={action.label}

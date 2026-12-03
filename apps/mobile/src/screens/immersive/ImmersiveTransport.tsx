@@ -44,6 +44,7 @@ export interface ImmersiveTransportProps {
   queueLabel: string;
   isLiked: boolean;
   onToggleLike: () => void;
+  onAddToPlaylist?: () => void;
   canShowComments: boolean;
   onOpenComments: () => void;
   onOpenDownload?: () => void;
@@ -114,6 +115,7 @@ export function ImmersiveTransport({
   queueLabel,
   isLiked,
   onToggleLike,
+  onAddToPlaylist,
   canShowComments,
   onOpenComments,
   onOpenDownload,
@@ -249,8 +251,8 @@ export function ImmersiveTransport({
           size="sm"
           tone="strong"
           selected={isLiked}
-          onPress={onToggleLike}
-          accessibilityLabel={isLiked ? "取消喜欢" : "喜欢"}
+          onPress={onAddToPlaylist ?? onToggleLike}
+          accessibilityLabel={onAddToPlaylist ? "添加到歌单" : isLiked ? "取消喜欢" : "喜欢"}
           render={({ size }) => (
             <Heart size={size} color={isLiked ? palette.primaryInk : palette.text} fill={isLiked ? palette.primaryInk : "none"} />
           )}

@@ -7,6 +7,8 @@ import {
   buildNeteasePcCookie,
   buildWyWeapiRequest,
   changeWyPlaylistTracks,
+  changeWyPlaylistSubscription,
+  deleteWyPlaylistRemote,
   extractWyCsrfToken,
   type MusicInfo,
   type PlaylistInfo,
@@ -14,7 +16,6 @@ import {
 import { mapWyTrackToMusicInfo } from "./wyMusicMapper";
 import { weapi } from "@/services/weapi";
 import { fetchWithTimeout } from "@/utils/fetchWithTimeout";
-import { buildWyPlaylistSubscribeRequest } from "./wyPlaylistSubscribeModel";
 
 /**
  * 网易云歌单信息（扩展）
@@ -348,11 +349,9 @@ export async function subscribePlaylist(playlistId: string, subscribe: boolean):
     throw new Error("未登录");
   }
 
-  const request = buildWyPlaylistSubscribeRequest(playlistId, subscribe);
-  const data = await postWyWeapi(request.path, request.payload, cookie);
-  if (data.code !== 200) {
-    throw new Error(String(data.message || "网易云歌单收藏失败"));
-  }
+  await changeWyPlaylistSubscription(playlistId, subscribe, (path, payload, options) =>
+    postWyWeapi(path, payload, cookie, options),
+  );
 }
 
 async function manipulatePlaylistTracks(
@@ -578,10 +577,9 @@ export async function updateWyPlaylistInfo(
 export async function deleteWyPlaylist(playlistId: string): Promise<void> {
   const cookie = await getWyCookie();
   if (!cookie) throw new Error("未登录");
-  const data = await postWyWeapi("/playlist/delete", { ids: `[${playlistId}]` }, cookie);
-  if (data.code !== 200) {
-    throw new Error(String(data.message || "删除歌单失败"));
-  }
+  await deleteWyPlaylistRemote(playlistId, (path, payload, options) =>
+    postWyWeapi(path, payload, cookie, options),
+  );
 }
 
 // ---------------------------------------------------------------------------

@@ -108,7 +108,7 @@ export function useImmersiveController({ visible, onClose }: UseImmersiveControl
 
   const setChineseConversion = useLyricSettingsStore((s) => s.setChineseConversion);
 
-  // 心形 = 本地收藏（对齐桌面端 favoritesStore），不再调用网易云红心接口
+  // 图标展示本地喜欢状态；横屏点击仍直接切换本地收藏。
   const isLiked = useFavoritesStore((s) => s.isFavorite(currentSong));
   const toggleFavorite = useFavoritesStore((s) => s.toggleFavorite);
 
@@ -126,8 +126,6 @@ export function useImmersiveController({ visible, onClose }: UseImmersiveControl
   const [customMinutes, setCustomMinutes] = useState("");
 
   const [customSongCount, setCustomSongCount] = useState("");
-
-  const [addToPlaylistVisible, setAddToPlaylistVisible] = useState(false);
 
   const [coverMenuVisible, setCoverMenuVisible] = useState(false);
 
@@ -469,8 +467,6 @@ export function useImmersiveController({ visible, onClose }: UseImmersiveControl
     isLyricsPage,
     currentPage,
     setCurrentPage,
-    addToPlaylistVisible,
-    setAddToPlaylistVisible,
     coverMenuVisible,
     openCoverMenu,
     closeCoverMenu,

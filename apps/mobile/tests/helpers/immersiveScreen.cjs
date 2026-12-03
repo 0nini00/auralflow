@@ -29,7 +29,7 @@ async function createImmersiveScreen(t, options = {}) {
     'react-native': {
       View: 'View', ScrollView: 'ScrollView', StatusBar: 'StatusBar', Pressable: 'Pressable', Text: 'Text',
       StyleSheet: { create: value => value, absoluteFill: { position: 'absolute', inset: 0 } },
-      useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
+      useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, ...options.dimensions }),
       AppState: { addEventListener: () => ({ remove() {} }) },
       BackHandler: { addEventListener: (_event, handler) => {
         backHandlers.add(handler);
@@ -58,7 +58,7 @@ async function createImmersiveScreen(t, options = {}) {
     },
     '@/navigation/navigationRef': options.navigation ?? {},
   };
-  for (const name of ['LyricView', 'SheetFrame', 'Touchable', 'CachedImage', 'MiniLyric', 'DownloadQualityModal']) {
+  for (const name of ['LyricView', 'SheetFrame', 'Touchable', 'CachedImage', 'MiniLyric', 'DownloadQualityModal', 'AddToLocalPlaylistModal']) {
     mocks[`@/components/${name}`] = { [name]: name };
   }
   for (const name of ['ImmersiveTopBar', 'ImmersiveTransport', 'ImmersiveMoreMenu', 'ImmersiveCommentsSheet',

@@ -14,7 +14,9 @@ import { searchResultCache } from '../src/services/search/searchResultCache';
 const api = vi.hoisted(() => ({
   wySearch: vi.fn(), txSearch: vi.fn(), remote: vi.fn(), fm: vi.fn(),
   accountSongs: vi.fn(), accountRefresh: vi.fn(), subscribe: vi.fn(), remove: vi.fn(),
+  deletePlaylist: vi.fn(), confirm: vi.fn(),
 }));
+vi.mock('@/components/ui/ConfirmDialog', () => ({ confirmAction: api.confirm }));
 vi.mock('@/services/sources', () => ({ registry: { get: (source: string) => ({
   id: source,
   supportedSearchTypes: ['song', 'playlist', 'singer', 'album'],
@@ -32,7 +34,7 @@ vi.mock('@/stores/wyAccountStore', async () => {
   const { create } = await import('zustand');
   return { useWyAccountStore: create(() => ({ account: null, isLoaded: true, playlists: [],
     getPlaylistSongs: api.accountSongs, refreshPlaylistSongs: api.accountRefresh,
-    setSubscribed: api.subscribe, removeTracks: api.remove,
+    setSubscribed: api.subscribe, removeTracks: api.remove, deletePlaylist: api.deletePlaylist,
   })) };
 });
 vi.mock('@/stores/playerStore', async () => {
@@ -82,6 +84,7 @@ async function mount(path: string) {
       <Route path="/search" element={<SearchView />} />
       <Route path="/fm" element={<PersonalFmView />} />
       <Route path="/playlist/:id" element={<PlaylistDetailView />} />
+      <Route path="/playlists" element={<h1>歌单列表</h1>} />
     </Routes>
   </MemoryRouter>); });
 }
@@ -109,9 +112,11 @@ beforeEach(() => {
   api.remote.mockReset().mockResolvedValue([]);
   api.accountSongs.mockReset().mockResolvedValue([]);
   api.accountRefresh.mockReset().mockResolvedValue([]);
+  api.deletePlaylist.mockReset().mockResolvedValue(undefined);
+  api.confirm.mockReset().mockResolvedValue(true);
   api.fm.mockReset().mockImplementation(() => new Promise(() => {}));
   useWyAccountStore.setState({ account: account('user-A'), isLoaded: true, playlists: [
-    { id: 'owned', name: 'Owned playlist', subscribed: false },
+    { id: 'owned', name: 'Owned playlist', subscribed: false, creator: { userId: 'user-A', nickname: 'A' } },
   ] as any });
   usePlaylistStore.setState({ playlists: [{ id: 'local', name: 'Local playlist', songs: [song('Local-song')], createdAt: 0, updatedAt: 0 }] as any });
   usePlayerStore.setState({ current: song('External-song'), status: 'paused', fmMode: false });
@@ -354,6 +359,161 @@ describe('FM 初始化请求生命周期', () => {
     expect(api.fm).toHaveBeenCalledTimes(2);
   });
 
+});
+
+describe('网易云自建歌单删除入口', () => {
+  it.each([{ songs: [] }, { songs: [song('Owned-song')] }])('本人歌单无论是否有歌曲均可删除', async ({ songs }) => {
+    api.accountSongs.mockResolvedValue(songs);
+    await mount('/playlist/owned');
+    expect(button('删除歌单')).toBeDefined();
+    expect(button('取消收藏')).toBeUndefined();
+  });
+
+  it('等待确认和服务端成功后才返回歌单列表，处理中不能重复删除', async () => {
+    const confirmation = deferred<boolean>(), deletion = deferred<void>();
+    api.confirm.mockImplementationOnce(() => confirmation.promise);
+    api.deletePlaylist.mockImplementationOnce(() => deletion.promise);
+    api.accountSongs.mockResolvedValue([song('Owned-song')]);
+    await mount('/playlist/owned');
+    await click('删除歌单');
+    expect(api.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: '删除歌单', message: expect.stringContaining('Owned playlist'), danger: true,
+    }));
+    expect(api.deletePlaylist).not.toHaveBeenCalled();
+    await act(async () => { confirmation.resolve(true); });
+    expect(api.deletePlaylist).toHaveBeenCalledExactlyOnceWith('owned');
+    const pendingButton = button('处理中');
+    expect(pendingButton.props.disabled).toBe(true);
+    await act(async () => { pendingButton.props.onClick(); });
+    expect(api.confirm).toHaveBeenCalledTimes(1);
+    expect(api.deletePlaylist).toHaveBeenCalledTimes(1);
+    expect(page()).toContain('Owned-song');
+    expect(page()).not.toContain('歌单列表');
+    await act(async () => { deletion.resolve(); });
+    expect(page()).toBe('歌单列表');
+  });
+
+  it('取消确认时不删除、不跳转', async () => {
+    api.confirm.mockResolvedValueOnce(false);
+    await mount('/playlist/owned');
+    await click('删除歌单');
+    expect(api.deletePlaylist).not.toHaveBeenCalled();
+    expect(page()).toContain('Owned playlist');
+    expect(button('删除歌单').props.disabled).toBe(false);
+  });
+
+  it('删除失败显示原始错误、保留歌曲并允许重试', async () => {
+    api.deletePlaylist.mockRejectedValueOnce(new Error('服务器拒绝删除'));
+    api.accountSongs.mockResolvedValue([song('Kept-song')]);
+    await mount('/playlist/owned');
+    await click('删除歌单');
+    expect(page()).toContain('删除失败：服务器拒绝删除');
+    expect(page()).toContain('Kept-song');
+    expect(button('删除歌单').props.disabled).toBe(false);
+    expect(page()).not.toContain('歌单列表');
+    await click('删除歌单');
+    expect(api.deletePlaylist).toHaveBeenCalledTimes(2);
+    expect(page()).toBe('歌单列表');
+  });
+
+  it('账号切换后旧删除被 store 拒绝时，不跳走新账号当前页面', async () => {
+    const deletion = deferred<void>();
+    api.deletePlaylist.mockImplementationOnce(() => deletion.promise);
+    await mount('/playlist/owned');
+    await click('删除歌单');
+    await act(async () => {
+      useWyAccountStore.setState({ account: account('user-B'), playlists: [{
+        id: 'owned', name: 'B-playlist', author: 'B', subscribed: false,
+        creator: { userId: 'user-B', nickname: 'B' },
+      }] });
+    });
+    await act(async () => { deletion.reject(new Error('网易云账号已变更，请重新加载歌单')); });
+    expect(page()).toContain('B-playlist');
+    expect(page()).not.toContain('网易云账号已变更，请重新加载歌单');
+    expect(page()).not.toContain('歌单列表');
+  });
+
+  it.each([
+    ['默认喜欢歌单', { specialType: 5 }],
+    ['收藏歌单', { subscribed: true }],
+    ['他人歌单', { creator: { userId: 'user-B', nickname: 'B' } }],
+    ['未知归属', { creator: undefined }],
+  ])('%s 不显示在线删除入口', async (_label, changes) => {
+    const owned = useWyAccountStore.getState().playlists[0];
+    useWyAccountStore.setState({ playlists: [{ ...owned, ...changes }] });
+    await mount('/playlist/owned');
+    expect(button('删除歌单')).toBeUndefined();
+  });
+
+  it('未登录不显示在线删除入口', async () => {
+    useWyAccountStore.setState({ account: null });
+    await mount('/playlist/owned');
+    expect(button('删除歌单')).toBeUndefined();
+  });
+
+  it.each(['/playlist/local', '/playlist/owned?source=tx', '/playlist/unknown?source=wy'])(
+    '%s 不因 ID 或收藏标记得到在线删除入口', async (path) => {
+      await mount(path);
+      expect(button('删除歌单')).toBeUndefined();
+    },
+  );
+
+  it('从远程网易云入口打开已确认归属的歌单也可删除', async () => {
+    await mount('/playlist/owned?source=wy');
+    await click('删除歌单');
+    expect(api.deletePlaylist).toHaveBeenCalledExactlyOnceWith('owned');
+    expect(page()).toBe('歌单列表');
+  });
+
+  it('本人歌单缺少收藏标记仍提供删除入口', async () => {
+    const owned = useWyAccountStore.getState().playlists[0];
+    useWyAccountStore.setState({ playlists: [{ ...owned, subscribed: undefined }] as any });
+    await mount('/playlist/owned');
+    expect(button('删除歌单')).toBeDefined();
+  });
+
+  it.each(['delete', 'unsubscribe'] as const)('%s 等待期间切换歌单，迟到成功不能跳离新页面', async (operation) => {
+    const pending = deferred<void>();
+    const target = useWyAccountStore.getState().playlists[0];
+    useWyAccountStore.setState({ playlists: [
+      { ...target, subscribed: operation === 'unsubscribe' },
+      { ...target, id: 'other', name: 'Other playlist' },
+    ] });
+    const write = operation === 'delete' ? api.deletePlaylist : api.subscribe;
+    write.mockImplementationOnce(() => pending.promise);
+    await mount('/playlist/owned');
+    await click(operation === 'delete' ? '删除歌单' : '取消收藏');
+    await go('/playlist/other');
+    expect(button('删除歌单').props.disabled).toBe(false);
+    await act(async () => { pending.resolve(); });
+    expect(page()).toContain('Other playlist');
+    expect(page()).not.toContain('歌单列表');
+  });
+
+  it('旧删除失败不能污染新页面，也不能结束新页面的删除等待', async () => {
+    const old = deferred<void>(), current = deferred<void>();
+    const target = useWyAccountStore.getState().playlists[0];
+    useWyAccountStore.setState({ playlists: [target, { ...target, id: 'other', name: 'Other playlist' }] });
+    api.deletePlaylist.mockImplementationOnce(() => old.promise).mockImplementationOnce(() => current.promise);
+    await mount('/playlist/owned'); await click('删除歌单');
+    await go('/playlist/other'); await click('删除歌单');
+    await act(async () => { old.reject(new Error('old failure')); });
+    expect(page()).toContain('Other playlist');
+    expect(page()).not.toContain('old failure');
+    expect(button('处理中').props.disabled).toBe(true);
+    await act(async () => { current.resolve(); });
+    expect(page()).toBe('歌单列表');
+  });
+
+  it('确认框等待期间离开详情页，迟到确认不能发出删除请求', async () => {
+    const pending = deferred<boolean>();
+    api.confirm.mockImplementationOnce(() => pending.promise);
+    await mount('/playlist/owned'); await click('删除歌单');
+    await go('/playlists');
+    await act(async () => { pending.resolve(true); });
+    expect(api.deletePlaylist).not.toHaveBeenCalled();
+    expect(page()).toBe('歌单列表');
+  });
 });
 
 describe('歌单来源、身份及请求代次', () => {

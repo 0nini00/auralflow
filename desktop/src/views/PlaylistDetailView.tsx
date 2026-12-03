@@ -13,7 +13,7 @@ import { formatDuration } from '@/lib/utils';
 import { buildImportedPlaylistMarker } from '@/utils/shared';
 import { getPlaylistCover } from '@/utils/playlistCover';
 import { DETAIL_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
-import { formatPlayCount, shuffleItems, type MusicInfo, type PlaylistInfo, type SourceTag } from '@lx/core';
+import { canDeleteWyPlaylist, formatPlayCount, shuffleItems, type MusicInfo, type PlaylistInfo, type SourceTag } from '@lx/core';
 import { Play, Shuffle, Trash2, Clock, Loader2, CornerDownRight, Bookmark, BookmarkCheck, BookmarkX, RefreshCw, LocateFixed, ListPlus, Download } from 'lucide-react';
 
 import { usePlayNextAction } from "@/hooks/usePlayNextAction";
@@ -60,10 +60,12 @@ export function PlaylistDetailView() {
   const wyRefreshSongs = useWyAccountStore((s) => s.refreshPlaylistSongs);
   const wyRemoveTracks = useWyAccountStore((s) => s.removeTracks);
   const wySetSubscribed = useWyAccountStore((s) => s.setSubscribed);
+  const wyDeletePlaylist = useWyAccountStore((s) => s.deletePlaylist);
   const wyAccount = useWyAccountStore((s) => s.account);
   const [songsRequest, setSongsRequest] = useState<PlaylistSongsRequest | null>(null);
   const songsRequestSeq = useRef(0);
   const [wyActionPending, setWyActionPending] = useState(false);
+  const actionRouteRef = useRef<object | null>(null);
   const [actionStatus, setActionStatus] = useState('');
   const [pendingPlayAction, setPendingPlayAction] = useState<PendingPlayAction>(null);
   const [addMenu, setAddMenu] = useState<{ song: MusicInfo; anchor: HTMLElement } | null>(null);
@@ -123,6 +125,14 @@ export function PlaylistDetailView() {
     wyAccount?.uid ?? null,
   ]);
   const isAsyncPlaylist = Boolean(wyPlaylist || remotePlaylistInfo);
+
+  useEffect(() => {
+    // 路由离开后，即使再次返回同一歌单，旧操作也不能接管当前页面。
+    actionRouteRef.current = {};
+    setWyActionPending(false);
+    setActionStatus('');
+    return () => { actionRouteRef.current = null; };
+  }, [location.key, wyAccount?.uid]);
 
   // 初载、刷新共用一个请求状态；来源/账号/ID 切换和新请求都会使旧响应失效。
   const loadPlaylistSongs = useCallback(async (refresh = false) => {
@@ -236,6 +246,8 @@ export function PlaylistDetailView() {
   const playlistCoverUrl = coverSrc(getPlaylistCover(playlist), DETAIL_COVER_CSS_SIZE);
   const isWyOwned = isWyPlaylist && wyPlaylist!.subscribed === false;
   const isWySubscribed = isWyPlaylist && wyPlaylist!.subscribed === true;
+  const deletableWyPlaylist = wyPlaylist || (remoteSource === 'wy' ? wyPlaylists.find((item) => item.id === id) : undefined);
+  const canDeletePlaylist = !!deletableWyPlaylist && canDeleteWyPlaylist(deletableWyPlaylist, wyAccount?.uid);
   const remotePlaylistCollectionMarker = remotePlaylistInfo ? buildImportedPlaylistMarker(remotePlaylistInfo) : null;
   const isRemoteWyCollected = remotePlaylistInfo?.source === "wy"
     ? wyPlaylists.some((item) => item.id === remotePlaylistInfo.id)
@@ -338,23 +350,31 @@ export function PlaylistDetailView() {
     }
   };
 
-  const handleUnsubscribe = async () => {
-    if (!isWySubscribed) return;
-    const ok = await confirmAction({
-      title: "取消收藏",
-      message: `取消收藏歌单「${playlist.name}」？`,
-      confirmLabel: "取消收藏",
-      danger: true,
-    });
-    if (!ok) return;
+  const handleRemoveWyPlaylist = async (action: 'delete' | 'unsubscribe') => {
+    const deleting = action === 'delete';
+    if (wyActionPending || !(deleting ? canDeletePlaylist : isWySubscribed)) return;
+    const route = actionRouteRef.current;
+    const isCurrentPage = () => route !== null && actionRouteRef.current === route;
     setWyActionPending(true);
     setActionStatus('');
-    wySetSubscribed(playlist.id, false)
-      .then(() => navigate('/playlists'))
-      .catch((err) => {
-        setActionStatus(`取消收藏失败：${err instanceof Error ? err.message : String(err)}`);
-      })
-      .finally(() => setWyActionPending(false));
+    try {
+      const ok = await confirmAction({
+        title: deleting ? '删除歌单' : '取消收藏',
+        message: deleting ? `确定删除「${playlist.name}」吗？此操作无法撤销。` : `取消收藏歌单「${playlist.name}」？`,
+        confirmLabel: deleting ? '删除' : '取消收藏',
+        danger: true,
+      });
+      if (!ok || !isCurrentPage()) return;
+      if (deleting) await wyDeletePlaylist(playlist.id);
+      else await wySetSubscribed(playlist.id, false);
+      if (isCurrentPage()) navigate('/playlists');
+    } catch (err) {
+      if (isCurrentPage()) {
+        setActionStatus(`${deleting ? '删除' : '取消收藏'}失败：${err instanceof Error ? err.message : String(err)}`);
+      }
+    } finally {
+      if (isCurrentPage()) setWyActionPending(false);
+    }
   };
 
   const handleCollectRemotePlaylist = async () => {
@@ -476,10 +496,21 @@ export function PlaylistDetailView() {
                 </span>
               </button>
             )}
+            {canDeletePlaylist && (
+              <button
+                className="af-btn-secondary"
+                onClick={() => void handleRemoveWyPlaylist('delete')}
+                disabled={wyActionPending}
+                title="删除该网易云自建歌单"
+              >
+                <Trash2 size={16} />
+                <span>{wyActionPending ? '处理中' : '删除歌单'}</span>
+              </button>
+            )}
             {isWySubscribed && (
               <button
                 className="af-btn-secondary"
-                onClick={handleUnsubscribe}
+                onClick={() => void handleRemoveWyPlaylist('unsubscribe')}
                 disabled={wyActionPending}
                 title="取消收藏该歌单"
               >

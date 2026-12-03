@@ -4,7 +4,7 @@ import { useWyAccountStore } from '../src/stores/wyAccountStore';
 
 const api = vi.hoisted(() => ({
   check: vi.fn(), lists: vi.fn(), songs: vi.fn(), patch: vi.fn(),
-  add: vi.fn(), remove: vi.fn(), subscribe: vi.fn(), cookie: '',
+  add: vi.fn(), remove: vi.fn(), subscribe: vi.fn(), deletePlaylist: vi.fn(), cookie: '',
 }));
 vi.mock('@lx/tauri-bridge', () => ({ patchSettings: api.patch }));
 vi.mock('@/services/wyAccountService', () => ({
@@ -12,6 +12,7 @@ vi.mock('@/services/wyAccountService', () => ({
   getWyCookie: async () => api.cookie,
   checkAccount: api.check, getUserPlaylists: api.lists, getPlaylistDetail: api.songs,
   addPlaylistTracks: api.add, removePlaylistTracks: api.remove, subscribePlaylist: api.subscribe,
+  deleteWyPlaylist: api.deletePlaylist,
   getWyTrackId: (song: MusicInfo) => song.source === 'wy' ? String(song.id) : null,
 }));
 function deferred<T>() {
@@ -22,7 +23,10 @@ function deferred<T>() {
 }
 const song = (name: string): MusicInfo => ({ id: 'track', source: 'wy', name, singer: 'Artist', interval: 100 } as MusicInfo);
 const account = (uid: string) => ({ uid, nickname: uid });
-const lists = (uid: string, subscribed = false) => [{ id: 'shared', name: `${uid}-playlist`, trackCount: 5, subscribed }];
+const lists = (uid: string, subscribed = false) => [{
+  id: 'shared', name: `${uid}-playlist`, author: uid, trackCount: 5, subscribed,
+  creator: { userId: uid, nickname: uid },
+}];
 const store = () => useWyAccountStore.getState();
 async function login(uid: string) {
   api.check.mockResolvedValueOnce(account(uid));
@@ -45,6 +49,271 @@ beforeEach(async () => {
   api.add.mockReset().mockResolvedValue(undefined);
   api.remove.mockReset().mockResolvedValue(undefined);
   api.subscribe.mockReset().mockResolvedValue(undefined);
+  api.deletePlaylist.mockReset().mockResolvedValue(undefined);
+});
+
+describe('删除网易云自建歌单', () => {
+  it('等待服务器成功才移除目标并清缓存，其他歌单和缓存保留', async () => {
+    await login('A');
+    const other = { ...lists('A')[0], id: 'other' };
+    useWyAccountStore.setState({ playlists: [...lists('A'), other] });
+    const before = store().playlists;
+    api.songs.mockResolvedValueOnce([song('Cached')]).mockResolvedValueOnce([song('Other')])
+      .mockResolvedValueOnce([song('Refetched')]);
+    await store().getPlaylistSongs('shared');
+    await store().getPlaylistSongs('other');
+    const pending = deferred<void>();
+    api.deletePlaylist.mockImplementationOnce(() => pending.promise);
+
+    const deletion = store().deletePlaylist('shared');
+    expect(api.deletePlaylist).toHaveBeenCalledWith('shared');
+    expect(store().playlists).toBe(before);
+    expect(await store().getPlaylistSongs('shared')).toEqual([song('Cached')]);
+    expect(api.songs).toHaveBeenCalledTimes(2);
+
+    pending.resolve();
+    await deletion;
+    expect(store().playlists).toEqual([other]);
+    expect(await store().getPlaylistSongs('other')).toEqual([song('Other')]);
+    expect(await store().getPlaylistSongs('shared')).toEqual([song('Refetched')]);
+    expect(api.songs).toHaveBeenCalledTimes(3);
+  });
+
+  it('删除失败抛出原始错误，保留歌单与歌曲缓存', async () => {
+    await login('A');
+    const before = store().playlists;
+    api.songs.mockResolvedValueOnce([song('Kept')]);
+    await store().getPlaylistSongs('shared');
+    const error = new Error('服务器拒绝删除');
+    api.deletePlaylist.mockRejectedValueOnce(error);
+
+    await expect(store().deletePlaylist('shared')).rejects.toBe(error);
+    expect(store().playlists).toBe(before);
+    expect(await store().getPlaylistSongs('shared')).toEqual([song('Kept')]);
+    expect(api.songs).toHaveBeenCalledTimes(1);
+    expect(store().error).toBe('');
+  });
+
+  it('删除成功使在途详情失效，迟到响应不能恢复旧缓存或移除新请求', async () => {
+    await login('A');
+    const old = deferred<MusicInfo[]>(), fresh = deferred<MusicInfo[]>();
+    api.songs.mockImplementationOnce(() => old.promise).mockImplementationOnce(() => fresh.promise);
+    const oldRequest = store().getPlaylistSongs('shared');
+    await store().deletePlaylist('shared');
+    const freshRequest = store().getPlaylistSongs('shared');
+    expect(api.songs).toHaveBeenCalledTimes(2);
+    old.resolve([song('Deleted-cache')]);
+    await oldRequest;
+    const duplicate = store().getPlaylistSongs('shared');
+    expect(api.songs).toHaveBeenCalledTimes(2);
+    fresh.resolve([song('Fresh')]);
+    await freshRequest;
+    expect(await duplicate).toEqual([song('Fresh')]);
+    expect(await store().getPlaylistSongs('shared')).toEqual([song('Fresh')]);
+    expect(store().playlists).toEqual([]);
+  });
+
+  it.each([
+    ['默认喜欢歌单', { specialType: 5 }],
+    ['收藏歌单', { subscribed: true }],
+    ['他人歌单', { creator: { userId: 'B', nickname: 'B' } }],
+    ['归属未知', { creator: undefined }],
+  ])('%s 在请求前拒绝删除', async (_label, changes) => {
+    await login('A');
+    useWyAccountStore.setState({ playlists: [{ ...lists('A')[0], ...changes }] });
+    const before = store().playlists;
+    await expect(store().deletePlaylist('shared')).rejects.toThrow('只能删除当前账号创建的普通歌单');
+    expect(api.deletePlaylist).not.toHaveBeenCalled();
+    expect(store().playlists).toBe(before);
+  });
+
+  it.each(['未登录', '目标不存在'])('%s 时不能直接调用删除', async (reason) => {
+    await login('A');
+    if (reason === '未登录') useWyAccountStore.setState({ account: null });
+    else useWyAccountStore.setState({ playlists: [] });
+    await expect(store().deletePlaylist('shared')).rejects.toThrow('只能删除当前账号创建的普通歌单');
+    expect(api.deletePlaylist).not.toHaveBeenCalled();
+  });
+
+  it('归属明确且缺少收藏标记的普通歌单仍可删除', async () => {
+    await login('A');
+    useWyAccountStore.setState({ playlists: [{ ...lists('A')[0], subscribed: undefined }] as any });
+    await store().deletePlaylist('shared');
+    expect(api.deletePlaylist).toHaveBeenCalledWith('shared');
+    expect(store().playlists).toEqual([]);
+  });
+
+  it.each(['A', 'B'])('旧账号删除晚到不能影响随后登录的 %s 的同 ID 歌单及缓存', async (uid) => {
+    await login('A');
+    const pending = deferred<void>();
+    api.deletePlaylist.mockImplementationOnce(() => pending.promise);
+    const deletion = store().deletePlaylist('shared');
+    const rejection = expect(deletion).rejects.toThrow('网易云账号已变更，请重新加载歌单');
+    await store().logout();
+    await login(uid);
+    api.songs.mockResolvedValueOnce([song('New-session')]);
+    await store().getPlaylistSongs('shared');
+    pending.resolve();
+    await rejection;
+    expect(store().playlists).toEqual(lists(uid));
+    expect(await store().getPlaylistSongs('shared')).toEqual([song('New-session')]);
+    expect(api.songs).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['delete', 'success'], ['delete', 'failure'],
+    ['unsubscribe', 'success'], ['unsubscribe', 'failure'],
+  ])('%s 成功后先前刷新 %s 晚到不能恢复列表、污染错误或清除其他缓存', async (operation, outcome) => {
+    await login('A');
+    const target = lists('A', operation === 'unsubscribe')[0];
+    const other = { ...lists('A')[0], id: 'other' };
+    useWyAccountStore.setState({ playlists: [target, other] });
+    api.songs.mockResolvedValueOnce([song('Other-cache')]);
+    await store().getPlaylistSongs('other');
+    const oldLists = deferred<typeof target[]>();
+    api.lists.mockImplementationOnce(() => oldLists.promise);
+    const refresh = store().refreshPlaylists();
+    expect(store().isLoading).toBe(true);
+
+    if (operation === 'delete') await store().deletePlaylist(target.id);
+    else await store().setSubscribed(target.id, false);
+    expect(store().playlists).toEqual([other]);
+    expect(store().isLoading).toBe(false);
+
+    const freshLists = deferred<typeof target[]>();
+    api.lists.mockImplementationOnce(() => freshLists.promise);
+    const freshRefresh = store().refreshPlaylists();
+    expect(api.lists).toHaveBeenCalledTimes(3);
+    if (outcome === 'success') oldLists.resolve([target, other]);
+    else oldLists.reject(new Error('obsolete refresh failed'));
+    await refresh;
+    expect(store().playlists).toEqual([other]);
+    expect(store().error).toBe('');
+    expect(store().isLoading).toBe(true);
+    expect(await store().getPlaylistSongs('other')).toEqual([song('Other-cache')]);
+    expect(api.songs).toHaveBeenCalledTimes(1);
+    freshLists.resolve([other]);
+    await freshRefresh;
+    expect(store().isLoading).toBe(false);
+    expect(store().playlists).toEqual([other]);
+  });
+
+  it('删除成功后旧收藏操作的列表刷新也不能恢复被删歌单', async () => {
+    await login('A');
+    const oldLists = deferred<ReturnType<typeof lists>>();
+    api.lists.mockImplementationOnce(() => oldLists.promise).mockResolvedValueOnce([]);
+    const subscription = store().setSubscribed('another', true);
+    await vi.waitFor(() => expect(api.lists).toHaveBeenCalledTimes(2));
+    await store().deletePlaylist('shared');
+    oldLists.resolve(lists('A'));
+    await subscription;
+    expect(store().playlists).toEqual([]);
+    expect(api.lists).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('收藏后的列表同步', () => {
+  it.each(['delete', 'unsubscribe'] as const)('%s 与收藏并发时重新同步，保留新收藏且不恢复已移除歌单', async (operation) => {
+    await login('A');
+    const removed = lists('A', operation === 'unsubscribe')[0];
+    const collected = { ...lists('other', true)[0], id: 'new' };
+    useWyAccountStore.setState({ playlists: [removed] });
+    const oldLists = deferred<typeof removed[]>(), freshLists = deferred<typeof removed[]>();
+    api.lists.mockImplementationOnce(() => oldLists.promise).mockImplementationOnce(() => freshLists.promise);
+    let completed = false;
+    const subscription = store().setSubscribed(collected.id, true).then(() => { completed = true; });
+    await vi.waitFor(() => expect(api.lists).toHaveBeenCalledTimes(2));
+
+    if (operation === 'delete') await store().deletePlaylist(removed.id);
+    else await store().setSubscribed(removed.id, false);
+    oldLists.resolve([removed, collected]);
+    await vi.waitFor(() => expect(api.lists).toHaveBeenCalledTimes(3));
+    expect(completed).toBe(false);
+    expect(store().playlists).toEqual([]);
+
+    freshLists.resolve([collected]);
+    await subscription;
+    expect(store().playlists).toEqual([collected]);
+    expect(api.subscribe.mock.calls.filter(([id, subscribe]) => id === collected.id && subscribe)).toHaveLength(1);
+    expect(api.lists).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['before-resync', 'during-resync'] as const)('新收藏在 %s 被取消，旧收藏响应不能回填它', async (phase) => {
+    await login('A');
+    const removed = lists('A')[0];
+    const collected = { ...lists('other', true)[0], id: 'new' };
+    const oldLists = deferred<typeof removed[]>(), freshLists = deferred<typeof removed[]>();
+    api.lists.mockImplementationOnce(() => oldLists.promise)
+      .mockImplementationOnce(() => freshLists.promise).mockResolvedValueOnce([]);
+    const subscription = store().setSubscribed(collected.id, true);
+    await vi.waitFor(() => expect(api.lists).toHaveBeenCalledTimes(2));
+    await store().deletePlaylist(removed.id);
+    if (phase === 'before-resync') await store().setSubscribed(collected.id, false);
+    oldLists.resolve([removed, collected]);
+    await vi.waitFor(() => expect(api.lists).toHaveBeenCalledTimes(3));
+    if (phase === 'during-resync') await store().setSubscribed(collected.id, false);
+
+    const snapshots: string[][] = [];
+    const stop = useWyAccountStore.subscribe(state => snapshots.push(state.playlists.map(item => item.id)));
+    try {
+      freshLists.resolve(phase === 'during-resync' ? [collected] : []);
+      await subscription;
+      expect(store().playlists).toEqual([]);
+      expect(snapshots.every(ids => !ids.includes(collected.id))).toBe(true);
+      expect(api.subscribe.mock.calls).toEqual([[collected.id, true], [collected.id, false]]);
+      expect(api.lists).toHaveBeenCalledTimes(phase === 'during-resync' ? 4 : 3);
+    } finally {
+      stop();
+    }
+  });
+
+  it.each(['initial', 'resync'] as const)('%s 读取失败明确报告已收藏但同步失败，不重试网络错误', async (phase) => {
+    await login('A');
+    const oldLists = deferred<ReturnType<typeof lists>>();
+    const networkError = new Error('同步离线');
+    api.lists.mockImplementationOnce(() => oldLists.promise).mockRejectedValueOnce(networkError);
+    const subscription = store().setSubscribed('new', true);
+    const failure = expect(subscription).rejects.toThrow('歌单已收藏，但列表同步失败：同步离线');
+    await vi.waitFor(() => expect(api.lists).toHaveBeenCalledTimes(2));
+    if (phase === 'resync') {
+      await store().deletePlaylist('shared');
+      oldLists.resolve(lists('A'));
+    } else {
+      oldLists.reject(networkError);
+    }
+    await failure;
+    expect(store().playlists).toEqual(phase === 'resync' ? [] : lists('A'));
+    expect(api.subscribe).toHaveBeenCalledExactlyOnceWith('new', true);
+    expect(api.lists).toHaveBeenCalledTimes(phase === 'resync' ? 3 : 2);
+  });
+
+  it.each(['success', 'failure'] as const)('重新同步 %s 晚到时不修改新账号，也不替新账号发请求', async (outcome) => {
+    await login('A');
+    const oldLists = deferred<ReturnType<typeof lists>>(), freshLists = deferred<ReturnType<typeof lists>>();
+    api.lists.mockImplementationOnce(() => oldLists.promise).mockImplementationOnce(() => freshLists.promise);
+    const subscription = store().setSubscribed('new', true);
+    await vi.waitFor(() => expect(api.lists).toHaveBeenCalledTimes(2));
+    await store().deletePlaylist('shared');
+    oldLists.resolve(lists('A'));
+    await vi.waitFor(() => expect(api.lists).toHaveBeenCalledTimes(3));
+    await login('B');
+    if (outcome === 'success') freshLists.resolve(lists('A'));
+    else freshLists.reject(new Error('旧账号同步失败'));
+    await subscription;
+    expect(store().playlists).toEqual(lists('B'));
+    expect(store().error).toBe('');
+    expect(api.lists).toHaveBeenCalledTimes(4);
+  });
+
+  it('没有并发移除时只读取一次，不重复提交收藏', async () => {
+    await login('A');
+    const collected = { ...lists('other', true)[0], id: 'new' };
+    api.lists.mockResolvedValueOnce([...lists('A'), collected]);
+    await store().setSubscribed(collected.id, true);
+    expect(store().playlists).toEqual([...lists('A'), collected]);
+    expect(api.subscribe).toHaveBeenCalledExactlyOnceWith(collected.id, true);
+    expect(api.lists).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('真实网易云 store 的账号世代隔离', () => {
@@ -132,10 +401,12 @@ describe('真实网易云 store 的账号世代隔离', () => {
     method.mockImplementationOnce(() => pending.promise);
     const mutation = operation === 'add' ? store().addTracks('shared', [song('A-added')])
       : operation === 'remove' ? store().removeTracks('shared', [song('A-removed')]) : store().setSubscribed('shared', false);
+    const completion = operation === 'unsubscribe'
+      ? expect(mutation).rejects.toThrow('网易云账号已变更，请重新加载歌单') : mutation;
     await login('B');
     api.songs.mockResolvedValueOnce([song('B-cached')]);
     await store().getPlaylistSongs('shared');
-    pending.resolve(); await mutation;
+    pending.resolve(); await completion;
     expect(store().playlists).toEqual(lists('B'));
     expect(await store().getPlaylistSongs('shared')).toEqual([song('B-cached')]);
   });

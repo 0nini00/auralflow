@@ -27,7 +27,7 @@ import Animated, {
 } from "react-native-reanimated";
 import PagerView from "react-native-pager-view";
 import KeepAwake from "react-native-keep-awake";
-import { COVER_SIZE_LARGE } from "@lx/core";
+import { COVER_SIZE_LARGE, type MusicInfo } from "@lx/core";
 
 import { LyricView } from "@/components/LyricView";
 import { ImmersiveBackground } from "@/components/ImmersiveBackground";
@@ -36,6 +36,7 @@ import { Touchable } from "@/components/Touchable";
 import { CachedImage } from "@/components/CachedImage";
 import { MiniLyric } from "@/components/MiniLyric";
 import { DownloadQualityModal } from "@/components/DownloadQualityModal";
+import { AddToLocalPlaylistModal } from "@/components/AddToLocalPlaylistModal";
 import { ImmersiveTopBar } from "@/screens/immersive/ImmersiveTopBar";
 import { ImmersiveTransport } from "@/screens/immersive/ImmersiveTransport";
 import { ImmersiveMoreMenu } from "@/screens/immersive/ImmersiveMoreMenu";
@@ -154,7 +155,12 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
   const viewportMeasured = React.useRef(false);
   const [mediaViewport, setMediaViewport] = React.useState({ width: 0, height: 0 });
   const [moreMenuVisible, setMoreMenuVisible] = React.useState(false);
+  const [playlistSong, setPlaylistSong] = React.useState<MusicInfo | null>(null);
   const [backgroundError, setBackgroundError] = React.useState("");
+
+  React.useEffect(() => {
+    if (!active) setPlaylistSong(null);
+  }, [active]);
 
   const {
     insets,
@@ -245,7 +251,7 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
   });
   const overlayVisible = queueModalVisible || commentsVisible || playSettingVisible || sleepModalVisible
     || rateModalVisible || volumeModalVisible || coverMenuVisible
-    || coverSongDownloadVisible || moreMenuVisible;
+    || coverSongDownloadVisible || moreMenuVisible || playlistSong !== null;
 
   // ── 封面飞入/飞回转场 ──
   // 起点在挂载前一次性捕获（渲染期读取，首帧就能停在迷你栏封面位置）。
@@ -625,6 +631,7 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
                       queueLabel={queueModel.triggerLabel}
                       isLiked={isLiked}
                       onToggleLike={() => void handleLike()}
+                      onAddToPlaylist={isLandscape ? undefined : () => setPlaylistSong(currentSong)}
                       canShowComments={currentSong.source === "wy"}
                       onOpenComments={() => setCommentsVisible(true)}
                       onOpenDownload={openCoverSongDownload}
@@ -693,6 +700,14 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
               onClose={closeCoverSongDownload}
               onDownload={handleCoverSongDownload}
             />
+
+            {active && playlistSong ? (
+              <AddToLocalPlaylistModal
+                visible
+                song={playlistSong}
+                onClose={() => setPlaylistSong(null)}
+              />
+            ) : null}
 
             <ImmersiveCommentsSheet
               visible={active && commentsVisible}

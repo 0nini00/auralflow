@@ -51,7 +51,7 @@ test("歌单分组和详情删除入口使用相同账号归属规则", () => {
   assert.equal(detail.canRemoveSongsFromPlaylistDetail(owned, undefined), false);
 });
 
-function fixture({ userId = "A", read = async () => [owned], write = async () => {} } = {}) {
+function fixture({ userId = "A", read = async () => [owned], write = async () => {}, readSongs = async () => [song] } = {}) {
   const { createStore } = mobileRequire("zustand/vanilla");
   const account = createStore(() => ({ isLoggedIn: Boolean(userId), user: userId ? { userId } : null }));
   const calls = [];
@@ -63,12 +63,106 @@ function fixture({ userId = "A", read = async () => [owned], write = async () =>
     "@/services/logger": { logger: { warn() {} } },
     "../services/wyPlaylistService": {
       getUserPlaylists: read,
+      getPlaylistDetail: readSongs,
+      deleteWyPlaylist: async (...args) => { calls.push(["delete", ...args]); await write(); },
+      subscribePlaylist: async (...args) => { calls.push(["subscribe", ...args]); await write(); },
       addPlaylistTracks: async (...args) => { calls.push(["add", ...args]); await write(); },
       removePlaylistTracks: async (...args) => { calls.push(["del", ...args]); await write(); },
     },
   });
   const store = load("src/stores/playlistStore.ts").usePlaylistStore;
   return { store, account, calls };
+}
+
+test("删除自建歌单只允许当前账号的普通网易云歌单", async () => {
+  for (const playlist of [reference, other, collected, { ...owned, specialType: 5 }, { ...owned, source: "tx" }]) {
+    const h = fixture();
+    h.store.setState({ playlists: [playlist] });
+    await assert.rejects(h.store.getState().deleteWyPlaylist(playlist.id));
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(h.store.getState().playlists, [playlist]);
+  }
+});
+
+for (const operation of ["delete", "unsubscribe"]) {
+  const target = operation === "delete" ? owned : collected;
+  const run = h => operation === "delete"
+    ? h.store.getState().deleteWyPlaylist(target.id)
+    : h.store.getState().setWyPlaylistSubscribed("A", target, false);
+
+  test(`${operation} 服务端确认前保留歌单，成功后移除列表与当前详情`, async () => {
+    const pending = deferred();
+    const h = fixture({ write: () => pending.promise });
+    const sameIdOtherSource = { ...target, source: "tx" };
+    h.store.setState({ playlists: [target, sameIdOtherSource], currentPlaylist: target, currentPlaylistSongs: [song] });
+    const request = run(h);
+    assert.equal(h.store.getState().playlists.length, 2);
+    assert.deepEqual(h.store.getState().currentPlaylistSongs, [song]);
+    pending.resolve(); await request;
+    assert.deepEqual(h.store.getState().playlists, [sameIdOtherSource]);
+    assert.equal(h.store.getState().currentPlaylist, null);
+    assert.deepEqual(h.store.getState().currentPlaylistSongs, []);
+  });
+
+  test(`${operation} 失败保留可见歌曲、列表和错误对象`, async () => {
+    const failure = new Error("code=501");
+    const h = fixture({ write: async () => { throw failure; } });
+    h.store.setState({ playlists: [target], currentPlaylist: target, currentPlaylistSongs: [song], error: null });
+    await assert.rejects(run(h), error => error === failure);
+    assert.deepEqual(h.store.getState().playlists, [target]);
+    assert.deepEqual(h.store.getState().currentPlaylistSongs, [song]);
+    assert.equal(h.store.getState().error, null, "操作错误由弹窗处理，不能用详情错误隐藏已加载歌曲");
+  });
+
+  test(`${operation} 不清除其他来源同 ID 的详情`, async () => {
+    const h = fixture();
+    const opened = { ...target, source: "tx" };
+    h.store.setState({ playlists: [target], currentPlaylist: opened, currentPlaylistSongs: [song] });
+    await run(h);
+    assert.deepEqual(h.store.getState().currentPlaylist, opened);
+    assert.deepEqual(h.store.getState().currentPlaylistSongs, [song]);
+  });
+
+  test(`${operation} 完成后旧列表和旧详情响应不能恢复歌单`, async () => {
+    const lists = deferred(), songs = deferred();
+    const h = fixture({ read: () => lists.promise, readSongs: () => songs.promise });
+    h.store.setState({ playlists: [target], currentPlaylist: target, currentPlaylistSongs: [song] });
+    const oldList = h.store.getState().fetchPlaylists("A");
+    const oldDetail = h.store.getState().fetchPlaylistDetail(target.id, "wy", target);
+    await run(h);
+    lists.resolve([target]); songs.resolve([song]);
+    await oldList; await oldDetail;
+    assert.deepEqual(h.store.getState().playlists, []);
+    assert.equal(h.store.getState().currentPlaylist, null);
+    assert.deepEqual(h.store.getState().currentPlaylistSongs, []);
+    assert.equal(h.store.getState().loading, false);
+    assert.equal(h.store.getState().playlistsLoading, false);
+  });
+
+  test(`${operation} 旧账号响应不修改新账号歌单或详情`, async () => {
+    const pending = deferred();
+    const h = fixture({ write: () => pending.promise });
+    h.store.setState({ playlists: [target], currentPlaylist: target, currentPlaylistSongs: [song] });
+    const request = run(h);
+    const failure = assert.rejects(request, /账号已变更/);
+    h.account.setState({ user: { userId: "B" } });
+    const replacement = { ...target, name: "B 的歌单" };
+    h.store.setState({ playlists: [replacement], currentPlaylist: replacement, error: null });
+    pending.resolve(); await failure;
+    assert.deepEqual(h.store.getState().playlists, [replacement]);
+    assert.deepEqual(h.store.getState().currentPlaylist, replacement);
+    assert.equal(h.store.getState().error, null);
+  });
+
+  test(`${operation} 同账号资料刷新不能使成功的删除失效`, async () => {
+    const pending = deferred();
+    const h = fixture({ write: () => pending.promise });
+    h.store.setState({ playlists: [target] });
+    const request = run(h);
+    h.account.setState({ user: { userId: "A", nickname: "新昵称" } });
+    pending.resolve(); await request;
+    assert.deepEqual(h.store.getState().playlists, []);
+  });
 }
 
 for (const action of ["addSongToWyPlaylist", "removeSongFromWyPlaylist"]) {

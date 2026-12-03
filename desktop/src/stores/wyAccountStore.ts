@@ -3,7 +3,7 @@ import { updateSettings } from "@/stores/settingsStore";
 import { logger } from "@/services/logger";
 import type { MusicInfo } from "@lx/core";
 import { setVipOfficialFirst } from "@/services/playback/officialPriority";
-import { WyAuthExpiredError } from "@lx/core";
+import { WyAuthExpiredError, canDeleteWyPlaylist } from "@lx/core";
 import {
   setWyCookie,
   getWyCookie,
@@ -13,6 +13,7 @@ import {
   addPlaylistTracks,
   removePlaylistTracks,
   subscribePlaylist,
+  deleteWyPlaylist,
   getWyTrackId,
   type AccountInfo,
   type WyPlaylistInfo,
@@ -40,10 +41,13 @@ interface WyAccountState {
   removeTracks: (playlistId: string, songs: MusicInfo[]) => Promise<void>;
   /** 收藏 / 取消收藏一个歌单。subscribe=false 时若是自建歌单会拒绝 */
   setSubscribed: (playlistId: string, subscribe: boolean) => Promise<void>;
+  /** 删除当前账号创建的普通歌单，成功后移除列表项并清缓存。 */
+  deletePlaylist: (playlistId: string) => Promise<void>;
 }
 
 function createAccountGeneration() {
   return {
+    playlistListRevision: 0,
     playlistCache: new Map<string, MusicInfo[]>(),
     playlistRequestCache: new Map<string, Promise<MusicInfo[]>>(),
   };
@@ -60,6 +64,22 @@ function beginAccountGeneration() {
 function clearPlaylistCaches(generation: ReturnType<typeof createAccountGeneration>) {
   generation.playlistCache.clear();
   generation.playlistRequestCache.clear();
+}
+
+function removeAccountPlaylist(playlistId: string, generation: ReturnType<typeof createAccountGeneration>) {
+  if (generation !== accountGeneration) {
+    throw new Error("网易云账号已变更，请重新加载歌单");
+  }
+  // 成功移除后，先前发出的整表读取不能恢复旧歌单或结束新的刷新。
+  generation.playlistListRevision += 1;
+  generation.playlistCache.delete(playlistId);
+  generation.playlistRequestCache.delete(playlistId);
+  useWyAccountStore.setState((state) => ({
+    playlists: state.playlists.filter((playlist) => playlist.id !== playlistId),
+    isLoading: false,
+    isLoaded: true,
+    error: "",
+  }));
 }
 
 function fetchAndCachePlaylistSongs(id: string, force = false): Promise<MusicInfo[]> {
@@ -133,12 +153,13 @@ export const useWyAccountStore = create<WyAccountState>((set, get) => ({
       // 会员会话：解析层把官方直连提到主源，不再先走网关 / 自定义音源。
       setVipOfficialFirst(account.isVip);
 
+      const playlistListRevision = generation.playlistListRevision;
       try {
         const playlists = await getUserPlaylists(account.uid);
-        if (generation !== accountGeneration) return;
+        if (generation !== accountGeneration || generation.playlistListRevision !== playlistListRevision) return;
         set({ playlists, isLoaded: true, isLoading: false, error: "" });
       } catch (playlistError) {
-        if (generation !== accountGeneration) return;
+        if (generation !== accountGeneration || generation.playlistListRevision !== playlistListRevision) return;
         set({
           playlists: [],
           isLoaded: true,
@@ -175,17 +196,18 @@ export const useWyAccountStore = create<WyAccountState>((set, get) => ({
 
   refreshPlaylists: async () => {
     const generation = accountGeneration;
+    const playlistListRevision = generation.playlistListRevision;
     const account = get().account;
     if (!account || get().isLoading) return;
 
     set({ isLoading: true, error: "" });
     try {
       const playlists = await getUserPlaylists(account.uid);
-      if (generation !== accountGeneration) return;
+      if (generation !== accountGeneration || generation.playlistListRevision !== playlistListRevision) return;
       clearPlaylistCaches(generation);
       set({ playlists, isLoaded: true, isLoading: false, error: "" });
     } catch (error) {
-      if (generation !== accountGeneration) return;
+      if (generation !== accountGeneration || generation.playlistListRevision !== playlistListRevision) return;
       set({
         isLoading: false,
         isLoaded: true,
@@ -308,9 +330,20 @@ export const useWyAccountStore = create<WyAccountState>((set, get) => ({
     }
   },
 
+  deletePlaylist: async (playlistId) => {
+    const generation = accountGeneration;
+    const { account, playlists } = get();
+    const target = playlists.find((playlist) => playlist.id === playlistId);
+    if (!target || !canDeleteWyPlaylist(target, account?.uid)) {
+      throw new Error("只能删除当前账号创建的普通歌单");
+    }
+
+    await deleteWyPlaylist(playlistId);
+    removeAccountPlaylist(playlistId, generation);
+  },
+
   setSubscribed: async (playlistId, subscribe) => {
     const generation = accountGeneration;
-    const { playlistCache, playlistRequestCache } = generation;
     if (!subscribe) {
       const target = get().playlists.find((p) => p.id === playlistId);
       if (target && target.subscribed === false) {
@@ -319,25 +352,29 @@ export const useWyAccountStore = create<WyAccountState>((set, get) => ({
     }
 
     await subscribePlaylist(playlistId, subscribe);
-    if (generation !== accountGeneration) return;
 
     if (!subscribe) {
-      // 取消收藏：从列表移除并清缓存
-      playlistCache.delete(playlistId);
-      playlistRequestCache.delete(playlistId);
-      set({ playlists: get().playlists.filter((p) => p.id !== playlistId) });
-    } else {
-      // 收藏：刷新一次列表，让新收藏出现
-      const account = get().account;
-      if (account) {
-        try {
-          const playlists = await getUserPlaylists(account.uid);
-          if (generation !== accountGeneration) return;
-          set({ playlists });
-        } catch {
-          // 刷新失败不抛出，操作本身已成功
-        }
+      removeAccountPlaylist(playlistId, generation);
+      return;
+    }
+
+    const account = get().account;
+    if (!account) return;
+    // 移除操作使快照失效时重新读取权威列表，不能丢掉新收藏，也不能回填已取消的收藏。
+    // 仅 revision 变化触发再次同步；网络失败直接报告，不重试收藏写入或失败的读取。
+    while (generation === accountGeneration) {
+      const playlistListRevision = generation.playlistListRevision;
+      let playlists: WyPlaylistInfo[];
+      try {
+        playlists = await getUserPlaylists(account.uid);
+      } catch (error) {
+        if (generation !== accountGeneration) return;
+        throw new Error(`歌单已收藏，但列表同步失败：${error instanceof Error ? error.message : String(error)}`);
       }
+      if (generation !== accountGeneration) return;
+      if (generation.playlistListRevision !== playlistListRevision) continue;
+      set({ playlists });
+      return;
     }
   },
 }));

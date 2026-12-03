@@ -1,32 +1,5 @@
 import type { MusicInfo, PlaylistInfo } from "@lx/core";
 
-export const WY_PLAYLIST_SUBSCRIBE_PATH = "/playlist/subscribe";
-
-export interface PlaylistSubscribeRequest {
-  path: string;
-  payload: { id: string; t: 1 | 2 };
-  pcCookie: true;
-}
-
-export function buildPlaylistSubscribePayload(playlistId: string, subscribe: boolean) {
-  return {
-    id: String(playlistId),
-    t: subscribe ? 1 : 2,
-  };
-}
-
-export function buildPlaylistSubscribeRequests(playlistId: string, subscribe: boolean): PlaylistSubscribeRequest[] {
-  const id = String(playlistId);
-  const t: 1 | 2 = subscribe ? 1 : 2;
-  return [
-    {
-      path: WY_PLAYLIST_SUBSCRIBE_PATH,
-      payload: { id, t },
-      pcCookie: true,
-    },
-  ];
-}
-
 function asFiniteNumber(value: unknown): number | undefined {
   if (value == null || value === "") return undefined;
   const numberValue = Number(value);

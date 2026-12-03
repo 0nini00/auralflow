@@ -64,13 +64,34 @@ test("添加歌曲的 512 兼容重试沿用同一登录会话并仅重复一次
 });
 
 for (const subscribe of [true, false]) {
-  test(`歌单${subscribe ? "订阅" : "取消订阅"}保留现有 PC Cookie 行为`, async () => {
+  test(`歌单${subscribe ? "订阅" : "取消订阅"}调用对应网易云接口`, async () => {
     const h = setup([{ code: 200 }]);
-    await h.api.subscribePlaylist("playlist-1", subscribe);
+    await h.api.subscribePlaylist("12345", subscribe);
     assert.equal(h.requests.length, 1);
-    assert.equal(h.requests[0].url, "https://music.163.com/weapi/playlist/subscribe");
+    assert.equal(h.requests[0].url, `https://music.163.com/weapi/playlist/${subscribe ? "subscribe" : "unsubscribe"}`);
     assert.equal(h.requests[0].headers.Cookie, "MUSIC_U=FAKE_SESSION; __csrf=FAKE_CSRF; os=pc");
-    assert.deepEqual(h.payloads, [{ id: "playlist-1", t: subscribe ? 1 : 2, csrf_token: "FAKE_CSRF" }]);
+    assert.deepEqual(h.payloads, [{ id: "12345", csrf_token: "FAKE_CSRF" }]);
+  });
+}
+
+test("删除自建歌单调用 remove 且仅提交指定 ID", async () => {
+  const h = setup([{ code: 200 }]);
+  await h.api.deleteWyPlaylist("12345");
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0].url, "https://music.163.com/weapi/playlist/remove");
+  assert.deepEqual(h.payloads, [{ ids: "[12345]", csrf_token: "FAKE_CSRF" }]);
+});
+
+for (const method of ["subscribePlaylist", "deleteWyPlaylist"]) {
+  test(`${method} 无说明的 501 必须报告业务码，不重试或当作成功`, async () => {
+    const h = setup([{ code: 501 }]);
+    await assert.rejects(h.api[method]("12345", false), /code=501/);
+    assert.equal(h.requests.length, 1);
+  });
+  test(`${method} 保留服务端拒绝原因`, async () => {
+    const h = setup([{ code: 500, msg: "无权操作此歌单" }]);
+    await assert.rejects(h.api[method]("12345", false), /无权操作此歌单/);
+    assert.equal(h.requests.length, 1);
   });
 }
 

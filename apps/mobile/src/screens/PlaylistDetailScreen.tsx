@@ -1,4 +1,5 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusEffect } from "@react-navigation/native";
 import { layout, radius, spacing, typography } from "@/theme/tokens";
 import {
   Alert,
@@ -10,7 +11,7 @@ import {
   Pressable,
 } from "react-native";
 import { useHeaderReveal } from "@/hooks/useHeaderReveal";
-import { buildSongKey, type MusicInfo } from "@lx/core";
+import { buildSongKey, canDeleteWyPlaylist, type MusicInfo } from "@lx/core";
 import { Download, FolderPlus, ListEnd, ListStart, Music2, SquareCheckBig } from "lucide-react-native";
 import type { WyPlaylistInfo } from "@/services/wyPlaylistService";
 
@@ -68,6 +69,9 @@ export function PlaylistDetailScreen({
   const accentColor = useThemeStore((state) => state.accentColor);
   const palette = getThemePalette(getResolvedTheme(themeMode, systemTheme), accentColor);
   const [removingSongKey, setRemovingSongKey] = useState<string | null>(null);
+  const [deletingPlaylist, setDeletingPlaylist] = useState(false);
+  const deletingPlaylistRef = useRef(false);
+  const playlistActionRef = useRef<object | null>(null);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
@@ -89,6 +93,13 @@ export function PlaylistDetailScreen({
   const isLoggedIn = useAccountStore((state) => state.isLoggedIn);
   const wyUser = useAccountStore((state) => state.user);
   const downloadSong = useDownloadStore((state) => state.downloadSong);
+
+  useFocusEffect(useCallback(() => {
+    playlistActionRef.current = { id: playlist.id, source: playlist.source, userId: wyUser?.userId };
+    deletingPlaylistRef.current = false;
+    setDeletingPlaylist(false);
+    return () => { playlistActionRef.current = null; };
+  }, [playlist.id, playlist.source, wyUser?.userId]));
 
   // "我喜欢"已改为本地收藏独立页（LikedSongsScreen），本页只服务真实歌单
   const songs = currentPlaylistSongs;
@@ -289,15 +300,28 @@ export function PlaylistDetailScreen({
   };
 
   const handleDeletePlaylist = () => {
+    if (deletingPlaylistRef.current) return;
+    const page = playlistActionRef.current;
+    const isCurrentPage = () => page !== null && playlistActionRef.current === page;
     Alert.alert("删除歌单", `确定删除「${displayPlaylist.name}」吗？此操作无法撤销。`, [
       { text: "取消", style: "cancel" },
       {
         text: "删除",
         style: "destructive",
         onPress: () => {
+          if (!isCurrentPage() || deletingPlaylistRef.current) return;
+          deletingPlaylistRef.current = true;
+          setDeletingPlaylist(true);
           deleteWyPlaylist(displayPlaylist.id)
-            .then(onBack)
-            .catch((error) => Alert.alert("删除失败", error instanceof Error ? error.message : String(error)));
+            .then(() => { if (isCurrentPage()) onBack(); })
+            .catch((error) => {
+              if (isCurrentPage()) Alert.alert("删除失败", error instanceof Error ? error.message : String(error));
+            })
+            .finally(() => {
+              if (!isCurrentPage()) return;
+              deletingPlaylistRef.current = false;
+              setDeletingPlaylist(false);
+            });
         },
       },
     ]);
@@ -313,7 +337,9 @@ export function PlaylistDetailScreen({
     displayPlaylist.creator?.userId != null &&
     displayPlaylist.creator.userId === wyUser?.userId;
   const canSubscribeWyPlaylist =
-    displayPlaylist.source === "wy" && wyUser != null && !isOwnWyPlaylist;
+    isLoggedIn && displayPlaylist.source === "wy" && wyUser != null && !isOwnWyPlaylist;
+  const canDeletePlaylist = isLoggedIn && displayPlaylist.source === "wy"
+    && canDeleteWyPlaylist(displayPlaylist, wyUser?.userId);
   const isWyPlaylistSubscribed =
     wySubscribeOverride ?? displayPlaylist.subscribed === true;
 
@@ -408,9 +434,11 @@ export function PlaylistDetailScreen({
                       onPress: handleToggleWySubscribe,
                     }] : []),
                     // 收藏歌单属于他人创建，"删除"只对自建歌单有意义；未登录时整项不渲染。
-                    ...(isLoggedIn && !canSubscribeWyPlaylist ? [{
+                    ...(canDeletePlaylist ? [{
                       label: "删除",
                       variant: "danger" as const,
+                      loading: deletingPlaylist,
+                      disabled: deletingPlaylist,
                       onPress: handleDeletePlaylist,
                     }] : []),
                   ]}

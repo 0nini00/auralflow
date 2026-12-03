@@ -103,14 +103,14 @@ test("相似歌曲未登录和远端失败仍明确抛错", async () => {
   await assert.rejects(rejected.getSimilarSongs("song-1"), /服务错误/);
 });
 
-test("歌单订阅请求和收藏歌单分组不受歌手专辑移除影响", () => {
+test("歌单订阅请求和收藏歌单分组不受歌手专辑移除影响", async () => {
   const load = createLoader({});
-  const { buildWyPlaylistSubscribeRequest } = load("src/services/wyPlaylistSubscribeModel.ts");
+  const { changeWyPlaylistSubscription } = load("../../packages/core/src/wy-playlist.ts");
   const { buildWyPlaylistGroups } = load("src/services/libraryPlaylistGroups.ts");
   for (const subscribe of [true, false]) {
-    assert.deepEqual(buildWyPlaylistSubscribeRequest("playlist-1", subscribe), {
-      path: "/playlist/subscribe", payload: { id: "playlist-1", t: subscribe ? 1 : 2 }, pcCookie: true,
-    });
+    const requests = [];
+    await changeWyPlaylistSubscription("12345", subscribe, async (...args) => { requests.push(args); return { code: 200 }; });
+    assert.deepEqual(requests, [[`/playlist/${subscribe ? "subscribe" : "unsubscribe"}`, { id: "12345" }, { pcCookie: true }]]);
   }
   const playlist = { id: "playlist-1", source: "wy", subscribed: true };
   const collected = buildWyPlaylistGroups([playlist], "user-1", undefined).find((group) => group.key === "collected");

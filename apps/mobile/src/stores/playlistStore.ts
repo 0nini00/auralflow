@@ -4,6 +4,7 @@ import type { WyPlaylistInfo } from "../services/wyPlaylistService";
 import { getTxPlaylistDetail } from "../services/txPlaylistService";
 import {
   buildSongKey,
+  canDeleteWyPlaylist,
   dropRemovedSourceEntries,
   mergeWebdavCloudPlaylists,
   mergeWebdavLocalPlaylists,
@@ -181,7 +182,38 @@ const playlistDetailRequestGate = new LatestRequestGate();
 export const usePlaylistStore = create<PlaylistStore>((set, get) => {
   const enqueue = createSerialTaskQueue();
   const playlistListRequestGate = new LatestRequestGate();
+  let detailTarget: { id: string; source: string } | null = null;
   let hydrated = false;
+
+  function requirePlaylistAccount(userId?: string): () => void {
+    const { isLoggedIn, user } = useAccountStore.getState();
+    if (!isLoggedIn || !user || (userId !== undefined && user.userId !== userId)) {
+      throw new Error("网易云账号已变更，请重新加载歌单");
+    }
+    return () => {
+      const current = useAccountStore.getState();
+      if (!current.isLoggedIn || current.user?.userId !== user.userId) {
+        throw new Error("网易云账号已变更，请重新加载歌单");
+      }
+    };
+  }
+
+  function removeWyPlaylistReference(playlistId: string): void {
+    playlistListRequestGate.invalidate();
+    const state = get();
+    const isCurrent = state.currentPlaylist?.source === "wy" && state.currentPlaylist.id === playlistId;
+    const isPending = detailTarget?.source === "wy" && detailTarget.id === playlistId;
+    if (isPending) {
+      playlistDetailRequestGate.invalidate();
+      detailTarget = null;
+    }
+    set({
+      playlists: state.playlists.filter((playlist) => !(playlist.source === "wy" && playlist.id === playlistId)),
+      playlistsLoading: false,
+      playlistsError: null,
+      ...(isCurrent || isPending ? { currentPlaylist: null, currentPlaylistSongs: [], loading: false, error: null } : {}),
+    });
+  }
 
   async function hydrateLocalPlaylists(): Promise<void> {
     if (hydrated) return;
@@ -289,24 +321,19 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => {
   },
 
   deleteWyPlaylist: async (playlistId) => {
-    set({ playlistsLoading: true, playlistsError: null });
-    try {
-      await deleteWyPlaylistApi(playlistId);
-      // 删除成功后从本地列表移除。
-      set((state) => ({
-        playlistsLoading: false,
-        playlistsError: null,
-        playlists: state.playlists.filter((pl) => !(pl.id === playlistId && pl.source === "wy")),
-      }));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "删除歌单失败";
-      set({ playlistsError: message, playlistsLoading: false });
-      throw error;
+    const assertAccount = requirePlaylistAccount();
+    const target = get().playlists.find((playlist) => playlist.source === "wy" && playlist.id === playlistId);
+    if (!target || !canDeleteWyPlaylist(target, useAccountStore.getState().user?.userId)) {
+      throw new Error("只能删除当前账号创建的普通网易云歌单");
     }
+    await deleteWyPlaylistApi(playlistId);
+    assertAccount();
+    removeWyPlaylistReference(playlistId);
   },
 
   fetchPlaylistDetail: async (playlistId, source = "wy", inputPlaylist) => {
     const requestId = playlistDetailRequestGate.begin();
+    detailTarget = { id: playlistId, source };
     set({ loading: true, error: null });
     // 切换到不同歌单时先清空上一份详情：currentPlaylistSongs 是全局单槽，
     // 不清的话慢网下新歌单的页面会先滚出上一份歌单的完整歌曲列表，
@@ -339,34 +366,29 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => {
   },
 
   setWyPlaylistSubscribed: async (userId, playlist, subscribed) => {
-    try {
-      const existing = get().playlists.find((item) => item.id === playlist.id && item.source === "wy");
-      if (!subscribed && existing?.subscribed === false) {
-        throw new Error("自建歌单不能取消收藏");
-      }
+    const assertAccount = requirePlaylistAccount(userId);
+    const existing = get().playlists.find((item) => item.id === playlist.id && item.source === "wy");
+    if (!subscribed && existing?.subscribed === false) {
+      throw new Error("自建歌单不能取消收藏");
+    }
 
-      await subscribePlaylist(playlist.id, subscribed);
-      if (!subscribed) {
-        set({
-          playlists: get().playlists.filter((item) => !(item.source === "wy" && item.id === playlist.id)),
-          currentPlaylist: get().currentPlaylist?.id === playlist.id ? null : get().currentPlaylist,
-          currentPlaylistSongs: get().currentPlaylist?.id === playlist.id ? [] : get().currentPlaylistSongs,
-          error: null,
-        });
-        return;
-      }
+    await subscribePlaylist(playlist.id, subscribed);
+    assertAccount();
+    if (!subscribed) {
+      removeWyPlaylistReference(playlist.id);
+      return;
+    }
 
-      const playlists = await getUserPlaylists(userId);
-      set({ playlists, error: null });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "网易云歌单收藏失败";
-      set({ error: message });
-      throw error;
+    const result = await get().fetchPlaylists(userId);
+    if (!result.ok) {
+      throw new Error(`歌单已收藏，但列表刷新失败：${result.error}`);
     }
   },
 
   clearPlaylists: () => {
     playlistListRequestGate.invalidate();
+    playlistDetailRequestGate.invalidate();
+    detailTarget = null;
     set({
       playlists: [],
       playlistsLoading: false,

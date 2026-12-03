@@ -8,6 +8,8 @@ import {
   WyAuthExpiredError,
   buildNeteasePcCookie,
   changeWyPlaylistTracks,
+  changeWyPlaylistSubscription,
+  deleteWyPlaylistRemote,
   isWyAuthExpiredCode,
   normalizeWyCookie,
   parseWyResponseText,
@@ -17,7 +19,6 @@ import {
 } from "@lx/core";
 import { assertWyOk, fetchWySongDetails, sendWyWeapi } from "@/services/wyRequest";
 import {
-  buildPlaylistSubscribeRequests,
   mapWySong,
   resolveWyPlaylistTracks,
 } from "@/services/neteasePlaylistUtils";
@@ -37,6 +38,8 @@ export interface WyPlaylistInfo {
   picUrl?: string;
   trackCount?: number;
   subscribed: boolean;
+  specialType?: number;
+  creator?: { userId: string; nickname: string };
 }
 
 interface WyLoginSession {
@@ -340,7 +343,14 @@ export async function getUserPlaylists(uid: string): Promise<WyPlaylistInfo[]> {
     author: String(item.creator?.nickname ?? ""),
     picUrl: item.coverImgUrl,
     trackCount: item.trackCount,
-    subscribed: !!item.subscribed,
+    subscribed: typeof item.subscribed === "boolean"
+      ? item.subscribed
+      : item.creator?.userId != null && String(item.creator.userId) !== uid,
+    specialType: typeof item.specialType === "number" ? item.specialType : undefined,
+    creator: item.creator?.userId != null ? {
+      userId: String(item.creator.userId),
+      nickname: String(item.creator.nickname ?? ""),
+    } : undefined,
   }));
 }
 
@@ -402,17 +412,11 @@ export async function removePlaylistTracks(playlistId: string, trackIds: string[
 }
 
 export async function subscribePlaylist(playlistId: string, isSub: boolean): Promise<void> {
-  const errors: string[] = [];
-  for (const request of buildPlaylistSubscribeRequests(playlistId, isSub)) {
-    try {
-      await weapiPost(request.path, request.payload, { pcCookie: request.pcCookie });
-      return;
-    } catch (error) {
-      errors.push(`${request.path}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
+  await changeWyPlaylistSubscription(playlistId, isSub, weapiCall);
+}
 
-  throw new Error(errors.join("\n") || "网易云歌单收藏失败");
+export async function deleteWyPlaylist(playlistId: string): Promise<void> {
+  await deleteWyPlaylistRemote(playlistId, weapiCall);
 }
 
 /** 仅取网易云歌曲的 songId；非 wy 来源返回 null */

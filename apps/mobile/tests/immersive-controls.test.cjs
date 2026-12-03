@@ -255,6 +255,19 @@ function menuProps(events) {
   };
 }
 
+test("竖屏心形入口使用添加到歌单语义，已喜欢时仍打开选择", t => {
+  const calls = [];
+  const h = harness(t, "ImmersiveTransport", {
+    ...transportProps(calls), onAddToPlaylist: () => calls.push("playlist"),
+  });
+  h.click("添加到歌单");
+  h.update({ isLiked: true });
+  h.click("添加到歌单");
+  assert.deepEqual(calls, ["playlist", "playlist"]);
+  assert.equal(h.button("取消喜欢"), undefined);
+  assert.equal(h.renderer.root.findByType("Heart").props.fill, palette.primaryInk);
+});
+
 test("更多菜单只保留低频设置，活动开关与睡眠状态准确可达", t => {
   const h = harness(t, "ImmersiveMoreMenu", menuProps([]));
   for (const label of ["睡眠定时", "播放设置", "播放 MV", "相似歌曲推荐"]) {
