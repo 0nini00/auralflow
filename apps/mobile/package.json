@@ -1,7 +1,7 @@
 {
   "name": "@auralflow/mobile",
-  "version": "1.0.10",
-  "androidVersionCode": 60,
+  "version": "1.0.11",
+  "androidVersionCode": 61,
   "private": true,
   "scripts": {
     "android": "react-native run-android",
