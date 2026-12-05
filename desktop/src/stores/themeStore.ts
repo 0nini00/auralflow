@@ -72,6 +72,12 @@ const LEGACY_DEFAULT_ACCENT_COLOR = "#1db954";
 const LEGACY_RED_ACCENT_COLOR = "#d83b40";
 /** 重设计前的默认强调色：只用于 af-theme v3 的一次性迁移，之后它仍是可选预设 */
 const LEGACY_DEFAULT_ACCENT_COLOR_V3 = "#3bd877";
+/**
+ * accent-ink 必须同时可读的底色，与 theme.css 的令牌逐值对应。
+ * 浅色取 page / surface / elevated，深色同理 —— 强调色文字会落在这三种底上。
+ */
+const LIGHT_INK_SURFACES = ["#fbfbf8", "#f0f0eb", "#ffffff"];
+const DARK_INK_SURFACES = ["#0d100e", "#101312", "#141816"];
 
 interface ThemeStore extends AppearanceSettings {
   effectiveTheme: EffectiveTheme;
@@ -156,6 +162,45 @@ function pickOnAccentText(rgb: [number, number, number]): string {
   return darkContrast >= lightContrast ? ACCENT_TEXT_DARK : ACCENT_TEXT_LIGHT;
 }
 
+/**
+ * 文字/图标上的强调色必须可读（WCAG AA 4.5:1）。
+ *
+ * 浅色主题原先在 theme.css 里用固定比例 `color-mix(accent 58%, #15180f)` 压深，
+ * 但那是「一次压到固定深度」，亮强调色压完仍不达标：荧光绿在 surface 上 3.93:1、
+ * 暖橙 4.35:1。深色主题直接用强调色，紫罗兰在 elevated 上只有 4.23:1。
+ *
+ * 改为「先按原公式取值，不达标才继续迭代」：已经达标的颜色值与原来完全一致，
+ * 观感不变；只有那三个不达标的预设会被多压一档 / 提亮一档。
+ * 迭代方向与移动端 buildPrimaryInk 相同（浅色压深、深色提亮，10% 步长）。
+ */
+const ACCENT_INK_MIN_CONTRAST = 4.5;
+/** 迭代上限：10% 步长下 8 步足以把纯白压到可读（实测最坏 7 步） */
+const ACCENT_INK_MAX_STEPS = 8;
+/** 浅色主题下与 theme.css 原公式的压深目标色（--af-text-primary） */
+const ACCENT_INK_DARKEN_TARGET: [number, number, number] = [0x15, 0x18, 0x0f];
+/** 浅色主题下原公式的固定比例 */
+const ACCENT_INK_DARKEN_RATIO = 0.42;
+
+function buildAccentInk(accent: string, effectiveTheme: EffectiveTheme): string {
+  const surfaces = effectiveTheme === "dark" ? DARK_INK_SURFACES : LIGHT_INK_SURFACES;
+  const isReadable = (candidate: string) =>
+    surfaces.every((surface) => contrastRatio(relativeLuminance(hexToRgb(candidate)), relativeLuminance(hexToRgb(surface))) >= ACCENT_INK_MIN_CONTRAST);
+
+  // 深色主题：直接用强调色；浅色主题：保持原公式的 58% 压深结果
+  let ink = effectiveTheme === "dark"
+    ? accent
+    : mixColor(accent, ACCENT_INK_DARKEN_TARGET, ACCENT_INK_DARKEN_RATIO);
+  if (isReadable(ink)) return ink;
+
+  // 不达标才迭代：浅色继续压深、深色提亮
+  for (let step = 0; step < ACCENT_INK_MAX_STEPS && !isReadable(ink); step += 1) {
+    ink = effectiveTheme === "dark"
+      ? mixColor(ink, [255, 255, 255], 0.1)
+      : mixColor(ink, ACCENT_INK_DARKEN_TARGET, 0.1);
+  }
+  return ink;
+}
+
 /** 强调色派生的全部变量（含强调色填充上的文字色）。hex 预览与正式写入共用这一段。 */
 const applyAccentColor = (color: string, effectiveTheme: EffectiveTheme) => {
   if (typeof document === "undefined") return;
@@ -178,6 +223,8 @@ const applyAccentColor = (color: string, effectiveTheme: EffectiveTheme) => {
     ? mixColor(normalizedAccent, [255, 255, 255], 0.28)
     : mixColor(normalizedAccent, [17, 26, 21], 0.32);
   root.style.setProperty("--af-border-focus", focusColor);
+  // 文字/图标上的强调色：浅色压深、深色提亮，直到在三种底色上都达到 4.5:1
+  root.style.setProperty("--af-accent-strong", buildAccentInk(normalizedAccent, effectiveTheme));
   // 旧 token --af-accent-text 在 theme.css 里指向这个变量，两个名字共用一个值
   root.style.setProperty("--af-text-on-accent", pickOnAccentText(rgb));
 };

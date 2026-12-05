@@ -48,8 +48,14 @@
   /* 环境光强度：大面板背后的强调色/封面光晕，暗色下更明显 */
   --af-ambient-a: 0.05;
   --af-ambient-b: 0.025;
-  /* 浅底上的强调色文字：直接使用亮强调色对比度不足，压深后再用于文字/图标 */
-  --af-accent-strong: color-mix(in srgb, var(--af-accent-primary) 58%, #15180f);
+  /*
+   * 浅底上的强调色文字：直接使用亮强调色对比度不足，压深后再用于文字/图标。
+   *
+   * 实际值由 themeStore.applyAccentColor 写入根节点（与 --af-accent-* 同处），这里只留
+   * 声明占位：浅色先按 58% 压深，不达 4.5:1 才继续迭代；深色直接用强调色，不达标才提亮。
+   * 早先在这里用 color-mix 固定压深，荧光绿在 surface 上只有 3.93:1、暖橙 4.35:1。
+   */
+  --af-accent-strong: var(--af-accent-primary);
   /* 语义别名：文字/图标上的强调色一律走这个，不再直接用 --af-accent-primary */
   --af-accent-ink: var(--af-accent-strong);
   /* 焦点外环：实色描边 + 一圈低透明光晕 */
