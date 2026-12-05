@@ -983,7 +983,10 @@ html[data-gradient-background] .af-app:not(.af-app-has-background) .af-player-ba
 .af-route-loading span {
   height: 14px;
   border-radius: var(--af-radius-full);
-  background: var(--af-bg-tertiary);
+  /* 骨架条要比内容底色略深才看得见：surface-pressed 是三个表面色里最深的一档。
+     早先写的 --af-bg-tertiary 全仓从未定义，整条 background 声明作废，骨架条是透明的，
+     慢网切页时内容区近乎空白 —— 与上面「避免内容区纯空白」的意图正好相反。 */
+  background: var(--af-bg-surface-pressed);
   animation: af-route-loading-pulse 1.2s ease-in-out infinite;
 }
 
