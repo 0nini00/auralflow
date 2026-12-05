@@ -571,13 +571,13 @@ button:focus-visible {
 .af-ui-btn-sm {
   min-height: 30px;
   padding: 6px 12px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .af-ui-btn-lg {
   min-height: 40px;
   padding: 10px 20px;
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 .af-ui-btn-block {

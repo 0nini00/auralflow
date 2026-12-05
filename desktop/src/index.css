@@ -368,7 +368,7 @@ body.af-resizing-sidebar {
   color: var(--af-text-secondary);
   text-decoration: none;
   border-radius: var(--af-radius-md);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   transition: background var(--af-transition-fast), color var(--af-transition-fast);
   cursor: pointer;
@@ -922,7 +922,7 @@ html[data-gradient-background] .af-app:not(.af-app-has-background) .af-player-ba
 
 .af-nav-label {
   padding: 0 12px 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.08em;
   color: var(--af-text-tertiary);
@@ -930,7 +930,7 @@ html[data-gradient-background] .af-app:not(.af-app-has-background) .af-player-ba
 
 .af-nav-count {
   margin-left: auto;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--af-text-tertiary);
@@ -948,7 +948,7 @@ html[data-gradient-background] .af-app:not(.af-app-has-background) .af-player-ba
 }
 
 .af-user-name {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--af-text-primary);
   overflow: hidden;
@@ -957,7 +957,7 @@ html[data-gradient-background] .af-app:not(.af-app-has-background) .af-player-ba
 }
 
 .af-user-sub {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--af-text-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;

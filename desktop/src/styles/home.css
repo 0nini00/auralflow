@@ -25,7 +25,7 @@
   padding: 4px 6px;
   background: transparent;
   color: var(--af-text-tertiary);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: color var(--af-transition-fast), background var(--af-transition-fast);
@@ -33,7 +33,7 @@
 
 .af-section-action::after {
   content: "›";
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1;
 }
 

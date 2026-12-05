@@ -502,7 +502,7 @@ function LoadedLyricWindowView() {
           border: none;
           background: rgba(255,255,255,0.12);
           color: rgba(255,255,255,0.85);
-          border-radius: 7px;
+          border-radius: var(--af-radius-sm);
           cursor: pointer;
           transition: background 0.15s, color 0.15s;
         }

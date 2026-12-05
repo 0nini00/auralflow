@@ -104,11 +104,11 @@
   flex: 0 0 auto;
   padding: 1px 5px;
   border: 1px solid var(--af-border-primary);
-  border-radius: 5px;
+  border-radius: var(--af-radius-xs);
   background: var(--af-bg-surface);
   color: var(--af-text-tertiary);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.5;
 }

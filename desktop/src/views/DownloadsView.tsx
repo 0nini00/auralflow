@@ -207,7 +207,7 @@ export function DownloadsView() {
 
         .af-downloads-header h1 {
           margin: 4px 0 8px;
-          font-size: 34px;
+          font-size: 32px;
           color: var(--af-text-primary);
         }
 
@@ -345,7 +345,7 @@ export function DownloadsView() {
 
         .af-download-progress {
           height: 6px;
-          border-radius: 999px;
+          border-radius: var(--af-radius-full);
           background: var(--af-bg-secondary);
           overflow: hidden;
         }

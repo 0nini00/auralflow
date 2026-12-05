@@ -1442,6 +1442,8 @@ button.af-playlist-card {
 .af-cloud-upload-track {
   height: 4px;
   overflow: hidden;
+  /* 4px 高的进度条：圆角受自身高度约束，收到 6px 会变成完整胶囊。
+     同 .af-playing-bars i，细条不跟圆角刻度走。 */
   border-radius: 2px;
   background: var(--af-bg-secondary);
 }

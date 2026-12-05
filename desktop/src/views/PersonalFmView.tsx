@@ -320,7 +320,7 @@ export function PersonalFmView() {
           margin-bottom: 32px;
         }
         .af-fm-header h1 {
-          font-size: 36px;
+          font-size: 32px;
           font-weight: 700;
           margin: 8px 0;
           color: var(--af-text-primary);
@@ -365,7 +365,7 @@ export function PersonalFmView() {
           min-width: 0;
         }
         .af-fm-track-title {
-          font-size: 28px;
+          font-size: 24px;
           font-weight: 700;
           color: var(--af-text-primary);
           margin-bottom: 8px;
