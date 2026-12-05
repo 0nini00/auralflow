@@ -218,12 +218,19 @@ export function ProgressBar({
 const styles = StyleSheet.create({
   container: {
     /*
-     * 命中高 = 3px 轨道 + paddingVertical 8×2 = 19px，低于 44px 触控标准。
-     * 加大这里会把布局撑高、沉浸页歌词区被压缩；给裸 View 加 hitSlop 无效
-     * （RN 0.86 的 hitSlop 只由 Pressability 实现，手势 responder 不经过它）。
-     * 因此触控目标这条留给真机验证后再定，本轮不动。
+     * 手势 responder 挂在容器上，命中高 = 3px 轨道 + paddingVertical×2。
+     * 原来 paddingVertical 8 只有 19px，远低于 44px 触控标准 —— 手指上下偏 12px 就点空。
+     *
+     * 这里用「正 padding + 负 margin」把热区撑大而不占布局：padding 20 让命中高到 43px，
+     * margin -12 抵消掉多出来的 24px，布局占高仍是 19px，沉浸页歌词区不被压缩。
+     * （给裸 View 加 hitSlop 无效：RN 0.86 的 hitSlop 只由 Pressability 实现，
+     *   手势 responder 走 onStartShouldSetResponder，不经过它。）
+     *
+     * 向上溢出的 12px 盖住封面区底部 —— 封面是 onLongPress（长按识别封面），
+     * 向下盖住 timeRow 的时间文字（纯 Text，不可点），两处都无实际影响。
      */
-    paddingVertical: 8,
+    paddingVertical: 20,
+    marginVertical: -12,
   },
   track: {
     height: 3,
