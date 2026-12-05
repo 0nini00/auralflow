@@ -488,7 +488,7 @@
   border-radius: var(--af-radius-md);
   color: var(--af-text-primary);
   font-size: var(--af-font-size-base);
-  transition: all var(--af-transition-base);
+  transition: border-color, box-shadow var(--af-transition-base);
   outline: none;
 }
 
@@ -510,7 +510,7 @@
   font-size: var(--af-font-size-sm);
   font-weight: var(--af-font-weight-medium);
   cursor: pointer;
-  transition: all var(--af-transition-base);
+  transition: background, border-color, color, transform, box-shadow, opacity var(--af-transition-base);
   white-space: nowrap;
   box-shadow: var(--af-button-secondary-shadow);
 }
@@ -556,7 +556,7 @@
   line-height: 1.5;
   resize: vertical;
   outline: none;
-  transition: all var(--af-transition-base);
+  transition: border-color, box-shadow var(--af-transition-base);
 }
 
 .af-settings-textarea:focus {
@@ -583,7 +583,7 @@
   color: var(--af-text-primary);
   font-size: var(--af-font-size-xs);
   cursor: pointer;
-  transition: all var(--af-transition-base);
+  transition: background, border-color, color, transform, box-shadow, opacity var(--af-transition-base);
 }
 
 .af-settings-small-button:hover:not(:disabled) {
@@ -850,7 +850,7 @@
   background: var(--af-bg-surface);
   color: var(--af-text-secondary);
   cursor: pointer;
-  transition: all var(--af-transition-base);
+  transition: background, border-color, color, box-shadow, opacity var(--af-transition-base);
 }
 
 .af-custom-source-icon-button:hover:not(:disabled) {
@@ -1011,7 +1011,7 @@
   cursor: pointer;
   appearance: none;
   background: var(--af-bg-surface);
-  transition: all var(--af-transition-base);
+  transition: background, border-color var(--af-transition-base);
   position: relative;
 }
 

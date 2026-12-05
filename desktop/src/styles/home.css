@@ -109,7 +109,7 @@
   bottom: 10px;
   opacity: 0;
   transform: translateY(6px);
-  transition: all var(--af-transition-base);
+  transition: opacity, transform var(--af-transition-base);
 }
 
 .af-music-card:hover .af-music-card-play {
@@ -183,7 +183,7 @@
   background: var(--af-button-secondary-bg);
   color: var(--af-text-primary);
   cursor: pointer;
-  transition: all var(--af-transition-fast);
+  transition: background, border-color, color var(--af-transition-fast);
 }
 
 .af-music-card-action-btn:hover {
@@ -422,7 +422,7 @@
   font-size: var(--af-font-size-base);
   font-weight: var(--af-font-weight-semibold);
   cursor: pointer;
-  transition: all var(--af-transition-base);
+  transition: background, border-color, color, transform, box-shadow var(--af-transition-base);
 }
 
 .af-home-primary-action {
@@ -481,7 +481,7 @@
   justify-content: center;
   cursor: pointer;
   box-shadow: var(--af-button-secondary-shadow);
-  transition: all var(--af-transition-base);
+  transition: background, border-color, color, transform, box-shadow var(--af-transition-base);
   transform: translateY(10px) scale(0.9);
 }
 

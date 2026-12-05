@@ -307,7 +307,7 @@
   font-size: var(--af-font-size-sm);
   font-weight: var(--af-font-weight-medium);
   cursor: pointer;
-  transition: all var(--af-transition-base);
+  transition: background, border-color, color var(--af-transition-base);
 }
 
 .af-chip:hover {

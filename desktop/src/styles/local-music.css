@@ -46,7 +46,7 @@
   font-size: var(--af-font-size-base);
   font-weight: var(--af-font-weight-medium);
   cursor: pointer;
-  transition: all var(--af-transition-base);
+  transition: opacity var(--af-transition-base);
   white-space: nowrap;
 }
 
@@ -143,7 +143,7 @@
   background: var(--af-bg-surface);
   border: 1px solid var(--af-border-secondary);
   border-radius: var(--af-radius-md);
-  transition: all var(--af-transition-base);
+  transition: background, border-color var(--af-transition-base);
 }
 
 .af-library-path-item:hover {
@@ -175,7 +175,7 @@
   background: var(--af-bg-surface);
   border: 1px solid var(--af-border-secondary);
   border-radius: var(--af-radius-md);
-  transition: all var(--af-transition-base);
+  transition: background, border-color, transform, box-shadow var(--af-transition-base);
   cursor: pointer;
 }
 

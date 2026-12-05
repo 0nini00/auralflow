@@ -396,7 +396,7 @@ export function PersonalFmView() {
           justify-content: center;
           border: 1px solid transparent;
           cursor: pointer;
-          transition: all var(--af-transition-fast);
+          transition: background, border-color, color, transform, box-shadow, opacity var(--af-transition-fast);
         }
         .af-fm-action-secondary {
           width: 44px;
