@@ -311,7 +311,12 @@
 }
 
 /* ── 外观设置：滑块行与页脚 ── */
-.af-appearance-range {
+/*
+ * input 上同时挂了 .af-sfx-range（width: 100%，在文件后面）与本类，两者特异性相同，
+ * 100% 会胜出 —— 滑块吃满整行，把数值与还原按钮挤出容器右缘（实测数值在行外 40px）。
+ * 用类名重复提高特异性，不改 .af-sfx-range 本身（其他页面的滑块依赖它的 100%）。
+ */
+.af-appearance-range.af-appearance-range {
   width: 168px;
   flex: 0 0 auto;
 }
