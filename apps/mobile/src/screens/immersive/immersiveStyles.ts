@@ -98,7 +98,9 @@ export const styles = StyleSheet.create({
 
     alignItems: "center",
 
-    paddingHorizontal: 16,
+    // 与同页 playerArea 的 20 对齐：同一页的顶栏与底部控制区左右边距不一致，
+    // 顶栏的关闭键会比下方封面区缩进去 4px。
+    paddingHorizontal: 20,
 
     paddingBottom: 12,
 
