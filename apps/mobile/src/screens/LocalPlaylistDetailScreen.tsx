@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, StyleSheet, Text, View } from "react-native";
 import { useHeaderReveal } from "@/hooks/useHeaderReveal";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { buildSongKey, type MusicInfo } from "@lx/core";
 import {
   Download,
@@ -19,7 +20,7 @@ import { ScreenScaffold } from "@/components/ScreenScaffold";
 import { EmptyState } from "@/components/ScreenState";
 import { PlaybackErrorState } from "@/components/PlaybackErrorState";
 import { SectionHeader } from "@/components/SectionHeader";
-import { BatchActionBar, batchToolbarPositionStyle } from "@/components/BatchActionBar";
+import { BatchActionBar, batchToolbarPositionStyle, batchToolbarReservedHeight } from "@/components/BatchActionBar";
 import { AddToLocalPlaylistModal } from "@/components/AddToLocalPlaylistModal";
 import { DownloadQualityModal } from "@/components/DownloadQualityModal";
 import { Touchable } from "@/components/Touchable";
@@ -52,6 +53,7 @@ export function LocalPlaylistDetailScreen({
 }: LocalPlaylistDetailScreenProps) {
   const listRef = useRef<FlatList<MusicInfo> | null>(null);
   const mountedRef = useRef(true);
+  const insets = useSafeAreaInsets();
   const batchRunningRef = useRef(false);
 
   const mode = useThemeStore((state) => state.mode);
@@ -294,7 +296,7 @@ export function LocalPlaylistDetailScreen({
         selectionMode={selectionMode}
         selectedKeys={selectedKeys}
         onToggleSelection={toggleSelectSong}
-        contentContainerStyle={selectionMode ? styles.selectionScrollContent : styles.listContent}
+        contentContainerStyle={selectionMode ? [styles.selectionScrollContent, { paddingBottom: batchToolbarReservedHeight(insets.bottom) }] : styles.listContent}
         ListHeaderComponent={
           <>
             <PlaybackErrorState
@@ -476,7 +478,8 @@ const styles = StyleSheet.create({
   selectionScrollContent: {
     paddingHorizontal: layout.pagePadding,
     paddingTop: spacing.xs,
-    paddingBottom: 160,
+    // paddingBottom 由 batchToolbarReservedHeight(insets.bottom) 在运行时给出
+    // （原先 160 缺 12.6dp，最后几行被工具栏盖住）。
   },
   listContent: {
     paddingHorizontal: layout.pagePadding,

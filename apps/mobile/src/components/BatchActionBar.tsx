@@ -298,3 +298,26 @@ export function batchToolbarPositionStyle(): ViewStyle {
     bottom: 0,
   };
 }
+
+/**
+ * 工具栏自身的高度（不含底部安全区），供列表留白使用。
+ *
+ * 逐项对应 styles 里的声明，量自真机（Pixel 6 / 420dpi，label 行高实测 18.3dp）：
+ *   toolbar paddingTop 12 + header minHeight 38 + header paddingBottom 8
+ *   + divider hairline 1 + divider marginVertical 8 + grid paddingTop 8
+ *   + iconCircle 44 + actionCell gap 6 + actionLabel 行高 18.3 + actionCell paddingVertical 8
+ */
+const BATCH_TOOLBAR_FIXED_HEIGHT = 151;
+
+/**
+ * 列表在选择模式下需要让出的底部留白。
+ *
+ * 工具栏是绝对定位浮在列表上的，列表必须自己留出它的高度，否则最后几行被盖住
+ * 滚不上去。paddingBottom 由 `Math.max(insets.bottom, spacing.s) + spacing.xs` 决定，
+ * 所以留白必须跟着设备的底部安全区走 —— 写死数字在全面屏上会不够。
+ *
+ * 详情页此前写的是 152 / 160，都漏了 paddingBottom 这一段（实测缺 12.6 / 20.6dp）。
+ */
+export function batchToolbarReservedHeight(insetsBottom: number): number {
+  return BATCH_TOOLBAR_FIXED_HEIGHT + Math.max(insetsBottom, spacing.s) + spacing.xs;
+}

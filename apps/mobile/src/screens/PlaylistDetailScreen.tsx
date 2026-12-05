@@ -11,6 +11,7 @@ import {
   Pressable,
 } from "react-native";
 import { useHeaderReveal } from "@/hooks/useHeaderReveal";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { buildSongKey, canDeleteWyPlaylist, type MusicInfo } from "@lx/core";
 import { Download, FolderPlus, ListEnd, ListStart, Music2, SquareCheckBig } from "lucide-react-native";
 import type { WyPlaylistInfo } from "@/services/wyPlaylistService";
@@ -37,7 +38,7 @@ import { Touchable } from "@/components/Touchable";
 import { withAlpha } from "@/services/themePaletteModel";
 import { hapticLight } from "@/services/hapticService";
 import { PlaybackActionButtons } from "@/components/PlaybackActionButtons";
-import { BatchActionBar, batchToolbarPositionStyle } from "@/components/BatchActionBar";
+import { BatchActionBar, batchToolbarPositionStyle, batchToolbarReservedHeight } from "@/components/BatchActionBar";
 import { SongList } from "@/components/SongList";
 import { AddToLocalPlaylistModal } from "@/components/AddToLocalPlaylistModal";
 import { DownloadQualityModal } from "@/components/DownloadQualityModal";
@@ -62,6 +63,7 @@ export function PlaylistDetailScreen({
 }: PlaylistDetailScreenProps) {
   const listRef = useRef<FlatList<MusicInfo> | null>(null);
   const { reveal: headerReveal, onScroll: handleScroll } = useHeaderReveal();
+  const insets = useSafeAreaInsets();
   const mountedRef = useRef(true);
   // 批量下载同步锁：batchDownloadQuality 是异步 state，同帧双击都会通过 batchBusy 检查
   const batchRunningRef = useRef(false);
@@ -387,7 +389,9 @@ export function PlaylistDetailScreen({
         selectionMode={selectionMode}
         selectedKeys={selectedKeys}
         onToggleSelection={toggleSelection}
-        contentContainerStyle={selectionMode ? styles.selectionScrollContent : styles.listContent}
+        // 选择模式下要让出底部工具栏的高度：它跟着设备底部安全区变，
+        // 写死数字在全面屏上会不够（原先 152 缺 20.6dp，最后几行被盖住）。
+        contentContainerStyle={selectionMode ? { paddingBottom: batchToolbarReservedHeight(insets.bottom) } : styles.listContent}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -575,9 +579,6 @@ const styles = StyleSheet.create({
   selectButtonText: {
     fontSize: typography.caption,
     fontWeight: "600",
-  },
-  selectionScrollContent: {
-    paddingBottom: 152,
   },
   // 对齐 ScreenScrollView 的页面内边距约定（虚拟化列表本体即滚动容器）
   listContent: {

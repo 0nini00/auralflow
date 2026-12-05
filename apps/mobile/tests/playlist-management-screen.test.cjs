@@ -22,6 +22,8 @@ async function render(t, playlist, { remove = async () => {}, subscribe = async 
     'react-native': { View: 'View', Text: 'Text', FlatList: 'FlatList', Pressable: 'Pressable', RefreshControl: 'RefreshControl',
       StyleSheet: { create: x => x }, Alert: { alert: (...args) => alerts.push(args) } },
     'lucide-react-native': new Proxy({}, { get: (_, name) => name }),
+    // 详情页在选择模式下按设备底部安全区留出工具栏高度
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
     '@/hooks/useHeaderReveal': { useHeaderReveal: () => ({ reveal: 0, onScroll() {} }) },
     '@/stores/playlistStore': { usePlaylistStore: select => select(state) },
     '@/stores/accountStore': { useAccountStore: select => select({ isLoggedIn: loggedIn, user: loggedIn ? { userId: 'A' } : null }) },
