@@ -80,10 +80,15 @@ export const layout = {
   compactArtworkSize: 36,
   headerHeight: 56,
   compactControlHeight: 36,
-  playerBarHeight: 64,
-  tabBarHeight: 64,
-  miniPlayerGap: 6,
 } as const;
+
+/*
+ * 底部 dock 的三个高度（迷你播放器 / 标签栏 / 两者间隙）曾在这里也声明了一份
+ * （playerBarHeight / tabBarHeight / miniPlayerGap），但全仓引用数为 0 ——
+ * 真实来源是 navigation/tabLayout.ts 的 MAIN_TAB_BAR_HEIGHT / PLAYER_BAR_HEIGHT /
+ * MINI_PLAYER_GAP。同一概念两个真相源，改一处不会传导到另一处。
+ * 需要 dock 高度请从 tabLayout 取。
+ */
 
 /*
  * 这里曾有 breakpoints.tablet(768) 与 layout.tabletPagePadding(24)，
