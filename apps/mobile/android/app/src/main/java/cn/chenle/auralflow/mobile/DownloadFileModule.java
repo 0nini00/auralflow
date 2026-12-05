@@ -191,7 +191,7 @@ public class DownloadFileModule extends ReactContextBaseJavaModule {
       } catch (Exception error) {
         promise.reject("DOWNLOAD_COPY_FAILED", error.getMessage(), error);
       }
-    });
+    }, promise, "DOWNLOAD_COPY_FAILED");
   }
 
   @ReactMethod
@@ -206,7 +206,7 @@ public class DownloadFileModule extends ReactContextBaseJavaModule {
       } catch (Exception error) {
         promise.reject("DOWNLOAD_DELETE_FAILED", error.getMessage(), error);
       }
-    });
+    }, promise, "DOWNLOAD_DELETE_FAILED");
   }
 
   /** 在用户选择的下载文件夹里按文件名前缀找音频，用于修复被移动后的旧下载记录。 */
@@ -246,7 +246,7 @@ public class DownloadFileModule extends ReactContextBaseJavaModule {
       } catch (Exception error) {
         promise.reject("DOWNLOAD_FIND_FAILED", error.getMessage(), error);
       }
-    });
+    }, promise, "DOWNLOAD_FIND_FAILED");
   }
 
   @ReactMethod
@@ -265,7 +265,7 @@ public class DownloadFileModule extends ReactContextBaseJavaModule {
       } catch (Exception error) {
         promise.reject("DOWNLOAD_SIZE_FAILED", error.getMessage(), error);
       }
-    });
+    }, promise, "DOWNLOAD_SIZE_FAILED");
   }
 
   private static boolean isAudioFileName(String name) {
