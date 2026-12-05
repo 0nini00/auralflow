@@ -214,6 +214,9 @@
   font-weight: 600;
 }
 
+/* 图标按钮的 hover / active / 选中态由 buttons.css 统一提供（它在 main.tsx 里最后
+   加载，是按钮语言的唯一归属）。这里只保留三档尺寸与 :disabled —— 后者 buttons.css
+   没有对应规则，删掉会让禁用态失去反馈。 */
 .af-icon-btn,
 .af-menu-trigger {
   display: inline-flex;
@@ -246,26 +249,6 @@
 .af-icon-btn-lg {
   width: 40px;
   height: 40px;
-}
-
-.af-icon-btn:hover:not(:disabled),
-.af-menu-trigger:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--af-bg-hover);
-  color: var(--af-text-primary);
-}
-
-.af-icon-btn-active,
-.af-icon-btn-active:hover:not(:disabled) {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-  color: var(--af-accent-strong);
-}
-
-.af-icon-btn:active:not(:disabled),
-.af-menu-trigger:active:not(:disabled) {
-  transform: scale(0.96);
 }
 
 .af-icon-btn:disabled,

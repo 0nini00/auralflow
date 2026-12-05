@@ -159,35 +159,16 @@
   gap: 4px;
 }
 
+/*
+ * 播放条图标键：尺寸、hover、active、选中态全部由 buttons.css 提供（它在 main.tsx 里
+ * 最后加载，是按钮语言的唯一归属）。这里不重复声明任何会被它覆盖的属性 ——
+ * 早先这里另有一套 hover / active / 正圆 border-radius，特异性相同但加载更早，
+ * 一直是死代码，实际生效的是 buttons.css 的 10px 圆角方形。
+ */
 .af-control-btn {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--af-text-secondary);
-  border-radius: var(--af-radius-full);
-  cursor: pointer;
-  transition: background var(--af-transition-fast), color var(--af-transition-fast), transform var(--af-transition-fast);
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.af-control-btn:hover {
-  background: var(--af-bg-hover);
-  color: var(--af-text-primary);
-}
-
-.af-control-btn:active {
-  transform: scale(0.94);
-}
-
-.af-control-btn.af-active {
-  color: var(--af-accent-ink);
-  /* 激活态只换图标颜色、不加底色：播放条上播放键已经是实心主锚点，
-     再叠一块底色就成了第二个重心 */
-  border-color: transparent;
 }
 
 .af-play-button {
