@@ -296,7 +296,7 @@ export function LocalPlaylistDetailScreen({
         selectionMode={selectionMode}
         selectedKeys={selectedKeys}
         onToggleSelection={toggleSelectSong}
-        contentContainerStyle={selectionMode ? [styles.selectionScrollContent, { paddingBottom: batchToolbarReservedHeight(insets.bottom) }] : styles.listContent}
+        contentContainerStyle={selectionMode ? styles.selectionScrollContent : styles.listContent}
         ListHeaderComponent={
           <>
             <PlaybackErrorState
@@ -366,12 +366,17 @@ export function LocalPlaylistDetailScreen({
           </>
         }
         ListFooterComponent={
-          songs.length > 0 ? null : (
-            <EmptyState
-              title="还没有歌曲"
-              description="点击添加歌曲，导入本地音乐。"
-            />
-          )
+          <>
+            {songs.length > 0 ? null : (
+              <EmptyState
+                title="还没有歌曲"
+                description="点击添加歌曲，导入本地音乐。"
+              />
+            )}
+            {/* 选择模式下让出底部工具栏的高度 —— 同 PlaylistDetailScreen，
+                必须用 ListFooterComponent：getItemLayout 不把 paddingBottom 计入 contentSize。 */}
+            {selectionMode ? <View style={{ height: batchToolbarReservedHeight(insets.bottom) }} /> : null}
+          </>
         }
       />
 
@@ -478,8 +483,6 @@ const styles = StyleSheet.create({
   selectionScrollContent: {
     paddingHorizontal: layout.pagePadding,
     paddingTop: spacing.xs,
-    // paddingBottom 由 batchToolbarReservedHeight(insets.bottom) 在运行时给出
-    // （原先 160 缺 12.6dp，最后几行被工具栏盖住）。
   },
   listContent: {
     paddingHorizontal: layout.pagePadding,

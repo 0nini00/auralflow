@@ -389,9 +389,6 @@ export function PlaylistDetailScreen({
         selectionMode={selectionMode}
         selectedKeys={selectedKeys}
         onToggleSelection={toggleSelection}
-        // 选择模式下要让出底部工具栏的高度：它跟着设备底部安全区变，
-        // 写死数字在全面屏上会不够（原先 152 缺 20.6dp，最后几行被盖住）。
-        contentContainerStyle={selectionMode ? { paddingBottom: batchToolbarReservedHeight(insets.bottom) } : styles.listContent}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -482,16 +479,25 @@ export function PlaylistDetailScreen({
           </>
         }
         ListFooterComponent={
-          loading && !refreshing ? (
-            <PlaylistDetailSkeleton />
-          ) : error ? (
-            <ErrorState
-              message={error}
-              onRetry={() => void fetchPlaylistDetail(playlist.id, playlist.source, playlist)}
-            />
-          ) : songs.length > 0 ? null : (
-            <EmptyState icon={Music2} title="暂无歌曲" description="该歌单还没有收录歌曲，去首页逛逛其他歌单吧。" />
-          )
+          <>
+            {loading && !refreshing ? (
+              <PlaylistDetailSkeleton />
+            ) : error ? (
+              <ErrorState
+                message={error}
+                onRetry={() => void fetchPlaylistDetail(playlist.id, playlist.source, playlist)}
+              />
+            ) : songs.length > 0 ? null : (
+              <EmptyState icon={Music2} title="暂无歌曲" description="该歌单还没有收录歌曲，去首页逛逛其他歌单吧。" />
+            )}
+            {/*
+              选择模式下让出底部工具栏的高度。必须用 ListFooterComponent 而不是
+              contentContainerStyle 的 paddingBottom：列表用了 getItemLayout（按固定行高
+              推算 offset），paddingBottom 不计入它推导的 contentSize，列表滚不到那段空白。
+              工具栏高度跟着设备底部安全区变，写死数字在全面屏上会不够。
+            */}
+            {selectionMode ? <View style={{ height: batchToolbarReservedHeight(insets.bottom) }} /> : null}
+          </>
         }
       />
       {selectionMode ? (
