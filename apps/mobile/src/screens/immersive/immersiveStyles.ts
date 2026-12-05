@@ -213,26 +213,11 @@ export const styles = StyleSheet.create({
     paddingVertical: 14,
   },
 
-  modeControlButton: {
-    width: 44,
-    height: 44,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-
-  controlButton: {
-    width: 56,
-    height: 56,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-
-  playButton: {
-    width: 64,
-    height: 64,
-    justifyContent: "center",
-    alignItems: "center",
-  },
+  /*
+   * 这里曾有 modeControlButton(44) / controlButton(56) / playButton(64) 三块，
+   * 但全仓引用数为 0：ImmersiveTransport 用自己的 localStyles 覆盖（播放键 66×66）。
+   * 留着只会让人照着抄一套从未生效的尺寸。
+   */
 
   rateModalOverlay: {
     flex: 1,
