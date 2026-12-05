@@ -59,6 +59,7 @@
   font-size: var(--af-font-size-sm);
   font-weight: 600;
   cursor: pointer;
+  transition: background var(--af-transition-fast);
 }
 
 [data-theme="dark"] .af-toast-action {
@@ -71,6 +72,15 @@
 
 [data-theme="dark"] .af-toast-action:hover {
   background: rgba(0, 0, 0, 0.2);
+}
+
+/* 按压反馈：撤销是带破坏性的收尾，点偏就没有第二次机会，必须让人看到点中了 */
+.af-toast-action:active {
+  background: rgba(255, 255, 255, 0.38);
+}
+
+[data-theme="dark"] .af-toast-action:active {
+  background: rgba(0, 0, 0, 0.32);
 }
 
 .af-toast-close {

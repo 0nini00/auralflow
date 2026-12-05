@@ -360,11 +360,17 @@
   font-size: 13px;
   text-align: left;
   cursor: pointer;
+  transition: background var(--af-transition-fast), color var(--af-transition-fast);
 }
 
 .af-sleep-menu-item:hover {
   background: var(--af-bg-hover);
   color: var(--af-text-primary);
+}
+
+/* 按压反馈：菜单项按下即执行，但没有任何回应会让人以为没点中 */
+.af-sleep-menu-item:active:not(:disabled) {
+  background: var(--af-bg-surface-pressed);
 }
 
 .af-sleep-menu-cancel {
@@ -429,6 +435,12 @@
 
 .af-np-tab:hover {
   color: var(--af-text-primary);
+}
+
+/* 按压反馈：与相邻的 .af-control-btn 一样要有「按到了」的回应。
+   用底色而不是 scale —— 标签页是 flex:1 的整行，缩放会让文字抖动。 */
+.af-np-tab:active:not(:disabled) {
+  background: var(--af-bg-surface-pressed);
 }
 
 .af-np-tab.af-active {
