@@ -497,8 +497,10 @@
 }
 
 .af-quick-content small {
-  color: currentColor;
-  opacity: 0.72;
+  /* 副文案走语义令牌而不是「继承 currentColor 再乘 0.72」：后者把层级寄托在
+     父级 color 上，父级一换色副文案跟着变。text-secondary 在两种主题下都达标
+     （实测浅色 5.95:1 / 深色 8.15:1）。 */
+  color: var(--af-text-secondary);
   font-size: var(--af-font-size-xs);
   line-height: 1.35;
 }
