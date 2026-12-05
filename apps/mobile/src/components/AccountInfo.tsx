@@ -183,6 +183,8 @@ const styles = StyleSheet.create({
   avatarImage: {
     width: 52,
     height: 52,
+    // 圆形头像：r=24 略小于半边长 26，在 52px 上与正圆无可见差异；
+    // 收到 radius 刻度（14/20）会变成圆角方形，形态就变了。
     borderRadius: 24,
   },
   avatarFallback: {

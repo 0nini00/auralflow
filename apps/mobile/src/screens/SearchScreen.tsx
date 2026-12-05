@@ -783,7 +783,7 @@ const styles = StyleSheet.create({
   sourceFilterChip: {
     minHeight: layout.compactControlHeight,
     paddingHorizontal: spacing.m,
-    borderRadius: 999,
+    borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
@@ -835,7 +835,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingLeft: 12,
     paddingVertical: 2,
-    borderRadius: 999,
+    borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
   },
   historyItemText: {

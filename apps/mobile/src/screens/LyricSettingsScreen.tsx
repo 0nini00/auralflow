@@ -444,12 +444,12 @@ const styles = StyleSheet.create({
   swatchRing: {
     padding: 2.5,
     borderWidth: 2,
-    borderRadius: 999,
+    borderRadius: radius.pill,
   },
   swatchCircle: {
     width: 30,
     height: 30,
-    borderRadius: 999,
+    borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
   },
   fontGrid: {

@@ -299,7 +299,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     paddingHorizontal: 6,
     paddingVertical: 1,
-    borderRadius: 999,
+    borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
   },
   badgeText: {

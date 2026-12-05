@@ -338,7 +338,8 @@ const styles = StyleSheet.create({
   previewSwatch: {
     width: 40,
     height: 40,
-    borderRadius: 12,
+    // 圆角方形色板（不是正圆）：40×40 用 r=12 远小于半边长 20，收至 radius.md
+    borderRadius: radius.md,
     borderWidth: 1,
   },
   previewCopy: {

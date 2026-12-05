@@ -10,7 +10,7 @@ function render(props) {
     react: { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }) },
     'react-native': { Text: 'Text', View: 'View', Pressable: 'Pressable', ActivityIndicator: 'ActivityIndicator', StyleSheet: { create: v => v } },
     'lucide-react-native': { Play: 'Play', Square: 'Square', AudioLines: 'AudioLines' },
-    '@/theme/tokens': { spacing: { xxs: 4, xs: 8, s: 12 }, radius: { md: 12 }, touch: { minTarget: 44 }, typography: { body: 14, caption: 12 } },
+    '@/theme/tokens': { spacing: { xxs: 4, xs: 8, s: 12 }, radius: { md: 12, lg: 14 }, touch: { minTarget: 44 }, typography: { body: 14, caption: 12 } },
   };
   const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true }, fileName: filename }).outputText;
   const module = { exports: {} };
@@ -77,6 +77,8 @@ function sheetModule(voice) {
     '@/hooks/useCommentVoicePlayback': { useCommentVoicePlayback: () => voice },
     // 走真实 token：遮罩与网格值改了要能在用例里反映出来，不再抄一份常量。
     '@/theme/sheetTokens': require('./helpers/loadTs.cjs').createLoader({})('src/theme/sheetTokens.ts'),
+    // 同理：radius 也走真实令牌，不抄一份常量。
+    '@/theme/tokens': require('./helpers/loadTs.cjs').createLoader({})('src/theme/tokens.ts'),
   };
   const source = fs.readFileSync(filename, 'utf8') + '\nexports.CommentRow = CommentRow;';
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true }, fileName: filename }).outputText;

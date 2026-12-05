@@ -23,6 +23,7 @@ import { CommentVoiceContent } from "@/components/CommentVoiceContent";
 import { useCommentVoicePlayback } from "@/hooks/useCommentVoicePlayback";
 import type { CommentVoiceItem, CommentVoiceState } from "@/services/commentVoiceController";
 import { sheet } from "@/theme/sheetTokens";
+import { radius } from "@/theme/tokens";
 
 export interface ImmersiveCommentsSheetProps {
   visible: boolean;
@@ -515,7 +516,7 @@ const styles = StyleSheet.create({
   retryButton: {
     marginTop: 16,
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: radius.lg,
     paddingHorizontal: 20,
     paddingVertical: 8,
   },
@@ -539,7 +540,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 40,
     maxHeight: 100,
-    borderRadius: 18,
+    borderRadius: radius.lg,
     paddingHorizontal: 14,
     paddingTop: 10,
     paddingBottom: 10,

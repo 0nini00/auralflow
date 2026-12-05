@@ -189,12 +189,12 @@ const styles = StyleSheet.create({
   swatchRing: {
     padding: 3,
     borderWidth: 2,
-    borderRadius: 999,
+    borderRadius: radius.pill,
   },
   swatchCircle: {
     width: 36,
     height: 36,
-    borderRadius: 999,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: StyleSheet.hairlineWidth,

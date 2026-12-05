@@ -4,6 +4,7 @@ import type { MusicInfo } from '@lx/core';
 import type { ThemePalette } from '@/stores/themeStore';
 import { Button } from '@/components/ui/Button';
 import { showToast } from '@/components/ui/Toast';
+import { radius } from "@/theme/tokens";
 
 export function SaveQueueButton({ queue, palette }: { queue: MusicInfo[]; palette: ThemePalette }) {
   const [songs, setSongs] = useState<MusicInfo[] | null>(null);
@@ -42,5 +43,5 @@ export function SaveQueueButton({ queue, palette }: { queue: MusicInfo[]; palett
 }
 const styles = StyleSheet.create({ overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
   center: { flexGrow: 1, justifyContent: 'center', padding: 24 }, card: { borderRadius: 20, padding: 20, gap: 12 },
-  title: { fontSize: 20, fontWeight: '700' }, input: { borderWidth: 1, borderRadius: 12, padding: 12, fontSize: 15 },
+  title: { fontSize: 20, fontWeight: '700' }, input: { borderWidth: 1, borderRadius: radius.md, padding: 12, fontSize: 15 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12 } });

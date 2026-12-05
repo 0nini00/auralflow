@@ -10,7 +10,7 @@ import {
 } from "react-native";
 
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
-import { control, interaction, type ChipSize } from "@/theme/tokens";
+import { control, interaction, radius, type ChipSize } from "@/theme/tokens";
 
 export interface ChipProps extends Omit<PressableProps, "style" | "children"> {
   label: string;
@@ -94,7 +94,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderRadius: 999,
+    borderRadius: radius.pill,
     gap: 6,
   },
   leading: { alignItems: "center", justifyContent: "center" },

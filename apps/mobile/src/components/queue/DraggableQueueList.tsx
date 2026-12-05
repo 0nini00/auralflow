@@ -11,6 +11,7 @@ import { Touchable } from "@/components/Touchable";
 import { hapticLight } from "@/services/hapticService";
 import { withAlpha } from "@/services/themePaletteModel";
 import { buildQueueEntries, createQueueDragSession, getQueueAutoScrollOffset, getQueueDropIndex, getQueueRowOffset, moveQueueItem, QUEUE_ROW_HEIGHT, QUEUE_DRAG_HANDLE_WIDTH, QUEUE_REMOVE_BUTTON_WIDTH, type QueueEntry } from "@/services/queueReorderModel";
+import { radius } from "@/theme/tokens";
 
 const LONG_PRESS_MS = 350;
 const GAP_ANIMATION_MS = 120;
@@ -234,13 +235,13 @@ export const DraggableQueueList = forwardRef<QueueListHandle, Props>(function Dr
 const styles = StyleSheet.create({
   viewport: { overflow: "hidden", marginHorizontal: 16 },
   row: { height: QUEUE_ROW_HEIGHT },
-  songRow: { height: QUEUE_ROW_HEIGHT, flexDirection: "row", alignItems: "center", borderRadius: 12 },
+  songRow: { height: QUEUE_ROW_HEIGHT, flexDirection: "row", alignItems: "center", borderRadius: radius.lg },
   currentIndicator: { position: "absolute", left: 0, top: 18, bottom: 18, width: 3, borderRadius: 2 },
   song: { flex: 1, minWidth: 0 },
   remove: { width: QUEUE_REMOVE_BUTTON_WIDTH, height: 44, justifyContent: "center", alignItems: "center" },
   handle: { width: QUEUE_DRAG_HANDLE_WIDTH, height: 44, justifyContent: "center", alignItems: "center" },
   floating: { position: "absolute", left: 0, right: 0, top: 0, height: QUEUE_ROW_HEIGHT,
-    borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, elevation: 6,
+    borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg, elevation: 6,
     shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
   dragHint: { position: "absolute", bottom: 4, alignSelf: "center", fontSize: 12, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },
 });
