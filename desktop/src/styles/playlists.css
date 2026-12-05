@@ -202,7 +202,12 @@
   gap: 16px;
   min-height: 92px;
   padding: 20px;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02));
+  /*
+   * 卡片底色走令牌：原先写的是按深色画布调的白半透明渐变（0.055 → 0.02），浅色主题下
+   * 叠在 #fbfbf8 上与画布完全同色，卡片只剩 1px 描边。surface → surface-hover 的
+   * 渐变在深色下与原值通道差 ≤5，浅色下才真正分得出卡片。
+   */
+  background: linear-gradient(135deg, var(--af-bg-surface-hover), var(--af-bg-surface));
   border: 1px solid var(--af-border-secondary);
   border-radius: var(--af-radius-lg);
   color: var(--af-text-primary);
@@ -236,7 +241,7 @@
   width: 52px;
   height: 52px;
   border-radius: var(--af-radius-lg);
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--af-bg-surface-pressed);
   color: currentColor;
 }
 
@@ -512,7 +517,7 @@
   position: relative;
   min-width: 0;
   padding: 12px;
-  background: rgba(255, 255, 255, 0.028);
+  background: var(--af-bg-elevated);
   border: 1px solid transparent;
   border-radius: var(--af-radius-lg);
   color: inherit;
@@ -529,7 +534,7 @@ button.af-playlist-card {
 
 .af-playlist-card:hover {
   transform: translateY(-3px);
-  background: rgba(255, 255, 255, 0.055);
+  background: var(--af-bg-surface-hover);
   border-color: var(--af-border-secondary);
 }
 
@@ -652,7 +657,7 @@ button.af-playlist-card {
   gap: 12px;
   min-height: 62px;
   padding: 16px 20px;
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--af-bg-surface);
   border: 1px dashed var(--af-border-secondary);
   border-radius: var(--af-radius-lg);
   color: var(--af-text-secondary);
