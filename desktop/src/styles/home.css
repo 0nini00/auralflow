@@ -303,8 +303,9 @@
 
 /* 没有推荐数据时的兜底 hero：同样去掉描边与阴影，靠表面渐变分层。 */
 .af-home-hero .af-heading-1 {
-  font-size: clamp(26px, 2.4vw, 32px);
-  letter-spacing: -0.028em;
+  /* 下限收在 --af-font-size-2xl(24px)：原先的 26px 不在刻度上（上限 32px 已合规）。 */
+  font-size: clamp(24px, 2.4vw, 32px);
+  letter-spacing: -0.02em;
   margin: 6px 0 8px;
 }
 

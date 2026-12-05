@@ -35,8 +35,10 @@
   margin: 0;
   color: var(--af-text-primary);
   font-size: var(--af-font-size-3xl);
-  font-weight: 800;
-  letter-spacing: -0.04em;
+  /* 字重与字距对齐全局 .af-heading-1：原先的 800 / -0.04em 让同一档字号在这里
+     看起来比别的页面更重、更紧。 */
+  font-weight: var(--af-font-weight-bold);
+  letter-spacing: -0.02em;
 }
 
 .af-playlists-header p {
@@ -992,9 +994,11 @@ button.af-playlist-card {
 .af-playlist-detail-meta h1 {
   margin: 0;
   color: var(--af-text-primary);
-  font-size: clamp(26px, 3.4cqi, 36px);
+  /* 上限收在 --af-font-size-3xl(32px)，与全局 .af-heading-1 及 .af-playlists-header h1
+     一致：原先的 36px 让详情页标题在宽容器下比列表页大一档。 */
+  font-size: clamp(24px, 3.4cqi, 32px);
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
   line-height: 1.2;
 }
 
