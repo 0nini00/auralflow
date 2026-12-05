@@ -258,7 +258,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   avatarFallbackText: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: "600",
   },
   copy: {
@@ -282,7 +282,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   vipText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: "700",
     color: "#ffffff",
   },

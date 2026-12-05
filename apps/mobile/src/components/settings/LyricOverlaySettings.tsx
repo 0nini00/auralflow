@@ -33,7 +33,7 @@ const OPACITY_OPTIONS = [
 ];
 
 const DEFAULT_STYLE: Required<LyricOverlayStyle> = {
-  fontSize: 18,
+  fontSize: 20,
   textOpacity: 100,
   showNextLine: true,
   shadowEnabled: true,

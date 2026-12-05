@@ -367,7 +367,7 @@ const localStyles = StyleSheet.create({
   },
   modeToastText: {
     color: "#ffffff",
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: "600",
   },
 });

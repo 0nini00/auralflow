@@ -132,7 +132,7 @@ const styles = StyleSheet.create({
     padding: 22,
   },
   title: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "700",
     marginBottom: 6,
   },

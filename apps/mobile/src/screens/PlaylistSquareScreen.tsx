@@ -446,12 +446,12 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     color: "#ffffff",
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: "600",
   },
   cardTitle: {
-    fontSize: 13.5,
-    lineHeight: 18,
+    fontSize: 13,
+    lineHeight: 17,
     fontWeight: "600",
     paddingHorizontal: 2,
   },

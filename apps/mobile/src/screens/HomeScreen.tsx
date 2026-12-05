@@ -339,7 +339,7 @@ function createStyles(palette: ReturnType<typeof getThemePalette>) {
     continueCover: { width: 56, height: 56, borderRadius: radius.lg },
     continueCoverFallback: { alignItems: "center", justifyContent: "center" },
     continueBody: { flex: 1, minWidth: 0 },
-    continueLabel: { fontSize: 10, lineHeight: 13, fontWeight: "700", letterSpacing: 0.8 },
+    continueLabel: { fontSize: 11, lineHeight: 14, fontWeight: "700", letterSpacing: 0.8 },
     continueTitle: { marginTop: 2, fontSize: 15, lineHeight: 20, fontWeight: "700", letterSpacing: -0.2 },
     continueMeta: { marginTop: 1, fontSize: typography.micro, lineHeight: 14 },
     continueBar: { marginTop: 6, height: 2, borderRadius: 2, overflow: "hidden" },

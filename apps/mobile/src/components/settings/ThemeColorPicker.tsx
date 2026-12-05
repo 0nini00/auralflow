@@ -276,7 +276,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   entryHex: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: "monospace",
     letterSpacing: 0.2,
   },

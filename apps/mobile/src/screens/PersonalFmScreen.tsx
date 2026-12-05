@@ -531,7 +531,7 @@ function makeStyles(palette: ReturnType<typeof getThemePalette>) {
       textAlign: "center",
     },
     artistName: {
-      fontSize: 14,
+      fontSize: 15,
       textAlign: "center",
     },
     utilityRow: {

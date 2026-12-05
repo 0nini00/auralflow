@@ -59,7 +59,7 @@ export function PlaybackHandoffControls({ palette, disabled, prepare }: {
     return '队列与进度已恢复，点击播放继续';
   };
   const song = preview?.queue[preview.currentIndex];
-  return <SettingsCard><Text style={{ color: palette.text, fontSize: 18, fontWeight: '600' }}>跨设备接着听</Text>
+  return <SettingsCard><Text style={{ color: palette.text, fontSize: 20, fontWeight: '600' }}>跨设备接着听</Text>
     <Text style={{ color: palette.textMuted }}>手动传递在线歌曲队列与进度，不上传音频。读取后确认，保持暂停；本地文件与账号云盘暂不支持。</Text>
     <View style={styles.actions}>
       <Button label="上传播放接续" disabled={disabled || busy} onPress={() => void run(async () => {

@@ -417,12 +417,12 @@ const styles = StyleSheet.create({
     paddingRight: 12,
   },
   title: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "700",
     flexShrink: 1,
   },
   count: {
-    fontSize: 14,
+    fontSize: 15,
   },
   tabRow: {
     flexDirection: "row",
@@ -435,7 +435,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   tabText: {
-    fontSize: 14,
+    fontSize: 15,
   },
   tabIndicator: {
     marginTop: 4,
@@ -463,7 +463,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   avatarFallbackText: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "600",
   },
   rowBody: {
@@ -476,7 +476,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   nickname: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
     flexShrink: 1,
   },
@@ -504,7 +504,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   emptyText: {
-    fontSize: 14,
+    fontSize: 15,
     marginTop: 12,
   },
   errorText: {
@@ -520,7 +520,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   retryText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
   },
   footer: {
@@ -543,6 +543,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 10,
     paddingBottom: 10,
-    fontSize: 14,
+    fontSize: 15,
   },
 });

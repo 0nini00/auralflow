@@ -217,7 +217,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   vipText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: "800",
     letterSpacing: 0.5,
   },

@@ -103,7 +103,7 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
   },
   line: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
     textAlign: "center",
   },

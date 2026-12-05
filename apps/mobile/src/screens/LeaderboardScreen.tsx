@@ -322,7 +322,7 @@ function createStyles(palette: ReturnType<typeof getThemePalette>) {
     },
     freqText: {
       color: "#ffffff",
-      fontSize: 9,
+      fontSize: 11,
       fontWeight: "600",
     },
     officialContent: {

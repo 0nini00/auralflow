@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   progressText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
     textAlign: "center",
     marginBottom: 12,
@@ -229,7 +229,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   optionAction: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
     marginLeft: 12,
   },

@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   paragraph: {
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 21,
   },
   item: {
@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   confirm: {
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 21,
     fontWeight: "600",
   },
@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
   acceptText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
   },
 });

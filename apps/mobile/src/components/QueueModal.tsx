@@ -177,7 +177,7 @@ const styles = StyleSheet.create({
   },
   title: {
     flexShrink: 1,
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: "700",
   },
   countBadge: {
