@@ -175,15 +175,15 @@
   background: var(--af-bg-surface);
   border: 1px solid var(--af-border-secondary);
   border-radius: var(--af-radius-md);
-  transition: background, border-color, transform, box-shadow var(--af-transition-base);
+  /* hover 只换底色与描边，不做位移/阴影（与其余列表行一致），所以 transition 里
+     不再有 transform / box-shadow。 */
+  transition: background, border-color var(--af-transition-base);
   cursor: pointer;
 }
 
 .af-library-song-item:hover {
   background: var(--af-bg-surface-hover);
   border-color: var(--af-border-primary);
-  transform: translateX(4px);
-  box-shadow: var(--af-shadow-md);
 }
 
 .af-library-song-index {
