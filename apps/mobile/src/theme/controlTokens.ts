@@ -1,8 +1,11 @@
 export const control = {
+  // labelSize 落在 TYPE_SCALE.mobile 的 meta(13) / body(15) / title(17) 上：
+  // 原先的 13 / 14 / 16 里，medium(14) 与 large(16) 不在阶梯上，而 medium 是默认档
+  // （ModalActions 的主次按钮都走它），等于所有弹层按钮文字都在阶梯外。
   button: {
     small: { height: 36, minWidth: 72, horizontalPadding: 12, radius: 999, labelSize: 13 },
-    medium: { height: 44, minWidth: 88, horizontalPadding: 16, radius: 999, labelSize: 14 },
-    large: { height: 52, minWidth: 112, horizontalPadding: 20, radius: 999, labelSize: 16 },
+    medium: { height: 44, minWidth: 88, horizontalPadding: 16, radius: 999, labelSize: 15 },
+    large: { height: 52, minWidth: 112, horizontalPadding: 20, radius: 999, labelSize: 17 },
   },
   iconButton: {
     compact: { size: 36, icon: 18 },
