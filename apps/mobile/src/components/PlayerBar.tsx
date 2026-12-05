@@ -225,9 +225,10 @@ export function PlayerBar({ onOpen }: PlayerBarProps) {
             accessibilityLabel={isPlaying ? "暂停" : "播放"}
             accessibilityState={{ disabled: loading, busy: loading }}
             activeScale={0.94}
-            /* 34px 的容器靠 hitSlop 补到 44；横向只扩 4px，避免和「下一首」
-               的可点区域叠在一起导致点错 */
-            hitSlop={{ top: 5, bottom: 5, left: 4, right: 4 }}
+            /* 34px 的容器靠 hitSlop 补到 44（34 + 5×2）。
+               横向也扩到 5：播放键热区右缘在 39，「下一首」热区左缘在 42
+               （间距 12 减去它自己 4px 的 hitSlop），还剩 3px 间隙，不会叠在一起。 */
+            hitSlop={{ top: 5, bottom: 5, left: 5, right: 5 }}
             style={[styles.playButton, { backgroundColor: palette.actionFill }]}
           >
             {loading ? (

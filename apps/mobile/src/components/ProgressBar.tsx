@@ -217,6 +217,12 @@ export function ProgressBar({
 
 const styles = StyleSheet.create({
   container: {
+    /*
+     * 命中高 = 3px 轨道 + paddingVertical 8×2 = 19px，低于 44px 触控标准。
+     * 加大这里会把布局撑高、沉浸页歌词区被压缩；给裸 View 加 hitSlop 无效
+     * （RN 0.86 的 hitSlop 只由 Pressability 实现，手势 responder 不经过它）。
+     * 因此触控目标这条留给真机验证后再定，本轮不动。
+     */
     paddingVertical: 8,
   },
   track: {
