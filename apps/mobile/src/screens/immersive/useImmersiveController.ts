@@ -225,7 +225,16 @@ export function useImmersiveController({ visible, onClose }: UseImmersiveControl
       }
     } catch {
       if (currentIndex >= 0) {
-        await playFromQueue(currentIndex, usePlayerStore.getState().position);
+        try {
+          await playFromQueue(currentIndex, usePlayerStore.getState().position);
+        } catch (fallbackError) {
+          // 主恢复与兜底播放都失败时必须显式提示：这里向外抛会变成按钮上
+          // 无人处理的 rejection，用户看到的是「点了没反应」。
+          Alert.alert(
+            "播放失败",
+            fallbackError instanceof Error ? fallbackError.message : String(fallbackError),
+          );
+        }
       }
     }
   };

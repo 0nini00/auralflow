@@ -24,7 +24,8 @@ import {
   type DownloadQuality,
   type DownloadSongResult,
 } from "@/stores/downloadStore";
-import { playQueue, queueSongToPlayNext } from "@/services/playerService";
+import { playQueue } from "@/services/playerService";
+import { queueSongsToPlayNext } from "@/components/batchPlayNext";
 import { runPlaybackUiAction } from "@/services/playbackUiAction";
 import {
   buildPlaylistDetailActions,
@@ -209,7 +210,7 @@ export function PlaylistDetailScreen({
 
   const handleBatchPlayNext = () => {
     if (selectedSongs.length === 0) return;
-    selectedSongs.forEach((song) => queueSongToPlayNext(song));
+    queueSongsToPlayNext(selectedSongs);
     Alert.alert("已设置下一首", `${selectedSongs.length} 首歌曲设为稍后播放`);
   };
 

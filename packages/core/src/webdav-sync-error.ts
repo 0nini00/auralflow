@@ -36,3 +36,18 @@ export class CloudDataStaleError extends CloudSyncRefusalError {
     this.name = "CloudDataStaleError";
   }
 }
+
+/**
+ * 云端文件比本地同步标记新：本设备上次同步之后，另一台设备又上传过。
+ *
+ * 此时上传会用本地视图整份覆盖云端，丢掉另一台设备的修改。自动同步必须停下
+ * （先下载合并再上传），手动上传由设置页弹确认，用户明确选择后才以 `force` 放行。
+ * 与下载方向的 `CloudDataStaleError` 互为镜像：那个是「云端旧、本地权威」，
+ * 这个是「云端新、本地落后」。
+ */
+export class CloudUploadConflictError extends CloudSyncRefusalError {
+  constructor(message: string) {
+    super(message);
+    this.name = "CloudUploadConflictError";
+  }
+}

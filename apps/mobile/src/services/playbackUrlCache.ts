@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { buildSongKey, orderPlaybackCandidates, type MusicInfo } from "@lx/core";
+import { logger } from "@/services/logger";
 
 /**
  * 移动端持久化播放 URL 缓存。
@@ -58,13 +59,24 @@ function normalizeCache(value: unknown): PlaybackUrlCacheState {
 
 let cachePromise: Promise<PlaybackUrlCacheState> | null = null;
 let writeQueue: Promise<void> = Promise.resolve();
+/**
+ * 读盘曾失败（键读不出来或内容解析不了）：磁盘上可能仍有旧缓存，
+ * 此时任何内存写回都会把「看起来是空缓存」的状态全量落盘，静默销毁原数据。
+ * 置位后本会话拒绝写盘，直到某次重新读盘成功（resetPlaybackUrlCacheMemory / 冷启动）。
+ */
+let cacheLoadFailed = false;
 
 async function loadCache(): Promise<PlaybackUrlCacheState> {
   if (!cachePromise) {
     cachePromise = AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => (raw ? normalizeCache(JSON.parse(raw)) : createEmptyCache()))
+      .then((raw) => {
+        cacheLoadFailed = false;
+        return raw ? normalizeCache(JSON.parse(raw)) : createEmptyCache();
+      })
       .catch((error) => {
         cachePromise = null;
+        cacheLoadFailed = true;
+        logger.warn("[播放URL缓存] 读盘失败，本次会话停止写回以免覆盖原缓存", error);
         return createEmptyCache();
       });
   }
@@ -93,6 +105,8 @@ function prune(cache: PlaybackUrlCacheState, now: number): void {
 }
 
 async function saveCache(cache: PlaybackUrlCacheState, now = Date.now()): Promise<void> {
+  // 读盘失败期间的内存态不可信（可能是空缓存）：写回会用空数据全量覆盖磁盘上的原缓存。
+  if (cacheLoadFailed) return;
   prune(cache, now);
   const snapshot = JSON.stringify(cache);
   writeQueue = writeQueue

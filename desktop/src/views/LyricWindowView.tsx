@@ -189,8 +189,11 @@ function LoadedLyricWindowView() {
   // 窗口高度跟着「字号 × 可见行数 × 行距」走：量一行的真实高度再乘，比按字体度量硬算稳
   useEffect(() => {
     const container = scrollRef.current;
-    const sample = container?.querySelector<HTMLElement>(".af-lyric-line-slot");
-    if (!container || !sample) return;
+    if (!container) return;
+    const slots = container.querySelectorAll<HTMLElement>(".af-lyric-line-slot");
+    // 量当前行所在 slot：第一个 slot 通常是上一行（0.62 倍字号），系统性低估行高。
+    const sample = Array.from(slots).find((slot) => slot.dataset.lyricIndex === String(currentIndex)) ?? slots[0];
+    if (!sample) return;
     const measured = sample.offsetHeight;
     if (!measured) return;
     // 行高同时喂给首尾留白与滚动位移，量一次就要和渲染共用，否则当前行会偏半格
@@ -200,7 +203,7 @@ function LoadedLyricWindowView() {
     const desired =
       Math.ceil(visibleLines * measured + (visibleLines - 1) * lineGap + bandHeight + STAGE_VERTICAL_PADDING);
     void setLyricWindowHeight(desired).catch(() => undefined);
-  }, [visibleLines, lineGap, fontSize, showTranslation, displayLines.length]);
+  }, [currentIndex, visibleLines, lineGap, fontSize, showTranslation, showRomanization, showRuby, fontWeight, displayLines.length]);
 
   useEffect(() => {
     const window = getCurrentWindow();

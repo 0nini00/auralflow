@@ -7,8 +7,15 @@ const B64_CHARS =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 export function base64ToBytes(input: string): Uint8Array {
-  // 去除空白与换行，兼容脚本里可能带换行的 base64
-  const clean = input.replace(/[^A-Za-z0-9+/=]/g, "");
+  // 先剥掉空白与换行（兼容脚本里带换行的 base64），再把 URL-safe 字母表
+  // 映射回标准表（- → +、_ → /）。剩下的字符若仍不在标准表内直接抛错：
+  // 静默剔除会把它当分隔符丢掉，产出完全错误的字节还不留任何痕迹。
+  const compact = input.replace(/\s+/g, "");
+  const normalized = compact.replace(/-/g, "+").replace(/_/g, "/");
+  if (/[^A-Za-z0-9+/=]/.test(normalized)) {
+    throw new Error("输入包含非法的 base64 字符");
+  }
+  const clean = normalized;
   if (!clean.length) return new Uint8Array(0);
 
   const lookup = new Int32Array(256).fill(-1);

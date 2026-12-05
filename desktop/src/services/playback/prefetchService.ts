@@ -62,14 +62,11 @@ function replaceBackgroundWindow(tracks: MusicInfo[]): void {
   }
 }
 
-/** 前台只租用生产者，切歌只释放自己的消费者；窗口更换不能取消仍被前台消费的请求。 */
+/** 前台只租用生产者，切歌只释放自己的消费者；窗口维护（background 标记）完全由
+ * replaceBackgroundWindow 负责，消费路径不批量降级其它预取——否则未命中缓存的
+ * 歌会把所有空闲预取 abort 掉，随后 preloadNext 又原样重建，白耗一轮解析。 */
 export async function consumePrefetchedTrack(music: MusicInfo, signal?: AbortSignal): Promise<PlaybackPrefetchEntry | undefined> {
   const key = getTrackKey(music);
-  for (const [otherKey, producer] of producers) {
-    if (otherKey === key) continue;
-    producer.background = false;
-    releaseUnusedProducer(otherKey, producer);
-  }
   const cached = getPrefetchedTrack(music);
   if (cached) return cached;
   const producer = producers.get(key);

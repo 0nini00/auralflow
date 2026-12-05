@@ -12,7 +12,14 @@ export class PlaybackRequestSupersededError extends Error {
   }
 }
 
-/** 手动媒体按键可抢占解析，但不与正在提交的原生队列操作交错。 */
+/**
+ * 手动媒体按键可抢占解析，但不与正在提交的原生队列操作交错。
+ *
+ * 只推进代次：被抢占的请求不会走到自己的 finally（isCurrentPlaybackRequest 提前 return），
+ * 它点亮的 loading 无人复位。调用方（playerService，已持有 store）在返回 true 时
+ * 必须接手复位 loading——本模块不依赖 store，否则会把整套 store 依赖拖进
+ * 只需要解析代次的轻量调用方。
+ */
 export function interruptPlaybackResolution(): boolean {
   if (activeResolutionRequest === null || !isCurrentPlaybackRequest(activeResolutionRequest)) return false;
   beginPlaybackRequest();

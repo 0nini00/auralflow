@@ -77,6 +77,11 @@ export function ImmersiveCoverPage({
     } else {
       stopAnimation();
     }
+    // 卸载必须停掉原生动画并清标志：否则完成回调里的递归 startAnimation
+    // 会在组件卸载后继续驱动 25s 旋转动画空转。
+    return () => {
+      stopAnimation();
+    };
   }, [isPlaying, startAnimation, stopAnimation, coverSpin, spinValue]);
 
   const spin = spinValue.interpolate({

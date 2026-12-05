@@ -12,7 +12,7 @@ import { DownloadQualityButton } from "@/components/DownloadQualityButton";
 import { formatDuration } from "@/lib/utils";
 import { formatPlaylistSearchMeta } from "@/services/neteasePlaylistUtils";
 import { RESULT_COVER_CSS_SIZE, coverSrc } from "@/utils/imageReferrerPolicy";
-import { buildImportedPlaylistMarker } from "@/utils/shared";
+import { buildImportedPlaylistMarker, extractImportedPlaylistMarkers } from "@/utils/shared";
 import { buildPlaylistDetailPath } from "@/utils/playlistRoute";
 import { createEmptySearchResult } from "@/services/search/searchAggregation";
 import { showToast } from "@/components/ui/Toast";
@@ -308,12 +308,7 @@ export function SearchView() {
   const wySetSubscribed = useWyAccountStore((s) => s.setSubscribed);
   const wyCollectedIds = useMemo(() => new Set(wyPlaylists.map((p) => p.id)), [wyPlaylists]);
   const importedPlaylistMarkers = useMemo(
-    () =>
-      new Set(
-        localPlaylists
-          .map((playlist) => playlist.description?.match(/\[af-imported-playlist:[^\]]+\]/)?.[0])
-          .filter((marker): marker is string => Boolean(marker)),
-      ),
+    () => extractImportedPlaylistMarkers(localPlaylists),
     [localPlaylists],
   );
   const [busyPlaylistKey, setBusyPlaylistKey] = useState<string | null>(null);

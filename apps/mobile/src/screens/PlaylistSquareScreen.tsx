@@ -27,6 +27,7 @@ import { radius, spacing, touch, typography } from "@/theme/tokens";
 import { Touchable } from "@/components/Touchable";
 import { withAlpha } from "@/services/themePaletteModel";
 import { hapticLight } from "@/services/hapticService";
+import { showToast } from "@/components/ui/Toast";
 
 const PAGE_SIZE = 20;
 
@@ -65,6 +66,9 @@ export function PlaylistSquareScreen() {
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
 
   const flatListRef = useRef<FlatList<WyPlaylistInfo>>(null);
+  // loadPage 是 useCallback([])，闭包里的 state 永远是首屏值；
+  // 判断"是否已有数据"必须走 ref，否则下拉刷新失败永远被当作空列表首屏失败。
+  const hasPlaylistsRef = useRef(false);
   const pageRef = useRef(0);
   const requestIdRef = useRef(0);
   const loadingMoreRef = useRef(false);
@@ -96,12 +100,19 @@ export function PlaylistSquareScreen() {
         if (requestId !== requestIdRef.current) return;
         pageRef.current += 1;
         setHasMore(page.hasMore);
-        setPlaylists((prev) => (reset ? page.playlists : [...prev, ...page.playlists]));
+        setPlaylists((prev) => {
+          const next = reset ? page.playlists : [...prev, ...page.playlists];
+          hasPlaylistsRef.current = next.length > 0;
+          return next;
+        });
       } catch (loadError) {
         if (requestId !== requestIdRef.current) return;
         const message = loadError instanceof Error ? loadError.message : "歌单加载失败";
         if (reset) {
           setError(message);
+          // 错误态只在列表为空时渲染：已有数据时（下拉刷新）失败必须用
+          // Toast 显式暴露，不能被现有列表静默掩盖；空列表首屏失败走 ErrorState。
+          if (hasPlaylistsRef.current) showToast(`刷新失败：${message}`);
         } else {
           setLoadMoreError(message);
         }

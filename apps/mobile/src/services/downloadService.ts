@@ -652,7 +652,14 @@ async function enhanceDownloadedFile(
     let downloadedCover: string | null = null;
     if (coverUrl && coverPath) {
       try {
-        const result = await RNFS.downloadFile({ fromUrl: coverUrl, toFile: coverPath }).promise;
+        // 封面下载不跟随任务的暂停/取消中止：任务中断只停音频事务，
+        // 已开始的封面仍会下载完成（或超时），避免重试路径拿不到封面。
+        const result = await RNFS.downloadFile({
+          fromUrl: coverUrl,
+          toFile: coverPath,
+          connectionTimeout: COVER_DOWNLOAD_TIMEOUT_MS,
+          readTimeout: COVER_DOWNLOAD_TIMEOUT_MS,
+        }).promise;
         if (result.statusCode !== 200) throw new Error(`HTTP ${result.statusCode}`);
         downloadedCover = coverPath;
       } catch (error) {
@@ -778,20 +785,31 @@ export async function saveCoverToDownloads(song: MusicInfo): Promise<string> {
   }
 }
 
+/** 封面下载超时：对齐 cacheService 的 CDN 下载超时，弱网时不无限占用取消窗口。 */
+const COVER_DOWNLOAD_TIMEOUT_MS = 30_000;
+
 /**
- * 清空所有已下载文件（保留目录）
+ * 清空所有已下载文件（保留目录）。
+ * 逐个删除并收集失败清单：部分文件删不掉时向上抛错而不是伪装清空成功
+ * （与 removeDownloadedByPath 的「失败向上传递」同一原则），让 store 的
+ * error 提示用户哪些文件残留。
  */
 export async function clearDownloadedFiles(): Promise<void> {
-  try {
-    const exists = await RNFS.exists(DOWNLOAD_DIR);
-    if (!exists) return;
-    const entries = await RNFS.readDir(DOWNLOAD_DIR);
-    for (const entry of entries) {
-      if (entry.isFile()) {
-        await RNFS.unlink(entry.path);
-      }
+  const exists = await RNFS.exists(DOWNLOAD_DIR);
+  if (!exists) return;
+  const entries = await RNFS.readDir(DOWNLOAD_DIR);
+  const failures: string[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    try {
+      await RNFS.unlink(entry.path);
+    } catch (error) {
+      failures.push(`${entry.name}: ${error instanceof Error ? error.message : String(error)}`);
     }
-  } catch {}
+  }
+  if (failures.length > 0) {
+    throw new Error(`部分下载文件删除失败：${failures.join("；")}`);
+  }
 }
 
 /**

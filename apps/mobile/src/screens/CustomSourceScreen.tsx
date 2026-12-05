@@ -13,7 +13,7 @@ import { ActionButton } from "@/components/ActionButton";
 import { SettingsCard } from "@/components/settings/SettingsCard";
 import { DraggableCardList } from "@/components/settings/DraggableCardList";
 import { Code2, GripVertical } from "lucide-react-native";
-import type { CustomSourceItem } from "@lx/core";
+import { isAllowedCustomSourceUpdateUrl, type CustomSourceItem } from "@lx/core";
 
 import { EmptyState } from "@/components/ScreenState";
 import { useCustomSourceStore } from "@/stores/customSourceStore";
@@ -24,8 +24,12 @@ import { radius, spacing, touch, typography } from "@/theme/tokens";
 import { showToast } from "@/components/ui/Toast";
 
 function openCustomSourceUpdateUrl(updateUrl?: string) {
-  if (!updateUrl) return;
-  void Linking.openURL(updateUrl);
+  // 边界校验：只放行 http(s)。脚本上报与读盘归一化已各有一道校验，这里是打开系统链接前的最后一道，
+  // 防止同步数据或历史条目把 intent:// 之类的地址带进来拉起任意组件。
+  if (!isAllowedCustomSourceUpdateUrl(updateUrl)) return;
+  void Linking.openURL(updateUrl).catch((error: unknown) => {
+    showToast(`无法打开更新地址：${error instanceof Error ? error.message : String(error)}`, { kind: "error" });
+  });
 }
 
 export function CustomSourceScreen() {

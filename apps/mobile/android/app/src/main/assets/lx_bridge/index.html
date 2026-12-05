@@ -33,7 +33,10 @@
   // 经 utils 处理后如需出站，由脚本自身序列化为字符串；桥只透传 JSON 可表达数据。
 
   var post = function (msg) {
-    try { window.ReactNativeWebView.postMessage(JSON.stringify(msg)); } catch (e) {}
+    try { window.ReactNativeWebView.postMessage(JSON.stringify(msg)); } catch (e) {
+      // postMessage 失败意味着消息彻底丢失（WebView 已销毁等）：留痕而不是无声吞掉
+      console.error('lx-bridge postMessage failed:', e && e.message ? e.message : e);
+    }
   };
 
   var EVENT_NAMES = { request: 'request', inited: 'inited', updateAlert: 'updateAlert' };
@@ -141,27 +144,38 @@
       EVENT_NAMES: EVENT_NAMES,
       request: function (url, options, callback) {
         if (runtimes.get(rid) !== rt) return;
+        // 每条请求有独立 60s 超时所以条目是瞬态的，但失控脚本高频调用仍会堆积，
+        // 超出上限直接按错误回调拒绝，不静默排队。
+        if (rt.httpPending.size >= 64) {
+          callback(new Error('自定义音源并发请求过多'), null, null);
+          return;
+        }
         var id = 'http-' + rid + '-' + Math.random().toString(36).slice(2);
         rt.httpPending.set(id, callback);
-        // options 过 JSON 桥：formData 二进制（Uint8Array）转 base64 占位对象
+        // options 过 JSON 桥：二进制（Uint8Array/ArrayBuffer）无论在顶层还是嵌套对象里
+        // 都转成 { __lxBase64 } 占位对象；RN 代理对每个占位对象解码回二进制。
+        // 此前嵌套的二进制会被 replacer 静默丢弃（请求体不完整且无报错），
+        // 顶层的二进制则只有 formData 被 RN 侧解码、body 被原样 JSON.stringify 发出。
         var opts = options || {};
-        var safeOpts = {};
-        Object.keys(opts).forEach(function (k) {
-          var v = opts[k];
-          if (v instanceof Uint8Array || v instanceof ArrayBuffer) {
-            var u8 = v instanceof Uint8Array ? v : new Uint8Array(v);
-            var bin = '';
-            for (var i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
-            safeOpts[k] = { __lxBase64: btoa(bin) };
-          } else if (typeof v === 'object' && v !== null) {
-            safeOpts[k] = JSON.parse(JSON.stringify(v, function (key, val) {
-              if (val instanceof Uint8Array || val instanceof ArrayBuffer) return undefined;
-              return val;
-            }));
-          } else {
-            safeOpts[k] = v;
+        var isBinary = function (val) { return val instanceof Uint8Array || val instanceof ArrayBuffer; };
+        var toBase64 = function (val) {
+          var u8 = val instanceof Uint8Array ? val : new Uint8Array(val);
+          var bin = '';
+          for (var i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+          return { __lxBase64: btoa(bin) };
+        };
+        var encode = function (val) {
+          if (isBinary(val)) return toBase64(val);
+          if (Array.isArray(val)) return val.map(encode);
+          if (typeof val === 'object' && val !== null) {
+            var out = {};
+            Object.keys(val).forEach(function (key) { out[key] = encode(val[key]); });
+            return out;
           }
-        });
+          return val;
+        };
+        var safeOpts = {};
+        Object.keys(opts).forEach(function (k) { safeOpts[k] = encode(opts[k]); });
         post({ type: 'http', rid: rid, id: id, ownerId: rt.activeRequest, url: String(url), options: safeOpts });
       },
       send: function (eventName, data) {
@@ -303,8 +317,15 @@
       var cb = rt3 && rt3.httpPending.get(data.id);
       if (!cb) return;
       rt3.httpPending.delete(data.id);
-      if (data.error) cb(new Error(data.error), null, null);
-      else cb(null, data.response, data.body);
+      // 用户回调可能抛异常：不能让异常中断 listener（后续消息全部失灵）。
+      // 不重入回调（重入同一个抛错回调只会再抛一次）；留痕后返回，
+      // 脚本自己的 handler promise 会因此不 settle——那是脚本自身缺陷，60s 超时会兜底。
+      try {
+        if (data.error) cb(new Error(data.error), null, null);
+        else cb(null, data.response, data.body);
+      } catch (e) {
+        console.error('lx-bridge http callback threw:', e && e.message ? e.message : e);
+      }
       return;
     }
   });

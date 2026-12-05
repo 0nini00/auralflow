@@ -69,16 +69,24 @@ it('队列播放与移除是兄弟原生按钮，没有嵌套交互容器', () =
   click('播放 One'); expect(props.queue.play).toHaveBeenCalledWith(0);
 });
 
-it('进度和音量保留原生 range，取消/失焦都结束拖动', () => {
+it('进度和音量保留原生 range，拖动两阶段提交，取消/失焦不提交', () => {
   const progress = button('播放进度');
   expect(progress.props.type).toBe('range');
   act(() => progress.props.onPointerDown());
   act(() => progress.props.onChange({ target: { value: '42' } }));
-  act(() => progress.props.onPointerCancel());
-  act(() => progress.props.onBlur());
+  // 拖动中只写本地预览，不提交 seek
+  expect(props.timeline.onSeek).not.toHaveBeenCalled();
+  act(() => progress.props.onPointerUp());
+  // 抬起提交一次
   expect(props.timeline.onSeek).toHaveBeenCalledWith(42);
   expect(props.timeline.onSeekStart).toHaveBeenCalledOnce();
-  expect(props.timeline.onSeekEnd).toHaveBeenCalledTimes(2);
+  expect(props.timeline.onSeekEnd).toHaveBeenCalledOnce();
+  // 取消路径：onPointerCancel / onBlur 只结束拖动，不再提交
+  act(() => progress.props.onPointerDown());
+  act(() => progress.props.onChange({ target: { value: '60' } }));
+  act(() => progress.props.onPointerCancel());
+  act(() => progress.props.onBlur());
+  expect(props.timeline.onSeek).toHaveBeenCalledTimes(1);
   act(() => button('音量').props.onChange({ target: { value: '0.3' } }));
   expect(props.actions.setVolume).toHaveBeenCalledWith(0.3);
 });

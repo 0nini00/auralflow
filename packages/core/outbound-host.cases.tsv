@@ -76,6 +76,14 @@ block	http://[::ffff:127.0.0.1]/	IPv4-mapped 回环
 block	http://[fc00::1]/	唯一本地 fc00::/7
 block	http://[fe80::1]/	链路本地 fe80::/10
 block	http://[ff02::1]/	多播 ff00::/8
+# NAT64（RFC 6052）：末 32 位可嵌入任一 IPv4 地址，按 IPv4 复判
+block	http://[64:ff9b::127.0.0.1]/	NAT64 内嵌回环
+block	http://[64:ff9b::7f00:1]/	NAT64 内嵌回环（十六进制写法）
+block	http://[64:ff9b::169.254.169.254]/	NAT64 内嵌链路本地（云元数据端点）
+block	http://[64:ff9b::10.0.0.1]/	NAT64 内嵌私有网段
+block	http://[64:ff9b::192.168.1.1]/	NAT64 内嵌私有网段
+allow	http://[64:ff9b::8.8.8.8]/	NAT64 内嵌公网地址
+allow	http://[64:ff9b:1::1]/	非 /96 的 NAT64 前缀不还原
 allow	http://[2606:4700:4700::1111]/	公网 IPv6
 # ---- 协议限定 ----
 block	ftp://8.8.8.8/	只允许 http/https

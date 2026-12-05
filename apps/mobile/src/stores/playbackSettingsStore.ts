@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
+import { backupCorruptStorageValue } from "@/services/corruptStorageBackup";
 import {
   DEFAULT_PLAYBACK_QUALITY,
   normalizePlaybackQuality,
@@ -16,6 +17,15 @@ interface PersistedPlaybackSettings {
   pauseOnExternalPlayback?: boolean;
   autoSkipOnPlaybackError?: boolean;
   enableScrobble?: boolean;
+}
+
+/** 键存在但不是 JSON 对象时按损坏处理：与 themeStore 同一门槛，触发备份 + 默认值路径。 */
+function parsePersistedSettings(raw: string): PersistedPlaybackSettings {
+  const parsed = JSON.parse(raw) as unknown;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("播放设置数据格式错误");
+  }
+  return parsed as PersistedPlaybackSettings;
 }
 
 interface PlaybackSettingsState {
@@ -61,9 +71,10 @@ export const usePlaybackSettingsStore = create<PlaybackSettingsStore>((set, get)
 
   loadFromStorage: async () => {
     if (get().loaded) return;
+    let raw: string | null = null;
     try {
-      const raw = await AsyncStorage.getItem(PLAYBACK_SETTINGS_KEY);
-      const data = raw ? (JSON.parse(raw) as PersistedPlaybackSettings) : {};
+      raw = await AsyncStorage.getItem(PLAYBACK_SETTINGS_KEY);
+      const data = raw ? parsePersistedSettings(raw) : {};
       // pauseOnExternalPlayback：true 为暂停，false 为不暂停。
       // 对从未显式选择过的存量用户（无 v 标记），统一迁移到默认 false（不暂停）；已显式选择过的用户保留其选择。
       let pauseOnExternalPlayback = normalizePauseOnExternalPlayback(data.pauseOnExternalPlayback);
@@ -80,6 +91,12 @@ export const usePlaybackSettingsStore = create<PlaybackSettingsStore>((set, get)
       });
       await AsyncStorage.setItem(PLAYBACK_SETTINGS_KEY, serialize(get()));
     } catch (error) {
+      // 与 themeStore 同一处置：这是启动必经的配置，抛错应用走不下去。
+      // 键存在但读不懂时先备份原始值（备份失败则继续抛，不允许无备份覆盖），
+      // 再按默认值启动；否则用户随后改任意一项会把损坏原值静默覆盖成默认。
+      if (raw !== null) {
+        await backupCorruptStorageValue(PLAYBACK_SETTINGS_KEY, raw, error);
+      }
       set({
         defaultQuality: DEFAULT_PLAYBACK_QUALITY,
         pauseOnExternalPlayback: false,

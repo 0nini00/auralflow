@@ -1,5 +1,6 @@
 import { NativeModules } from "react-native";
 import { base64ToBytes, bytesToBase64 } from "@/utils/base64";
+import { logger } from "@/services/logger";
 import {
   WY_WEAPI_IV,
   WY_WEAPI_PRESET_KEY,
@@ -153,7 +154,7 @@ export async function weapi(data: Record<string, unknown>): Promise<WyWeapiResul
       return await weapiNative(data);
     } catch (error) {
       // 原生失败（含自校验不过）时回退 JS 实现（见 weapiJs.ts）
-      console.warn("[weapi] 原生加密不可用，回退 JS：", error instanceof Error ? error.message : String(error));
+      logger.warn("[weapi] 原生加密不可用，回退 JS：", error instanceof Error ? error.message : String(error));
     }
   }
   return weapiJsFallback(data);

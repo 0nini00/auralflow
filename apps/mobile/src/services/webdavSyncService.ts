@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PLAYBACK_HANDOFF_FILE, serializePlaybackHandoff, readPlaybackHandoff, type PlaybackHandoff } from '@lx/core';
-import { buildUserApisSyncFile, parseDesktopUserApiInfo, parseUserApisSyncFile, type UserApiSyncSource, CloudDataStaleError, CloudSyncRefusalError, isWebdavLocalPlaylistRef, type CustomSourceItem, type MusicInfo } from "@lx/core";
+import { buildUserApisSyncFile, parseDesktopUserApiInfo, parseUserApisSyncFile, type UserApiSyncSource, CloudDataStaleError, CloudSyncRefusalError, CloudUploadConflictError, isWebdavLocalPlaylistRef, type CustomSourceItem, type MusicInfo } from "@lx/core";
 import { buildSongKey, isUsablePlayedAt, selectHistoryForSync } from "@lx/core";
 import { usePlaylistStore } from "../stores/playlistStore";
 import { useFavoritesStore } from "../stores/favoritesStore";
@@ -366,6 +366,57 @@ async function assertCloudNotStale(
     throw new CloudDataStaleError(
       `云端数据较旧（云端 ${remoteAt}，本地标记 ${localAt}）。` +
         `继续下载将把云端较旧数据覆盖到本地约 ${localItemCount} 项。若确认以云端为准，请强制下载。`,
+    );
+  }
+}
+
+/** 上传冲突容忍窗（毫秒）：与桌面端 UPLOAD_CONFLICT_TOLERANCE_MS 一致，吸收双端时钟偏差。 */
+const UPLOAD_CONFLICT_TOLERANCE_MS = 1000;
+
+/** 解析远端文件顶层 lastModified：缺失 / 0 / NaN / 非法 JSON 一律视为「未知」（null）。 */
+function extractRemoteLastModified(text: string): number | null {
+  try {
+    const parsed = JSON.parse(text) as { lastModified?: unknown };
+    const n = Number(parsed?.lastModified);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 上传前冲突检测：云端在本地上次同步之后又被另一台设备写过时，PUT 会用本地视图
+ * 静默覆盖那些修改。与下载方向的 assertCloudNotStale 互为镜像（那个防「云端旧盖本地」，
+ * 这个防「本地旧盖云端」）。
+ *
+ * `remoteText` 必须由调用方在上传前现读：只靠「本会话下载过」的记忆会漏掉
+ * 「从未下载直接手动上传」这条最危险的路径——它恰好是覆盖其他设备修改最容易发生的地方。
+ * 远端不存在（首次上传）或本地从无同步标记时放行；远端时间无法解析时 fail-closed 拒绝。
+ * `force` 跳过整个守卫（与下载方向一致）：用户已明确确认覆盖，或调用方上传的正是
+ * 刚合并的并集（autoSync），此时再读远端没有意义。
+ */
+async function assertUploadNotConflicting(
+  kind: SyncKind,
+  remoteText: string | null,
+  force?: boolean,
+): Promise<void> {
+  if (force) return;
+  if (remoteText == null) return; // 远端没有文件：首次上传
+  const localMeta = await readLocalMeta(kind);
+  if (localMeta == null) return; // 本地从未同步过：首次同步
+  const remoteLm = extractRemoteLastModified(remoteText);
+  if (remoteLm == null) {
+    throw new CloudSyncRefusalError(
+      `云端${kind === "playlists" ? "歌单" : "音源"}文件无法确定更新状态（lastModified 缺失或无法解析），` +
+        `无法判断是否会被覆盖，已停止上传。若确认要覆盖云端，请强制上传。`,
+    );
+  }
+  if (remoteLm > localMeta.lastModified + UPLOAD_CONFLICT_TOLERANCE_MS) {
+    const remoteAt = new Date(remoteLm).toLocaleString();
+    const localAt = new Date(localMeta.lastModified).toLocaleString();
+    throw new CloudUploadConflictError(
+      `云端${kind === "playlists" ? "歌单" : "音源"}已有其他设备的更新（云端 ${remoteAt}，本地标记 ${localAt}）。` +
+        `直接上传将覆盖云端数据。若确认要覆盖，请强制上传。`,
     );
   }
 }
@@ -856,13 +907,15 @@ async function convertUserApiToCustomSource(
 // 公开 API
 // ---------------------------------------------------------------------------
 
-/** 上传自定义音源到 WebDAV（覆盖远端 user_apis.json）。 */
-export async function uploadSourcesSync(): Promise<void> {
+/** 上传自定义音源到 WebDAV（覆盖远端 user_apis.json）。force=true 跳过云端较新检查。 */
+export async function uploadSourcesSync(options?: { force?: boolean }): Promise<void> {
   return withSyncLock("上传音源", async () => {
     await useCustomSourceStore.getState().loadFromStorage();
     const cfg = await getConfig();
     if (!cfg) throw new Error("请先填写 WebDAV 地址");
     await ensureRemoteDirectory(cfg, REMOTE_ROOT_PATH);
+    const remoteText = options?.force ? null : await readWebdavText(cfg, userApisPath());
+    await assertUploadNotConflicting("sources", remoteText, options?.force);
 
     const sources = useCustomSourceStore.getState().sources;
     const body = JSON.stringify(buildUserApisSyncFile(sources), null, 2);
@@ -907,6 +960,7 @@ export async function downloadSourcesSync(options?: { force?: boolean }): Promis
     const customSources = await parseUserApisSyncFile(text, convertUserApiToCustomSource);
     if (!customSources.length) throw new Error("云端音源缺少有效脚本内容，无法初始化");
     await useCustomSourceStore.getState().replaceAll(customSources);
+    // 下载成功后刷新本地同步标记：后续上传以本次下载为本地基线。
     await writeLocalMeta("sources", {
       lastModified: Date.now(),
       itemCount: customSources.length,
@@ -921,21 +975,22 @@ export async function downloadSourcesSync(options?: { force?: boolean }): Promis
  * 问题）。只要有云端歌单还没挂上缓存歌曲，就先拉一次远端文件补齐；远端存在
  * 但拉取失败时抛错中止上传——数据安全优先于上传便利。
  */
-async function primeCloudSongsCacheForUpload(cfg: WebdavConfig): Promise<void> {
+async function primeCloudSongsCacheForUpload(cfg: WebdavConfig, remote: { text: string | null } | null): Promise<void> {
   const { playlists } = usePlaylistStore.getState();
   const cached = await Promise.all(playlists.filter(p => p.source !== "local")
     .map(p => cloudSongsCache.get(cloudPlaylistKey(p.source, p.id))));
   const needsPrime = cached.some(songs => songs === undefined);
   if (!needsPrime) return;
   const cacheRevision = cloudSongsCache.revision();
-  const text = await readSyncFileWithLegacyFallback(cfg, playlistsPath);
+  // 调用方已读过云端（冲突检查）就直接复用——包括「读过、远端不存在」（text 为 null）；
+  // 只有 force 路径没读，这里才拉。用 `??` 会把「远端不存在」误当成「没读」而重复 GET。
+  const text = remote ? remote.text : await readSyncFileWithLegacyFallback(cfg, playlistsPath);
   // 云端没有歌单文件：没有任何可被覆盖的数据，直接放行
   if (!text) return;
   const { cloudSongs } = parsePlaylistsSyncFile(text);
   await cloudSongsCache.mergeRemote(cloudSongs, { sinceRevision: cacheRevision, onlyMissing: true });
 }
 
-/** 上传收藏、歌单和播放历史到 WebDAV（覆盖远端 playlists.json）。 */
 async function loadLocalPlaylistSyncData(): Promise<void> {
   await Promise.all([
     usePlaylistStore.getState().loadLocalPlaylists(),
@@ -944,13 +999,18 @@ async function loadLocalPlaylistSyncData(): Promise<void> {
   ]);
 }
 
-export async function uploadPlaylistsSync(): Promise<void> {
+/** 上传收藏、歌单和播放历史到 WebDAV（覆盖远端 playlists.json）。force=true 跳过云端较新检查。 */
+export async function uploadPlaylistsSync(options?: { force?: boolean }): Promise<void> {
   return withSyncLock("上传歌单", async () => {
     await loadLocalPlaylistSyncData();
     const cfg = await getConfig();
     if (!cfg) throw new Error("请先填写 WebDAV 地址");
     await ensureRemoteDirectory(cfg, REMOTE_ROOT_PATH);
-    await primeCloudSongsCacheForUpload(cfg);
+    // 冲突检查与补挂云端歌曲快照共用这一次读取，不重复 GET。
+    // null 表示没读（force 路径）：补挂快照那步自己拉。
+    const remote = options?.force ? null : { text: await readSyncFileWithLegacyFallback(cfg, playlistsPath) };
+    await assertUploadNotConflicting("playlists", remote ? remote.text : null, options?.force);
+    await primeCloudSongsCacheForUpload(cfg, remote);
 
     const body = await buildPlaylistsSyncFile();
 
@@ -1051,7 +1111,10 @@ export function autoSyncPlaylistsOnce(): Promise<void> {
   autoPlaylistsSyncPromise = (async () => {
     try {
       await downloadPlaylistsSync({ allowMissing: true, merge: true });
-      await uploadPlaylistsSync();
+      // 上传的是「刚与云端合并过的并集」：合并下载那步已把云端内容吸收进本地，
+      // 覆盖不丢云端数据，所以 force 跳过上传冲突检查（顺带省掉一次 GET）。
+      // 其余错误（含合并失败）照常上抛，调用方（webdavStore）已有 toast 提示。
+      await uploadPlaylistsSync({ force: true });
     } finally {
       // 单飞防并发重入，但完成后必须重置——否则首次失败（如启动时离线）
       // 整个会话都不再自动同步，网络恢复后也无法重试

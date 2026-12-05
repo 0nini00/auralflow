@@ -55,9 +55,10 @@ public class BatteryOptimizationModule extends ReactContextBaseJavaModule {
             }
             promise.resolve(powerManager.isIgnoringBatteryOptimizations(context.getPackageName()));
         } catch (RuntimeException error) {
-            // 查询失败不应让调用方抛错：宁可当作已放行，也不要弹出无法消除的提示
+            // 查询失败按「未放行」处理：让上层弹出可引导用户去设置页的提示，
+            // 而不是伪装已放行、后台被 ROM 冻结而毫无线索。
             Log.w(TAG, "Failed to query battery optimization state", error);
-            promise.resolve(true);
+            promise.resolve(false);
         }
     }
 

@@ -11,7 +11,7 @@ import { finishListeningStats, pauseListeningStats, registerListeningStatsSample
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useSleepTimerStore } from "@/stores/sleepTimerStore";
 import { getLocalPlaybackMusic, invalidatePersistentPlaybackCache } from "./playbackPipeline";
-import { buildPlayRequestKey, getCurrentPlayRequestId, getEngineTargetKey, getInflightPlayRequest, isActivePlayRequest, notePlaybackProgress, recoverActivePlayback, setEngineTargetKey } from "./playRequestState";
+import { buildPlayRequestKey, getCurrentPlayRequestId, getEngineTargetKey, getInflightPlayRequest, isActivePlayRequest, isEnginePausedByUser, notePlaybackProgress, recoverActivePlayback, setEngineTargetKey } from "./playRequestState";
 import { playNextFmTrack } from "./queueNavigation";
 import type { PlayerGet, PlayerSet, PlayerStore } from "./types";
 
@@ -94,8 +94,14 @@ export const syncEngineToStore = (set: PlayerSet, get: PlayerGet) => {
     // 真正的清空路径（stop / clearQueue / 换曲）都在 store 侧显式 set，不依赖这次同步。
     const engineHasTrack = engineState.currentMusic != null;
     if (engineHasTrack && engineState.status === 'playing') notePlaybackProgress(engineState.currentTime);
+    // 用户在 loading 期间已按暂停：引擎随后推来的 loading（如 loadedmetadata）不得把
+    // status 拉回 loading（否则界面永远转圈），其余字段（duration / progress 等）照常同步。
+    const enginePaused = isEnginePausedByUser();
+    const syncStatus = enginePaused && get().status === "paused" && engineState.status === "loading"
+      ? "paused"
+      : engineState.status;
     set({
-      status: engineState.status,
+      status: syncStatus,
       volume: isMuted ? storeVolume : engineState.volume,
       error: engineState.error,
       ...(engineHasTrack ? {

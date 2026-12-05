@@ -196,11 +196,18 @@ export const useDiscoverFeedStore = create<DiscoverFeedState>((set, get) => {
       const { fetchedAt, recommendedStatus, boardsStatus } = get();
       const fresh = Date.now() - fetchedAt < DISCOVER_FEED_TTL_MS;
       if (!force && fresh && recommendedStatus !== "error" && boardsStatus !== "error") return;
-      if (inFlight) return inFlight;
-      inFlight = run().finally(() => {
-        inFlight = null;
+      if (inFlight) {
+        if (!force) return inFlight;
+        // force 不复用在途轮：递增代次作废它（迟到结果不再写 store，finally 也不再
+        // 清 inFlight），然后起新轮——否则强制刷新按钮在请求在途时静默无响应。
+        generation += 1;
+      }
+      const task = run().finally(() => {
+        // 只清自己的轮：被 force 作废的旧轮晚于新轮结束时，不能抹掉新轮的在途标记。
+        if (inFlight === task) inFlight = null;
       });
-      return inFlight;
+      inFlight = task;
+      return task;
     },
   };
 });

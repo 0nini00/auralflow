@@ -244,3 +244,26 @@ for (const replaySameKey of [false, true]) {
     assertCleared(h.store);
   });
 }
+
+// 手动下一首抢占在途解析后必须接手 loading：被抢占的请求在自己的 finally 里因
+// 「非当前请求」提前 return，它点亮的 loading 没人复位，UI 会钉死在加载态。
+test("手动下一首抢占在途解析后 loading 归零", { timeout: 5000 }, async () => {
+  // 夹具本身不阻塞：先正常播完一首，再让第二首的取链卡住。
+  const h = setup();
+  await h.service.playQueue([song("A"), song("B")]);
+  h.cache.getCachedPlaybackUrl = async track => {
+    if (track.id === "B") { h.entered.resolve(); return h.gate.promise; }
+    return { url: "https://fixture.invalid/" + track.id, quality: "320k" };
+  };
+  // 第二首的解析卡在取链上：loading 已点亮、请求在途
+  const pending = h.service.playQueue([song("A"), song("B")], 1);
+  await h.entered.promise;
+  assert.equal(h.store.getState().loading, true, "前置条件：在途解析点亮了 loading");
+
+  // 手动下一首（auto=false）抢占在途解析：被抢占的请求不会走到自己的 finally
+  await h.service.playNext(false);
+  assert.equal(h.store.getState().loading, false, "抢占方必须接手复位 loading");
+
+  h.gate.resolve({ url: "https://fixture.invalid/B", quality: "320k" });
+  await pending.catch(() => undefined);
+});

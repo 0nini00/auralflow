@@ -127,11 +127,23 @@ export function ProgressBar({
     updateDrag(event);
     dragRef.current = null;
     progressRef.current = drag.progress;
+    setSeeking(false);
+    await seekWithRecovery(drag.progress * drag.duration);
+  };
+  const cancelDrag = () => {
+    dragRef.current = null;
+    pendingSeekRef.current = null;
+    progressAnim.setValue(progress);
+    progressRef.current = progress;
+    setSeeking(false);
+  };
+
+  // 无障碍快捷键与拖动松手共用同一失败处理：回滚动画值到实际播放进度并记日志。
+  const seekWithRecovery = async (target: number) => {
     const request = { position, duration };
     pendingSeekRef.current = request;
-    setSeeking(false);
     try {
-      await onSeek(drag.progress * drag.duration);
+      await onSeek(target);
     } catch (error) {
       if (pendingSeekRef.current === request) {
         pendingSeekRef.current = null;
@@ -141,12 +153,8 @@ export function ProgressBar({
       logger.warn("[ProgressBar] 跳转播放位置失败", error);
     }
   };
-  const cancelDrag = () => {
-    dragRef.current = null;
-    pendingSeekRef.current = null;
-    progressAnim.setValue(progress);
-    progressRef.current = progress;
-    setSeeking(false);
+  const handleAccessibilitySeek = (target: number) => {
+    void seekWithRecovery(target);
   };
 
   return (
@@ -166,8 +174,8 @@ export function ProgressBar({
       onAccessibilityAction={event => {
         if (!canSeek) return;
         const { actionName } = event.nativeEvent;
-        if (actionName === "increment") onSeek(Math.min(duration, position + 5));
-        if (actionName === "decrement") onSeek(Math.max(0, position - 5));
+        if (actionName === "increment") handleAccessibilitySeek(Math.min(duration, position + 5));
+        if (actionName === "decrement") handleAccessibilitySeek(Math.max(0, position - 5));
       }}
     >
       <View pointerEvents="none" style={[styles.track, { backgroundColor: withAlpha(palette.text, 0.14) }]}>

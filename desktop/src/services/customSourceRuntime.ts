@@ -47,6 +47,10 @@ interface RuntimeInstance {
   operation: CustomSourceOperation;
   dispose: () => void;
   drain: () => Promise<void>;
+  /** 登记一次取链：期间 lx.request 发起的 HTTP 归属本次取链，用于在途判定。 */
+  beginRequestChain: () => void;
+  endRequestChain: () => void;
+  /** 只统计「本次取链」发起的 HTTP；脚本自发的后台请求（如自带更新检查）不算。 */
   hasPendingRequests: () => boolean;
   init: Promise<CustomSourceRuntimeInitResult>;
   request: (data: CustomSourceRuntimeRequestPayload) => Promise<CustomSourceRuntimeRequestResult>;
@@ -239,6 +243,8 @@ function runHttpRequest(
   operation: CustomSourceOperation,
   sourceName: string,
   requests: Set<Promise<void>>,
+  owner: object | null,
+  chainRequests: Map<Promise<void>, object>,
 ): () => void {
   operation.assertActive();
   // 脚本调用 lx.request 时漏传回调：异步 IIFE 会在错误分支里以 TypeError 结束，
@@ -308,7 +314,11 @@ function runHttpRequest(
     }
   })();
   requests.add(task);
-  void task.finally(() => requests.delete(task));
+  if (owner) chainRequests.set(task, owner);
+  void task.finally(() => {
+    requests.delete(task);
+    chainRequests.delete(task);
+  });
   return () => scope.dispose();
 }
 
@@ -316,6 +326,11 @@ function createRuntime(api: CustomSourceItem, parentOperation: CustomSourceOpera
   parentOperation.assertActive();
   const controller = new AbortController();
   const requests = new Set<Promise<void>>();
+  // 本次取链的 owner 标记：requestCustomSourceMusicUrl 在取链前后设置/清除。
+  // 脚本自发的后台 HTTP（如自带的更新检查）没有 owner，不参与「是否有取链在途」的判定，
+  // 否则带常驻后台请求的脚本每次取链结束都会把 runtime 逐出缓存，下次播放必然 miss。
+  let chainOwner: object | null = null;
+  const chainRequests = new Map<Promise<void>, object>();
   const operation: CustomSourceOperation = {
     signal: controller.signal,
     isActive: () => !controller.signal.aborted && parentOperation.isActive(),
@@ -360,7 +375,7 @@ function createRuntime(api: CustomSourceItem, parentOperation: CustomSourceOpera
   const lx = {
     EVENT_NAMES,
     request(url: string, options: any = {}, callback: (error: Error | null, response: unknown, body: unknown) => void) {
-      return runHttpRequest(url, options, callback, operation, api.name, requests);
+      return runHttpRequest(url, options, callback, operation, api.name, requests, chainOwner, chainRequests);
     },
     send(eventName: string, data?: unknown) {
       return new Promise<void>((resolve, reject) => {
@@ -492,7 +507,20 @@ function createRuntime(api: CustomSourceItem, parentOperation: CustomSourceOpera
     operation,
     dispose,
     drain: async () => { await Promise.all([...requests]); },
-    hasPendingRequests: () => requests.size > 0,
+    /** 取链在途：只数带当前 owner 标记的请求；脚本自发的后台请求不参与驱逐判定。 */
+    beginRequestChain: () => {
+      chainOwner = {};
+    },
+    endRequestChain: () => {
+      chainOwner = null;
+    },
+    hasPendingRequests: () => {
+      if (!chainOwner) return false;
+      for (const owner of chainRequests.values()) {
+        if (owner === chainOwner) return true;
+      }
+      return false;
+    },
     init,
     getUpdateAlert() {
       return updateAlert;
@@ -693,6 +721,10 @@ export async function requestCustomSourceMusicUrl(
     const runtime = getCachedRuntime(api, operation, onUpdateAlert);
     const abort = () => removeRuntime(runtime);
     requestSignal.addEventListener('abort', abort, { once: true });
+    // 本次取链期间脚本经 lx.request 发出的 HTTP 归属本次链路：
+    // abort 时会被随 runtime.dispose 一并取消；结束后只要它们仍在途就不回空闲池。
+    // 脚本自发的后台请求（无 owner）既不参与判定也不被取链结束取消。
+    runtime.beginRequestChain();
     try {
       throwIfAborted(requestSignal);
       const initResult = await waitWithSignal(awaitCustomSourceOperation(operation, runtime.init), requestSignal);
@@ -707,8 +739,11 @@ export async function requestCustomSourceMusicUrl(
       throw error;
     } finally {
       requestSignal.removeEventListener('abort', abort);
-      // 尚有初始化或取链 HTTP 的实例不能回到空闲池，避免下一位继承旧请求。
+      // 尚有本次取链发起的 HTTP 在途的实例不能回到空闲池，避免下一位继承旧请求。
+      // 判定必须在 endRequestChain 之前：清掉 owner 之后 hasPendingRequests 恒为 false，
+      // 顺序反了这条驱逐检查就成了死代码。
       if (runtime.hasPendingRequests()) removeRuntime(runtime);
+      runtime.endRequestChain();
       if (requestSignal.aborted) {
         removeRuntime(runtime);
         await runtime.drain();

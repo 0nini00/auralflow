@@ -154,7 +154,13 @@ export function DownloadsView() {
           <p>管理当前设备上的音乐下载任务。</p>
         </div>
         <div className="af-downloads-actions">
-          <button className="af-btn-secondary" onClick={() => { chooseDownloadDir().catch(() => undefined); }}>
+          <button className="af-btn-secondary" onClick={() => {
+            // store 返回 null 表示用户取消，保持静默；真实失败用 toast 提示原因。
+            chooseDownloadDir().catch((error) => {
+              const detail = error instanceof Error ? error.message : String(error);
+              showToast(`选择下载目录失败：${detail}`, { kind: 'error' });
+            });
+          }}>
             <FolderOpen size={18} />
             <span>{downloadDir ? '更改目录' : '选择目录'}</span>
           </button>

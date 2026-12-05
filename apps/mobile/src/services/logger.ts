@@ -1,4 +1,5 @@
 import RNFS from "react-native-fs";
+import { utf8ByteLength } from "@/utils/utf8ByteLength";
 
 /**
  * 运行日志落盘（移动端）。
@@ -87,25 +88,6 @@ function parseLogFileDayStart(name: string): number | null {
   return Number.isFinite(start) ? start : null;
 }
 
-/** UTF-8 字节数（RN 没有 Buffer，这里自己数，用于 1 MiB 上限判断） */
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    if (code < 0x80) {
-      bytes += 1;
-    } else if (code < 0x800) {
-      bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff) {
-      // 代理对：一个字符占 4 字节
-      bytes += 4;
-      index += 1;
-    } else {
-      bytes += 3;
-    }
-  }
-  return bytes;
-}
 
 /** 把任意详情值转成可读文本：Error 保留 message + stack，其余走 JSON.stringify（失败则 String） */
 function describeDetail(value: unknown): string {

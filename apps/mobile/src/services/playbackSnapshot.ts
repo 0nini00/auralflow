@@ -178,6 +178,9 @@ export async function loadPlaybackSnapshot(): Promise<PlaybackSnapshot | null> {
 
     return snapshot;
   } catch (error) {
+    // 解析失败按「无快照」处理是正确语义，但必须留痕：坏数据每次启动都无声消失，
+    // 用户只会看到「上次听到一半的歌没了」而无处排查。
+    logger.error("[播放快照] 恢复失败，按无快照处理", error);
     return null;
   }
 }

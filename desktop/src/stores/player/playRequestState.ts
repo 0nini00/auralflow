@@ -31,6 +31,20 @@ export function getPlayRequestSignal(requestId: number): AbortSignal {
  * null 表示引擎状态可直通（没有待接管的目标）。
  */
 let engineTargetKey: string | null = null;
+/**
+ * 用户在 loading 期间按了暂停：store 已落定 paused，引擎随后推来的 loading
+ * （如 loadedmetadata 的状态推送）不得把 store 的 status 拉回 loading，否则界面
+ * 会永远转圈且 togglePlay 走全量重解析。pause 置位，play/resume/stop/新请求清除。
+ */
+let enginePausedByUser = false;
+
+export function isEnginePausedByUser(): boolean {
+  return enginePausedByUser;
+}
+
+export function setEnginePausedByUser(paused: boolean): void {
+  enginePausedByUser = paused;
+}
 // 切歌连点合并：切换进行中（解析/播放器加载）时重复点击只补跳一次，不重复解析。
 let switchStepQueue = createSwitchStepQueueState();
 let switchStepGeneration = 0;
@@ -79,6 +93,8 @@ export function beginPlayRequest(requestKey: string): number {
   activePlayController = new AbortController();
   const requestId = activePlayRequestId + 1;
   activePlayRequestId = requestId;
+  // 新请求意味着用户重新要求播放，之前的「用户已暂停」意图随之失效。
+  enginePausedByUser = false;
   // 从这一行到引擎真正加载本曲目之前，引擎推来的状态都属于上一首：全部屏蔽。
   engineTargetKey = requestKey;
   return requestId;
@@ -140,6 +156,7 @@ export function invalidatePlayRequest(preserveRecovery = false): void {
   if (!preserveRecovery) playbackRecovery = null;
   resetPlaybackHealth();
   engineTargetKey = null;
+  enginePausedByUser = false;
   switchStepQueue = createSwitchStepQueueState();
   switchStepGeneration += 1;
 }

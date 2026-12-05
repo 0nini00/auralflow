@@ -55,17 +55,25 @@ export function setupSystemMediaControls(): () => void {
     }
   };
 
+  /** 当前曲目是否仍是 key 对应的那首；await 之后、补推定时器触发时都复查一次 */
+  const isCurrentTrack = (key: string) => trackKeyOf(getPlaybackSnapshotFromStore().current) === key;
+
   /** 推送曲目 + 播放状态；封面取自本地缓存，取不到就只推文字 */
   const pushTrack = async (isCoverRetry = false) => {
     const snapshot = getPlaybackSnapshotFromStore();
     const track = snapshot.current;
     // 先登记状态，避免 await 期间重复推送同一首
-    lastTrackKey = trackKeyOf(track);
+    const trackKey = trackKeyOf(track);
+    lastTrackKey = trackKey;
     lastStatus = snapshot.status;
     lastProgress = snapshot.progress;
 
     const coverPath = track ? await lookupCachedCoverPath(track) : null;
-    if (disposed) return;
+    if (disposed || !isCurrentTrack(trackKey)) {
+      // await 封面期间快速切歌 A→B：B 的推送已完成或即将完成，
+      // A 恢复后不能再把自己的旧 payload 覆盖回去。补推定时器走同一守卫。
+      return;
+    }
 
     const payload: SmtcTrackPayload = {
       status: snapshot.status,
@@ -82,11 +90,10 @@ export function setupSystemMediaControls(): () => void {
 
     // 没拿到封面且不是补推：等封面落盘后补一次
     if (!isCoverRetry && track && !coverPath) {
-      const retryKey = trackKeyOf(track);
       clearCoverRetry();
       coverRetryTimer = setTimeout(() => {
         coverRetryTimer = null;
-        if (disposed || trackKeyOf(getPlaybackSnapshotFromStore().current) !== retryKey) return;
+        if (disposed || !isCurrentTrack(trackKey)) return;
         void pushTrack(true);
       }, COVER_RETRY_DELAY_MS);
     }

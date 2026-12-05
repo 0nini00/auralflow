@@ -3,6 +3,7 @@ import { throwIfAborted } from '../playback/cancellation';
 import { fetchTxTrackMeta, type MusicInfo, type TxTrackMeta } from '@lx/core';
 import { debugLog } from '@lx/tauri-bridge';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
+import { createBoundedMap } from '@/utils/boundedMap';
 
 /**
  * 补齐 QQ 曲目缺失的取链元数据（file.media_mid）。
@@ -15,7 +16,9 @@ import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
  * 只缓存成功结果；网络失败不写缓存，下次播放仍可重试。
  */
 
-const cache = new Map<string, TxTrackMeta | undefined>();
+// undefined 也是合法缓存值（查询失败占位，避免同曲反复打接口），保留该语义。
+const TX_META_CACHE_MAX_ENTRIES = 500;
+const cache = createBoundedMap<string, TxTrackMeta | undefined>(TX_META_CACHE_MAX_ENTRIES);
 const inflight = createSharedRequestPool<TxTrackMeta | undefined>();
 
 async function requestMeta(songmid: string, signal: AbortSignal): Promise<TxTrackMeta | undefined> {

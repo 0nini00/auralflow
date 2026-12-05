@@ -292,27 +292,25 @@ export async function checkWyQrLogin(key: string): Promise<WyQrLoginStatus> {
   };
 }
 
-export function assertMatchingWyLoginSession(
-  loginStatus: WyLoginSession,
-  accountSession: WyLoginSession,
-): void {
-  if (isWyAuthExpiredCode(loginStatus.code) || isWyAuthExpiredCode(accountSession.code)) {
+/**
+ * 账号会话校验：只检查过期码与 userId 缺失。
+ *
+ * 原实现还比较「登录响应与账号响应的 userId 一致」，但 checkAccount 只有一个响应体，
+ * 自比较恒真，这一段已删除；若未来出现两个独立会话需要互验，再以显式参数恢复。
+ */
+export function assertValidWyLoginSession(session: WyLoginSession): void {
+  if (isWyAuthExpiredCode(session.code)) {
     throw new WyAuthExpiredError("网易云登录已过期，请重新填写 Cookie");
   }
 
-  const loginUserId = getSessionUserId(loginStatus);
-  const accountUserId = getSessionUserId(accountSession);
-  if (!loginUserId || !accountUserId) {
+  if (!getSessionUserId(session)) {
     throw new WyAuthExpiredError("Cookie 已过期或无效");
-  }
-  if (loginUserId !== accountUserId) {
-    throw new WyAuthExpiredError("网易云登录状态与账号信息不一致，请重新登录");
   }
 }
 
 export async function checkAccount(): Promise<AccountInfo> {
   const body = await weapiPost("/w/nuser/account/get", {});
-  assertMatchingWyLoginSession(body, body);
+  assertValidWyLoginSession(body);
 
   const account = asDict(body.account);
   if (!body.account) throw new Error("Cookie 已过期或无效");

@@ -270,9 +270,12 @@ test("分钟定时到期暂停失败记录原因，不能吞掉原生错误", as
   h.player.getState().startSleepTimer(1);
   h.native.pause = async () => { throw new Error("minute pause rejected"); };
   t.mock.timers.tick(60_000);
-  await Promise.resolve();
-  await Promise.resolve();
+  // pause() 内部 await 原生调用后抛错，错误处理挂在它的 promise 上：等微任务排空。
+  await new Promise(resolve => setImmediate(resolve));
   assert.match(h.player.getState().error ?? "", /minute pause rejected/);
+  // 失败时定时器不能注销：用户以为的「定时关闭」还要在下次结算时再试一次。
+  assert.equal(h.player.getState().sleepTimerActive, true);
+  assert.equal(h.player.getState().sleepTimerMinutes, 1);
 });
 
 function mountController(t, h) {

@@ -69,13 +69,21 @@ export function AddToLocalPlaylistModal({
     if (!primarySong) return [];
     if (targetSongs.length === 1) return buildLocalPlaylistSongOptions(localPlaylists, primarySong);
     const targetKeys = new Set(targetSongs.map(buildSongKey));
-    return localPlaylists.map((playlist) => ({
-      id: playlist.id,
-      name: playlist.name,
-      cover: resolveLocalPlaylistCover(playlist),
-      trackCount: playlist.songs.length,
-      containsSong: playlist.songs.filter((item) => targetKeys.has(buildSongKey(item))).length === targetKeys.size,
-    }));
+    return localPlaylists.map((playlist) => {
+      const playlistKeys = new Set(playlist.songs.map(buildSongKey));
+      let overlap = 0;
+      for (const key of targetKeys) {
+        if (playlistKeys.has(key)) overlap += 1;
+      }
+      return {
+        id: playlist.id,
+        name: playlist.name,
+        cover: resolveLocalPlaylistCover(playlist),
+        trackCount: playlist.songs.length,
+        // 按去重后的 key 求交集：歌单内的重复歌曲不能让计数虚高（[A,A] 与目标 {A,B} 应为 1/2）
+        containsSong: overlap === targetKeys.size,
+      };
+    });
   }, [localPlaylists, primarySong, targetSongs]);
 
   const emptyText = targetSongs.length === 0 ? "没有可添加的歌曲" : getAddToLocalPlaylistEmptyText(options);

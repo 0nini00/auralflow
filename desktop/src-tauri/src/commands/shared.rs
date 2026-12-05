@@ -52,6 +52,44 @@ impl Drop for TempFileGuard {
     }
 }
 
+/// 嗅探窗口：音频容器头与错误页都在文件开头就能区分。
+pub(super) const SNIFF_BYTES: usize = 512;
+
+/// 响应头明确是文本类内容时判定为非媒体负载。
+///
+/// CDN / 代理在无版权、链接过期、鉴权失败时经常返回 **HTTP 200 + HTML 错误页**；
+/// 只看状态码和字节流会把整页 HTML 存成 `.flac` / `.mp3` 并当作下载成功。
+/// 下载（`downloads.rs`）与媒体缓存（`media_cache.rs`）共用同一份判定。
+pub(super) fn is_textual_content_type(content_type: &str) -> bool {
+    let value = content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    value.starts_with("text/")
+        || value.contains("html")
+        || value.contains("json")
+        || value.contains("xml")
+}
+
+/// 首块内容嗅探：拦住没有 Content-Type 或类型谎报的错误页。
+///
+/// 只看「像不像文本负载」，不要求命中具体音频魔数——部分源站会包一层 ID3/自定义头，
+/// 强制匹配容器头会把正常文件误杀。
+pub(super) fn looks_like_text_payload(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(SNIFF_BYTES)];
+    // 部分错误页带 UTF-8 BOM，先剥掉再做嗅探。
+    let head = head.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(head);
+    let start = head
+        .iter()
+        .position(|byte| !byte.is_ascii_whitespace())
+        .unwrap_or(head.len());
+    let payload = head[start..].to_ascii_lowercase();
+    const MARKERS: [&[u8]; 6] = [b"<!doctype", b"<html", b"<?xml", b"#extm3u", b"{", b"["];
+    MARKERS.iter().any(|marker| payload.starts_with(marker))
+}
+
 /// 按字节魔数识别图片格式，返回扩展名。
 ///
 /// 桌面端只有这里一张图片魔数表：`local_audio::set_audio_cover`（把封面写进音频标签，

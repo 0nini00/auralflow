@@ -39,9 +39,11 @@ export interface RawLyricSource {
   translation?: string;
 }
 
-const LRC_TIME_REGEX = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
-const LRC_SINGLE_TIME_REGEX = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/;
-const ANGLE_TIME_REGEX = /<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>/g;
+// 分钟位放宽到 3 位：eapi 富文本归一化会产出长音频（播客/合集）的 `[100:30.000]`，
+// 旧正则 `\d{1,2}` 会把整行静默丢弃。三处正则必须一致，否则归一化产出仍会被另一处拒收。
+const LRC_TIME_REGEX = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+const LRC_SINGLE_TIME_REGEX = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/;
+const ANGLE_TIME_REGEX = /<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>/g;
 const OFFSET_REGEX = /\[offset:([+-]?\d+)\]/i;
 const METADATA_REGEX = /^\[(?:ti|ar|al|by|offset|length|tool|re):/i;
 /**
@@ -94,7 +96,9 @@ function normalizeNeteaseRichLine(line: string): string {
   // 全程整数运算:先按浮点算秒再乘回 1000,遇到 1999.9995ms 这类值会得到
   // fraction=1000,拼出解析器认不出的 `[00:01.1000]`,那一行照样丢。
   const totalMs = rich.ms;
-  const minutes = Math.floor(totalMs / 60000);
+  // 分钟上限 999（约 16.6 小时）：脏数据的天文数字级 ms 不应产出解析器之外无人能读的时间戳。
+  // 解析正则分钟位最多 3 位，截断是两者的一致约定，不是静默回退。
+  const minutes = Math.min(999, Math.floor(totalMs / 60000));
   const secs = Math.floor((totalMs % 60000) / 1000);
   const fraction = totalMs % 1000;
   const stamp = `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(fraction).padStart(3, '0')}`;
@@ -234,6 +238,8 @@ function decodeBase64ToBytes(input: string): Uint8Array {
 
 function utf8Decode(bytes: Uint8Array): string {
   // 纯 JS UTF-8 解码，避免依赖 Hermes/RN 不确定的 TextDecoder。
+  // krc 密文里可能混入坏字节：非法序列沿用截断序列的降级策略（保留原字节），
+  // 绝不抛错——一首歌词不应因单个坏字节整首解析失败。
   let out = '';
   let i = 0;
   while (i < bytes.length) {
@@ -243,7 +249,8 @@ function utf8Decode(bytes: Uint8Array): string {
     if (b0 < 0x80) {
       codePoint = b0;
       extra = 0;
-    } else if ((b0 & 0xe0) === 0xc0) {
+    } else if (b0 >= 0xc2 && (b0 & 0xe0) === 0xc0) {
+      // 起始字节下限 C2：C0/C1 只能编码 overlong 序列，按非法处理。
       codePoint = b0 & 0x1f;
       extra = 1;
     } else if ((b0 & 0xf0) === 0xe0) {
@@ -253,6 +260,7 @@ function utf8Decode(bytes: Uint8Array): string {
       codePoint = b0 & 0x07;
       extra = 3;
     } else {
+      // F8-FF 与 C0/C1 等非法起始字节：逐字节降级，与截断序列同一策略。
       out += String.fromCharCode(b0);
       i += 1;
       continue;
@@ -262,7 +270,30 @@ function utf8Decode(bytes: Uint8Array): string {
       i += 1;
       continue;
     }
-    for (let j = 1; j <= extra; j += 1) codePoint = (codePoint << 6) | (bytes[i + j] & 0x3f);
+    let invalid = false;
+    for (let j = 1; j <= extra; j += 1) {
+      const byte = bytes[i + j];
+      // 续字节必须是 10xxxxxx；不查前缀会把 ASCII 字节错并进码点（如 `41 E6 41 42` 产出错字）。
+      if ((byte & 0xc0) !== 0x80) {
+        invalid = true;
+        break;
+      }
+      codePoint = (codePoint << 6) | (byte & 0x3f);
+    }
+    // 代理区（UTF-8 不允许，对应 CESU-8 孤立代理）、超出 U+10FFFF、以及 overlong 编码
+    // （用多于必要的字节编码小码点，如 `E0 80 80` 编码 U+0000）按非法处理。
+    // overlong 不能只靠起始字节下限 C2 拦：那只覆盖 2 字节形式，3/4 字节形式要靠码点下界。
+    const minCodePoint = extra === 1 ? 0x80 : extra === 2 ? 0x800 : 0x10000;
+    if (
+      invalid
+      || codePoint < minCodePoint
+      || (codePoint >= 0xd800 && codePoint <= 0xdfff)
+      || codePoint > 0x10ffff
+    ) {
+      out += String.fromCharCode(b0);
+      i += 1;
+      continue;
+    }
     out += String.fromCodePoint(codePoint);
     i += extra + 1;
   }
@@ -452,6 +483,27 @@ export function parseLyricSource(source: RawLyricSource): LyricLine[] {
   }
 }
 
+/** 按毫秒取整的时间 key 与容差。 */
+const STRICT_LINE_TIME_TOLERANCE_MS = 150;
+
+/**
+ * 取 Map 中距 key 最近且在容差内的条目。
+ * 必须遍历全表取最近：密集翻译轨（相邻行差 < 容差）下，命中即 break 会取到
+ * Map 插入序第一条而配错行。mergeTranslation 与 mergeRomanization 共用此语义。
+ */
+function nearestToleranceEntry(trMap: Map<number, string>, key: number): string | undefined {
+  let nearest: string | undefined;
+  let distance = STRICT_LINE_TIME_TOLERANCE_MS + 1;
+  for (const [candidateKey, value] of trMap) {
+    const drift = Math.abs(candidateKey - key);
+    if (drift <= STRICT_LINE_TIME_TOLERANCE_MS && drift < distance) {
+      nearest = value;
+      distance = drift;
+    }
+  }
+  return nearest;
+}
+
 export function mergeTranslation(lines: LyricLine[], tlyric?: string): LyricLine[] {
   if (!tlyric) return lines;
   const trMap = new Map<number, string>();
@@ -466,35 +518,24 @@ export function mergeTranslation(lines: LyricLine[], tlyric?: string): LyricLine
 
   return lines.map((line) => {
     const key = Math.round(line.time * 1000);
-    let tr = trMap.get(key);
-    if (!tr) {
-      for (const [candidateKey, value] of trMap) {
-        if (Math.abs(candidateKey - key) <= 150) {
-          tr = value;
-          break;
-        }
-      }
-    }
+    const tr = trMap.get(key) ?? nearestToleranceEntry(trMap, key);
     return tr && !isSameLyricText(line.text, tr) ? { ...line, tr } : line;
   });
 }
-
-const STRICT_LINE_TIME_TOLERANCE_MS = 150;
 
 /** 仅合并独立罗马音轨；不从原文的同时间多行推断读音。 */
 export function mergeRomanization(lines: LyricLine[], romaLyric?: string): LyricLine[] {
   if (!romaLyric?.trim()) return lines;
   const readings = parseLyricSource({ type: 'auto', content: romaLyric });
+  const readingMap = new Map<number, string>();
+  for (const reading of readings) {
+    // 同时间戳重复行保持「先出现者胜」：原实现用严格小于比较距离，第一条不会被后来者顶掉。
+    // Map 构造会对重复 key 后者覆盖前者，所以这里显式跳过已存在的 key。
+    const key = Math.round(reading.time * 1000);
+    if (!readingMap.has(key)) readingMap.set(key, reading.text);
+  }
   return lines.map(line => {
-    let nearest: LyricLine | undefined;
-    let distance = STRICT_LINE_TIME_TOLERANCE_MS + 1;
-    for (const reading of readings) {
-      const drift = Math.abs(Math.round(reading.time * 1000) - Math.round(line.time * 1000));
-      if (drift <= STRICT_LINE_TIME_TOLERANCE_MS && drift < distance) {
-        nearest = reading;
-        distance = drift;
-      }
-    }
-    return nearest ? { ...line, roma: nearest.text } : line;
+    const nearest = nearestToleranceEntry(readingMap, Math.round(line.time * 1000));
+    return nearest ? { ...line, roma: nearest } : line;
   });
 }

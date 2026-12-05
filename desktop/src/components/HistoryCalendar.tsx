@@ -30,16 +30,22 @@ export function HistoryCalendar({ recordedDays, selectedDay, onSelect, onClose }
   const label = `${new Date(month).getFullYear()}年${new Date(month).getMonth() + 1}月`;
 
   useEffect(() => {
-    const handlePointerDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) onClose();
+    // 用 click 而非 mousedown 并排除触发按钮：触发按钮的 onClick 是 toggle，
+    // 若这里的关闭监听先于该 click 处理，日历会关掉后立刻被 toggle 重开。
+    const triggerButton = document.querySelector<HTMLElement>(".af-history-daytitle");
+    const handleClick = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (rootRef.current?.contains(target)) return;
+      if (triggerButton?.contains(target)) return;
+      onClose();
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
-    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("click", handleClick);
     document.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("click", handleClick);
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [onClose]);

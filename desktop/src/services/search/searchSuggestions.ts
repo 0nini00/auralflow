@@ -94,30 +94,19 @@ function appendOnlineSuggestion(
 }
 
 async function fetchJson(url: string): Promise<any> {
+  // 只走 Tauri 通道：music.163.com 对 WebView 源没有 CORS 头，window.fetch 必然失败，
+  // 先白跑一次再回退只会拖慢每次按键（与 txProvider 删除同款「浏览器通道重试」的理由一致）。
   const headers = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     Referer: "https://music.163.com/",
   };
-  let browserError: unknown = null;
-
-  if (typeof window !== "undefined" && typeof window.fetch === "function") {
-    try {
-      const response = await window.fetch(url, { headers });
-      if (!response.ok) throw new Error(`browser HTTP ${response.status}`);
-      return response.json();
-    } catch (error) {
-      browserError = error;
-    }
-  }
-
   try {
     const response = await tauriFetch(url, { headers });
-    if (!response.ok) throw new Error(`tauri HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
-  } catch (tauriError) {
-    const first = browserError instanceof Error ? browserError.message : String(browserError);
-    const second = tauriError instanceof Error ? tauriError.message : String(tauriError);
-    throw new Error(`网易云联想请求失败：browser=${first}; tauri=${second}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`网易云联想请求失败：${message}`);
   }
 }
 

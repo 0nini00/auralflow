@@ -1,4 +1,4 @@
-import { fetchTxTrackMeta, type MusicInfo, type TxTrackMeta } from "@lx/core";
+import { BoundedMap, fetchTxTrackMeta, type MusicInfo, type TxTrackMeta } from "@lx/core";
 import { logger } from "@/services/logger";
 import { fetchWithTimeout } from "@/utils/fetchWithTimeout";
 
@@ -15,7 +15,7 @@ import { fetchWithTimeout } from "@/utils/fetchWithTimeout";
 
 const METADATA_REQUEST_TIMEOUT_MS = 4_000;
 
-const cache = new Map<string, TxTrackMeta | undefined>();
+const cache = new BoundedMap<string, TxTrackMeta | undefined>(512);
 const inflight = new Map<string, Promise<TxTrackMeta | undefined>>();
 
 async function requestMeta(songmid: string): Promise<TxTrackMeta | undefined> {

@@ -199,7 +199,11 @@ export function ImmersiveTransport({
         <IconButton
           size="lg"
           tone="strong"
-          onPress={onTogglePlay}
+          onPress={() => {
+            // 播放/暂停路径内部已提示失败；此处再兜一层 void catch，
+            // 防止任何未预期的 rejection 变成 unhandled rejection。
+            void Promise.resolve(onTogglePlay()).catch(() => undefined);
+          }}
           accessibilityLabel={isPlaying ? "暂停" : "播放"}
           style={[
             localStyles.playButton,

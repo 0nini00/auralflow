@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { TAURI_EVENTS, getLyricWindowState, isLyricWindowOpen, listenTauriEvent } from '@lx/tauri-bridge';
 import { useArtworkAmbience } from '@/hooks/useArtworkAmbience';
+import { useScrubSeek } from '@/hooks/useScrubSeek';
 
 export const PlayerBar: React.FC = () => {
   // 窄选择器：整店订阅会让任何一次 store 变化（含每 250ms 的进度锚点）都重渲染整条播放栏。
@@ -71,17 +72,18 @@ export const PlayerBar: React.FC = () => {
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
   const [lyricOpen, setLyricOpen] = useState(false);
   const [lyricLocked, setLyricLocked] = useState(false);
+  const [lyricError, setLyricError] = useState('');
+  // 错误提示定时器句柄：连续失败时先清旧的再定新的，卸载时清理，避免旧定时器提前清掉新错误。
+  const lyricErrorTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (lyricErrorTimerRef.current !== null) window.clearTimeout(lyricErrorTimerRef.current);
+  }, []);
   const [immersiveLyricsOpen, setImmersiveLyricsOpen] = useState(false);
-  const [isScrubbing, setIsScrubbing] = useState(false);
-  const [scrubProgress, setScrubProgress] = useState(0);
-  const scrub = useRef<{ trackKey: string; value: number; changed: boolean } | null>(null);
   const trackKey = currentTrack ? `${currentTrack.source}:${currentTrack.id}` : '';
-  useEffect(() => {
-    // 保留旧手势身份直到抬起/取消，不能把仍在移动的指针当成新歌键盘seek。
-    setIsScrubbing(false);
-  }, [trackKey]);
+  // 两阶段 scrub 共享实现：拖动只写本地草稿，抬起才提交一次 seek。
+  const scrubSeek = useScrubSeek({ onSeek: setProgress, currentTime, trackKey });
   // 拖动期间用本地值显示，避免 rAF 进度回写顶回去导致拖不动
-  const displayTime = isScrubbing ? scrubProgress : currentTime;
+  const displayTime = scrubSeek.isScrubbing ? scrubSeek.scrubValue : currentTime;
 
   useEffect(() => {
     void isLyricWindowOpen().then(setLyricOpen).catch(() => undefined);
@@ -117,36 +119,6 @@ export const PlayerBar: React.FC = () => {
     setPlayMode(getNextPlayMode(playModeControl.id));
   };
 
-  const handleScrubStart = () => {
-    scrub.current = { trackKey, value: currentTime, changed: false };
-    setScrubProgress(currentTime);
-    setIsScrubbing(true);
-  };
-
-  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const time = Number(e.target.value);
-    if (!Number.isFinite(time)) return;
-    if (scrub.current) {
-      if (scrub.current.trackKey !== trackKey) return;
-      scrub.current.value = time;
-      scrub.current.changed = true;
-      setScrubProgress(time);
-      return;
-    }
-    setProgress(time);
-  };
-
-  const cancelScrub = () => {
-    scrub.current = null;
-    setIsScrubbing(false);
-  };
-
-  const handleScrubEnd = () => {
-    const draft = scrub.current;
-    cancelScrub();
-    if (draft?.changed && draft.trackKey === trackKey) setProgress(draft.value);
-  };
-
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newVolume = parseFloat(e.target.value);
     setVolume(newVolume);
@@ -164,7 +136,13 @@ export const PlayerBar: React.FC = () => {
         void isLyricWindowOpen().then(setLyricOpen).catch(() => undefined);
       }, 120);
     } catch (error) {
-      setLyricOpen(false);
+      // 失败时保持原状态并提示原因，不能静默写成“已关闭”误导用户。
+      setLyricError(`桌面歌词失败：${error instanceof Error ? error.message : String(error)}`);
+      if (lyricErrorTimerRef.current !== null) window.clearTimeout(lyricErrorTimerRef.current);
+      lyricErrorTimerRef.current = window.setTimeout(() => {
+        lyricErrorTimerRef.current = null;
+        setLyricError('');
+      }, 4000);
     }
   };
 
@@ -211,6 +189,11 @@ export const PlayerBar: React.FC = () => {
             {playbackNotice && (
               <div className="af-track-notice" role="status">
                 {playbackNotice}
+              </div>
+            )}
+            {lyricError && (
+              <div className="af-track-notice af-track-notice-error" role="alert">
+                {lyricError}
               </div>
             )}
           </div>
@@ -279,11 +262,11 @@ export const PlayerBar: React.FC = () => {
                 min="0"
                 max={duration || 0}
                 value={displayTime || 0}
-                onChange={handleSeek}
-                onPointerDown={handleScrubStart}
-                onPointerUp={handleScrubEnd}
-                onPointerCancel={cancelScrub}
-                onBlur={cancelScrub}
+                onChange={(e) => scrubSeek.onChange(Number(e.target.value))}
+                onPointerDown={() => scrubSeek.onSeekStart()}
+                onPointerUp={scrubSeek.onSeekEnd}
+                onPointerCancel={scrubSeek.cancel}
+                onBlur={scrubSeek.cancel}
                 className="af-progress-input"
                 aria-label="进度"
               />

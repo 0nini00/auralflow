@@ -34,6 +34,9 @@ type PreviewListener = (duration: number) => void;
 class PlayerEngine {
   private readonly audio = new Audio();
   private loadVersion = 0;
+  /** 最近一次开始且尚未结束的 play() 链的编号；null 表示没有链在途。 */
+  private pendingPlayChain: number | null = null;
+  private playChainSeq = 0;
   private rejectedPlayback: Error | null = null;
   private preloadAudio: HTMLAudioElement | null = null;
   private preloadedUrl: string | null = null;
@@ -211,20 +214,52 @@ class PlayerEngine {
 
   async play(music: MusicInfo, url: string, assertPlaybackAllowed?: () => void, startAtSeconds?: number): Promise<void> {
     const version = this.loadVersion + 1;
+    const chain = ++this.playChainSeq;
+    this.pendingPlayChain = chain;
     try {
-      await this.load(music, url, assertPlaybackAllowed, startAtSeconds);
-      if (version !== this.loadVersion) throw new Error("播放加载已被更新的操作取消");
-      assertPlaybackAllowed?.();
-      await this.audio.play();
-      if (this.rejectedPlayback) throw this.rejectedPlayback;
-    } catch (error) {
-      if (version === this.loadVersion) {
-        this.cancelFade();
-        this.audio.volume = this.state.volume;
+      try {
+        await this.load(music, url, assertPlaybackAllowed, startAtSeconds);
+        if (version !== this.loadVersion) throw new Error("播放加载已被更新的操作取消");
+        assertPlaybackAllowed?.();
+        await this.audio.play();
+        if (this.rejectedPlayback) throw this.rejectedPlayback;
+      } catch (error) {
+        if (version === this.loadVersion) {
+          this.cancelFade();
+          this.audio.volume = this.state.volume;
+        }
+        throw error;
       }
-      throw error;
+      if (version === this.loadVersion) void this.fadeIn();
+    } finally {
+      // 只清自己的标记：被取消的旧链可能晚于新链结束，不能把新链的「在途」抹掉。
+      if (this.pendingPlayChain === chain) this.pendingPlayChain = null;
     }
-    if (version === this.loadVersion) void this.fadeIn();
+  }
+
+  /**
+   * 作废尚未出声的播放链（load 之后、audio.play() 兑现之前的 play() 调用）。
+   *
+   * 新播放请求开始时调用：旧请求的链若还挂着，迟到的 audio.play() 会让旧歌在新歌
+   * 解析期间突然出声，而界面已是新歌 loading。由**新请求**在接管时作废，而不是旧请求
+   * 事后去停引擎——后者分不清「被新请求取代」和「被用户暂停」，会把暂停变成停止。
+   *
+   * 已在播的音频不受影响：保持出声，直到新请求解析完成后由它自己的 load 淡出。
+   */
+  cancelPendingPlay(): void {
+    if (this.pendingPlayChain === null) return;
+    this.pendingPlayChain = null;
+    // load 之后的版本检查全部作废；fadeOut / fadeIn 立即结束。
+    this.loadVersion += 1;
+    this.cancelFade();
+    this.audio.volume = this.state.volume;
+    // 链已进入「已装载、audio.play() 挂起」阶段：必须 pause 让挂起的 play 以
+    // AbortError 结束，否则它随后会兑现并出声。淡出阶段（状态仍是 playing）不能
+    // pause，否则会把还在播的旧歌掐掉。
+    if (this.state.status === "loading") {
+      this.markInternalPause();
+      this.audio.pause();
+    }
   }
 
   /** 元数据证明流是试听时，走与原生网络/解码失败一致的恢复入口。 */
@@ -288,6 +323,9 @@ class PlayerEngine {
   seek(seconds: number): void {
     const duration = this.state.duration;
     if (!Number.isFinite(duration)) return;
+    // duration 未知（0）时钳制恒为 0：写 currentTime 会把正在解析的曲目静默跳到开头，
+    // 必须忽略而不是成功返回。
+    if (duration <= 0) return;
     const clamped = Math.max(0, Math.min(seconds, duration));
     this.audio.currentTime = clamped;
     this.patchState({ currentTime: clamped });

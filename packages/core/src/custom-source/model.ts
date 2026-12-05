@@ -103,6 +103,11 @@ export function buildCustomSourceUpdatePatch(
   };
 }
 
+/** 更新地址的唯一判定：只接受不超长的 http(s)，供脚本上报、远端比对与读盘归一化共用。 */
+export function isAllowedCustomSourceUpdateUrl(value: unknown): value is string {
+  return typeof value === "string" && /^https?:\/\//.test(value) && value.length <= 1024;
+}
+
 function mergeHeaderInfo(source: CustomSourceItem): CustomSourceItem {
   let info: DesktopUserApiHeaderInfo;
   try {
@@ -125,11 +130,16 @@ function mergeHeaderInfo(source: CustomSourceItem): CustomSourceItem {
 /**
  * 读盘 / 云端替换时的归一化：以脚本头部为准重算展示字段，
  * 并把上次进程遗留的进行中状态（testing / checking）复位成 idle。
+ *
+ * `updateUrl` 在这里一并按脚本上报同一套规则校验：WebDAV 同步的 `replaceAll`
+ * 直接用本函数归一化云端条目，不校验就会让恶意同步数据把 `intent://`、`javascript:`
+ * 之类的地址写进 store，随后被界面直接交给系统打开。
  */
 export function normalizeCustomSourceForStore(source: CustomSourceItem): CustomSourceItem {
   const normalized = mergeHeaderInfo(source);
   return {
     ...normalized,
+    updateUrl: isAllowedCustomSourceUpdateUrl(normalized.updateUrl) ? normalized.updateUrl : undefined,
     testStatus:
       normalized.testStatus === "testing" ? "idle" : normalized.testStatus ?? "idle",
     testMessage: normalized.testStatus === "testing" ? undefined : normalized.testMessage,

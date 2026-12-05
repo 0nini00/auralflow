@@ -102,7 +102,9 @@ export function Sidebar() {
   };
 
   useEffect(() => {
-    getWyCookie().then((c) => load(c)).catch(() => {});
+    getWyCookie().then((c) => load(c)).catch((error) => {
+      logger.warn("启动时恢复网易云账号失败", error);
+    });
     // zustand action 引用稳定，只依赖它在挂载时恢复一次账号。
   }, [load]);
 

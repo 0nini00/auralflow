@@ -215,7 +215,7 @@ pub fn update_track(app: &AppHandle, track: SmtcTrack) {
         state.duration_seconds = sane_duration(track.duration);
         take_cover_bytes(&mut state, track.cover_path.as_deref())
     };
-    run_on_main(app, move |_app| platform::push_track(&track, &cover_bytes));
+    run_on_main(app, move |_app| platform::push_track(&track, cover_bytes));
 }
 
 /// 推送播放进度。Rust 侧按 [`PROGRESS_THROTTLE_MS`] 节流，前端照常全量推即可。
@@ -232,17 +232,21 @@ pub fn update_progress(app: &AppHandle, position: f64, duration: f64) {
     run_on_main(app, move |_app| platform::push_progress(position, duration));
 }
 
-/// 判断本次是否需要重推封面，需要就把字节读出来。
+/// 判断本次是否需要重推封面，需要就把字节读出来（`take_cover_bytes`），
+/// 或把字节换成系统要的流引用（`push_track` 在锁外做）。
 ///
+/// 泛型参数就是这条链上「封面」当前的形态：字节 `Vec<u8>` → 流引用
+/// `&RandomAccessStreamReference`。用类型区分两个阶段，编译器会拦住「拿字节直接进
+/// `apply_track`」这类漏转换。
 #[derive(Debug, PartialEq)]
-enum CoverUpdate {
+enum CoverUpdate<T> {
     Unchanged,
     Clear,
-    Set(Vec<u8>),
+    Set(T),
 }
 
 /// 未变化、清空和新封面是三个不同动作；缺图的下一首不能沿用上一首封面。
-fn take_cover_bytes(state: &mut SessionState, cover_path: Option<&str>) -> CoverUpdate {
+fn take_cover_bytes(state: &mut SessionState, cover_path: Option<&str>) -> CoverUpdate<Vec<u8>> {
     let requested = cover_path.map(str::trim).filter(|path| !path.is_empty());
     if requested == state.pushed_cover_path.as_deref() {
         return CoverUpdate::Unchanged;
@@ -389,12 +393,28 @@ mod platform {
     }
 
     /// 主线程：把曲目 / 播放状态 / 封面推给系统。
-    pub fn push_track(track: &SmtcTrack, cover: &CoverUpdate) {
+    pub fn push_track(track: &SmtcTrack, cover: CoverUpdate<Vec<u8>>) {
+        // 封面流在锁外准备：它内部要等 WinRT 的 StoreAsync（最长 200ms）。
+        // 这里只避免持锁等待放大其他会话操作的阻塞；调用本身仍在主线程同步执行，
+        // 这段时间主线程上的媒体键 / 进度推送依然会被推迟。
+        let prepared_cover = match cover {
+            CoverUpdate::Set(bytes) => match cover_stream_reference(&bytes) {
+                Ok(reference) => CoverUpdate::Set(reference),
+                // 封面失败不影响文字与进度：按「清除旧封面」处理，缺图的下一首不能沿用上一首封面。
+                Err(err) => {
+                    log::warn!("[smtc] 生成封面内存流失败，已清除旧封面: {}", err);
+                    CoverUpdate::Clear
+                }
+            },
+            CoverUpdate::Unchanged => CoverUpdate::Unchanged,
+            CoverUpdate::Clear => CoverUpdate::Clear,
+        };
+
         let guard = session();
         let Some(session) = guard.as_ref() else {
             return;
         };
-        if let Err(err) = apply_track(&session.controls, track, cover) {
+        if let Err(err) = apply_track(&session.controls, track, &prepared_cover) {
             log::warn!("[smtc] 更新系统媒体信息失败: {}", err);
         }
     }
@@ -534,7 +554,7 @@ mod platform {
     fn apply_track(
         controls: &SystemMediaTransportControls,
         track: &SmtcTrack,
-        cover: &CoverUpdate,
+        cover: &CoverUpdate<RandomAccessStreamReference>,
     ) -> Result<(), String> {
         let title = track.title.trim();
         let updater = controls
@@ -563,18 +583,9 @@ mod platform {
                 CoverUpdate::Clear => updater
                     .SetThumbnail(None::<&RandomAccessStreamReference>)
                     .map_err(step("清空封面失败"))?,
-                CoverUpdate::Set(bytes) => match cover_stream_reference(bytes) {
-                    Ok(reference) => updater
-                        .SetThumbnail(&reference)
-                        .map_err(step("设置封面失败"))?,
-                    // 封面失败不影响文字与进度
-                    Err(err) => {
-                        updater
-                            .SetThumbnail(None::<&RandomAccessStreamReference>)
-                            .map_err(step("清空封面失败"))?;
-                        log::warn!("[smtc] 生成封面内存流失败，已清除旧封面: {}", err);
-                    }
-                },
+                CoverUpdate::Set(reference) => updater
+                    .SetThumbnail(reference)
+                    .map_err(step("设置封面失败"))?,
             }
             updater.Update().map_err(step("提交系统媒体信息失败"))?;
         }
@@ -633,6 +644,10 @@ mod platform {
     ///
     /// 走内存流（`InMemoryRandomAccessStream` + `DataWriter`），
     /// 字节来自调用方给的本地封面缓存文件 —— 这条路径不下载任何东西。
+    ///
+    /// 必须在**不持 `SESSION` 锁**时调用：`StoreAsync` 最长等 `COVER_STORE_TIMEOUT`（200ms），
+    /// 放在 `apply_track` 里会让每次切歌都可能卡主线程 200ms。调用方（`push_track`）
+    /// 先在锁外把封面流准备好，锁内只做 `SetThumbnail`。
     fn cover_stream_reference(bytes: &[u8]) -> Result<RandomAccessStreamReference, String> {
         let stream = InMemoryRandomAccessStream::new().map_err(step("创建封面内存流失败"))?;
         let writer = DataWriter::CreateDataWriter(&stream).map_err(step("创建封面写入器失败"))?;
@@ -676,7 +691,7 @@ mod platform {
 
     pub fn init(_app: &AppHandle) {}
     pub fn apply_enabled(_app: &AppHandle, _enabled: bool) {}
-    pub fn push_track(_track: &SmtcTrack, _cover: &CoverUpdate) {}
+    pub fn push_track(_track: &SmtcTrack, _cover: CoverUpdate<Vec<u8>>) {}
     pub fn push_progress(_position: f64, _duration: f64) {}
 }
 

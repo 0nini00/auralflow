@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { PlaybackProgressClock } from '@lx/core';
 import { useInterpolatedPlaybackProgress } from '@/hooks/useInterpolatedPlaybackProgress';
+import { useScrubSeek } from '@/hooks/useScrubSeek';
 import { Ellipsis, Gauge, ListMusic, Pause, Play, Repeat, Repeat1, Share2, Shuffle, SkipBack, SkipForward, Languages, Volume2, VolumeX } from 'lucide-react';
 import { IMMERSIVE_QUEUE_CLASSES, QueuePanel } from '@/components/QueuePanel';
 import { formatTime } from '@/utils/formatTime';
@@ -62,6 +63,14 @@ export const ImmersivePlayerControls = forwardRef<ImmersivePlayerControlsHandle,
       ? { ...clock, progressSampledAt: clock.updatedAt }
       : { status: 'paused', progress: timeline.current, duration: timeline.duration, playbackRate: 1 });
     const current = timeline.scrubbing ? timeline.current : interpolated;
+    // 两阶段 scrub 共享实现：拖动只写本地草稿，抬起才提交一次 seek；
+    // trackKey 守卫让切歌时残留的拖动手势不会把旧值提交给新歌。
+    const trackKey = (() => {
+      const track = queue.tracks[queue.currentIndex];
+      return track ? `${track.source}:${track.id}` : '';
+    })();
+    const scrubSeek = useScrubSeek({ onSeek: timeline.onSeek, currentTime: current, trackKey });
+    const scrubValue = scrubSeek.isScrubbing ? scrubSeek.scrubValue : current;
     const [panel, setPanel] = useState<Panel | null>(null);
     const triggers = useRef<Partial<Record<Panel, HTMLButtonElement | null>>>({});
 
@@ -102,10 +111,13 @@ export const ImmersivePlayerControls = forwardRef<ImmersivePlayerControlsHandle,
         <div className="af-immersive-progress-row">
           <div className="af-immersive-progress-track">
             <div className="af-immersive-progress-fill" />
-            <input type="range" min="0" max={timeline.duration || 0} value={current}
-              onChange={event => timeline.onSeek(Number(event.target.value))}
-              onPointerDown={() => timeline.onSeekStart(current)} onPointerUp={timeline.onSeekEnd}
-              onPointerCancel={timeline.onSeekEnd} onBlur={timeline.onSeekEnd} aria-label="播放进度" />
+            <input type="range" min="0" max={timeline.duration || 0} value={scrubValue}
+              onChange={event => scrubSeek.onChange(Number(event.target.value))}
+              onPointerDown={() => { scrubSeek.onSeekStart(current); timeline.onSeekStart(current); }}
+              onPointerUp={() => { scrubSeek.onSeekEnd(); timeline.onSeekEnd(); }}
+              onPointerCancel={() => { scrubSeek.cancel(); timeline.onSeekEnd(); }}
+              onBlur={() => { scrubSeek.cancel(); timeline.onSeekEnd(); }}
+              aria-label="播放进度" />
           </div>
         </div>
         <div className="af-immersive-control-row">

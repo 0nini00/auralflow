@@ -16,9 +16,12 @@ import { getSource } from '@/services/sources/sourceService';
 import { getCachedLyrics, isCacheableEmptyLyricResult, saveCachedLyrics } from '@/services/persistentCache';
 import { debugLog } from '@lx/tauri-bridge';
 
+import { createBoundedMap } from '@/utils/boundedMap';
+
 export type { LyricLine, LyricResponse, LyricWord };
 
-const lyricsCache = new Map<string, LyricResponse>();
+const LYRICS_CACHE_MAX_ENTRIES = 1000;
+const lyricsCache = createBoundedMap<string, LyricResponse>(LYRICS_CACHE_MAX_ENTRIES);
 const lyricsRequests = createSharedRequestPool<LyricResponse>();
 let lyricsGeneration = 0;
 
@@ -354,10 +357,13 @@ function scoreLyricContentQuality(lines: LyricLine[]): number {
 
 function formatLrcTimestamp(seconds: number): string {
   const safeSeconds = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
-  const minutes = Math.floor(safeSeconds / 60);
-  const wholeSeconds = Math.floor(safeSeconds % 60);
-  const milliseconds = Math.round((safeSeconds - Math.floor(safeSeconds)) * 1000);
-  return `${String(minutes).padStart(2, '0')}:${String(wholeSeconds).padStart(2, '0')}.${String(milliseconds).padStart(3, '0')}`;
+  // 先对总毫秒取整再拆分：按小数部分单独 round 时 ≥0.9995s 会进位成 1000ms，
+  // 秒不随之 +1，输出 [mm:ss.1000] 这种非法 LRC 标签。
+  const totalMs = Math.round(safeSeconds * 1000);
+  const minutes = Math.floor(totalMs / 60000);
+  const secondsPart = Math.floor((totalMs % 60000) / 1000);
+  const milliseconds = totalMs % 1000;
+  return `${String(minutes).padStart(2, '0')}:${String(secondsPart).padStart(2, '0')}.${String(milliseconds).padStart(3, '0')}`;
 }
 
 /**

@@ -18,7 +18,7 @@ const fixture = vi.hoisted(() => ({
   engine: {
     play: vi.fn(), pause: vi.fn(), stop: vi.fn(), resume: vi.fn(), setVolume: vi.fn(),
     getState: vi.fn(), subscribe: vi.fn(() => () => {}), onEnded: vi.fn(), onPreviewDetected: vi.fn(),
-    updateCurrentMusic: vi.fn(),
+    updateCurrentMusic: vi.fn(), cancelPendingPlay: vi.fn(),
   },
   lookupCachedMedia: vi.fn(),
   cacheRemoteImage: vi.fn(),

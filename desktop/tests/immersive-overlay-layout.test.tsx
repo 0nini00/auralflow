@@ -167,11 +167,15 @@ it('已经处理的 Escape 不关闭 overlay，未处理的 Escape 关闭', asyn
 it.each(['onPointerUp', 'onPointerCancel', 'onBlur'])('进度拖动经 %s 结束后恢复实时进度', async (end) => {
   await mount();
   const progress = () => button('播放进度');
+  // 两阶段 scrub：拖动中只更新本地预览，抬起（onPointerUp）才提交一次 seek；
+  // onPointerCancel/onBlur 取消拖动不提交。
   act(() => progress().props.onPointerDown());
   act(() => progress().props.onChange({ target: { value: '50' } }));
   expect(progress().props.value).toBe(50);
-  expect(deps.player.setProgress).toHaveBeenCalledWith(50);
+  expect(deps.player.setProgress).not.toHaveBeenCalled();
   act(() => progress().props[end]());
+  if (end === 'onPointerUp') expect(deps.player.setProgress).toHaveBeenCalledWith(50);
+  else expect(deps.player.setProgress).not.toHaveBeenCalled();
   expect(progress().props.value).toBe(25);
 });
 

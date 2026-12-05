@@ -12,7 +12,7 @@ import { getPlayModeState } from "@/services/playback/playModeControl";
 import { finishListeningStats, pauseListeningStats, seekListeningStats, sampleListeningStats } from "./listeningStatsStore";
 import { stopOnPreviewDetected, syncEngineToStore } from "./player/engineSync";
 import { createPlay, getLocalPlaybackMusic } from "./player/playbackPipeline";
-import { buildPlayRequestKey, invalidatePlayRequest, resetPlaybackHealth, resumePlaybackRecovery } from "./player/playRequestState";
+import { buildPlayRequestKey, invalidatePlayRequest, resetPlaybackHealth, resumePlaybackRecovery, setEnginePausedByUser } from "./player/playRequestState";
 import { createQueueActions } from "./player/queueActions";
 import { createQueueNavigation } from "./player/queueNavigation";
 import type { PlayerStore } from "./player/types";
@@ -80,6 +80,9 @@ export const usePlayerStore = createLibraryStore<PlayerStore>((set, get) => {
     pause: () => {
       const { status, current } = get();
       invalidatePlayRequest(true);
+      // loading 期间按暂停：登记「用户已暂停」，引擎随后推来的 loading 不得把
+      // store 的 status 拉回 loading（engineSync 消费该标志）。
+      if (status === "loading") setEnginePausedByUser(true);
       playerEngine.pause();
       const engine = playerEngine.getState();
       pauseListeningStats({ at: engine.currentTimeSampledAtMonotonic, position: engine.currentTime, playing: false, rate: engine.playbackRate });
@@ -95,6 +98,8 @@ export const usePlayerStore = createLibraryStore<PlayerStore>((set, get) => {
         void get().play(current).catch(() => undefined);
         return;
       }
+      // 用户重新要求播放，「用户已暂停」意图失效：引擎的 loading 推送恢复直通。
+      setEnginePausedByUser(false);
       if (current) resumePlaybackRecovery(buildPlayRequestKey(current));
       playerEngine.resume();
     },
@@ -134,8 +139,14 @@ export const usePlayerStore = createLibraryStore<PlayerStore>((set, get) => {
     toggleMute: volumeActions.toggleMute,
 
     setPlaybackRate: (rate) => {
+      // 与移动端同一语义：先用旧 rate 采样收尾当前会话，再以新 rate 重置测量基点，
+      // 否则变速前后的听音时长按错误速率折算。
+      const before = playerEngine.sampleCurrentTime();
+      sampleListeningStats({ at: before.currentTimeSampledAtMonotonic, position: before.currentTime, playing: before.status === "playing", rate: before.playbackRate });
       playerEngine.setPlaybackRate(rate);
       set({ playbackRate: rate });
+      const engine = playerEngine.getState();
+      seekListeningStats({ at: engine.currentTimeSampledAtMonotonic, position: engine.currentTime, playing: engine.status === "playing", rate: engine.playbackRate });
     },
 
     setPlayMode: (mode) => {

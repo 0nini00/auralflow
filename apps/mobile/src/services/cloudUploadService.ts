@@ -11,6 +11,39 @@ import {
   buildCloudUploadUrl,
 } from "@lx/core";
 
+/**
+ * 把上传的自定义取消（callbacks.isCancelled）桥接到 weapi 请求的 AbortSignal。
+ * 轮询而不是事件回调：取消源是回调而非 AbortSignal，不引入第二套取消机制；
+ * 250ms 的粒度对秒级网络请求足够，请求结算后立即停止轮询。
+ */
+function cancellationSignalFor(callbacks: CloudUploadCallbacks): { signal: AbortSignal; dispose: () => void } {
+  const controller = new AbortController();
+  const timer = setInterval(() => {
+    if (callbacks.isCancelled()) controller.abort();
+  }, 250);
+  return {
+    signal: controller.signal,
+    dispose() {
+      clearInterval(timer);
+    },
+  };
+}
+
+/** 带取消桥接的一次 weapi 请求：请求途中取消会以 AbortError 中断 fetch。 */
+async function cancellableWeapi<TResponse>(
+  callbacks: CloudUploadCallbacks,
+  path: string,
+  payload: Record<string, unknown>,
+  cookie: string,
+): Promise<TResponse> {
+  const cancellation = cancellationSignalFor(callbacks);
+  try {
+    return await postWyWeapi<TResponse>(path, payload, cookie, { signal: cancellation.signal });
+  } finally {
+    cancellation.dispose();
+  }
+}
+
 /** 原生文件选择返回的一条音频；size 为字节数。 */
 export interface CloudAudioFile {
   uri: string;
@@ -183,7 +216,8 @@ export async function uploadCloudAudio(
   throwIfCancelled(callbacks);
 
   callbacks.onPhase("checking");
-  const check = await postWyWeapi<WyCloudCheckResponse>(
+  const check = await cancellableWeapi<WyCloudCheckResponse>(
+    callbacks,
     "/cloud/upload/check",
     buildCloudUploadCheckPayload(file.size, md5),
     cookie,
@@ -195,7 +229,8 @@ export async function uploadCloudAudio(
   if (!songId) throw new Error("云盘上传检查未返回歌曲 ID");
   throwIfCancelled(callbacks);
 
-  const token = await postWyWeapi<WyNosTokenResponse>(
+  const token = await cancellableWeapi<WyNosTokenResponse>(
+    callbacks,
     "/nos/token/alloc",
     buildCloudUploadTokenPayload(file.fileName, md5),
     cookie,
@@ -225,7 +260,8 @@ export async function uploadCloudAudio(
   }
 
   callbacks.onPhase("completing");
-  const info = await postWyWeapi<WyCloudInfoResponse>(
+  const info = await cancellableWeapi<WyCloudInfoResponse>(
+    callbacks,
     "/upload/cloud/info/v2",
     buildCloudUploadCompletePayload({
       md5,
@@ -242,7 +278,8 @@ export async function uploadCloudAudio(
     throw new Error(responseMessage(info, "云盘信息写入失败"));
   }
   const finalSongId = asString(info.songId) || songId;
-  const published = await postWyWeapi<{ code?: number; message?: string }>(
+  const published = await cancellableWeapi<{ code?: number; message?: string }>(
+    callbacks,
     "/cloud/pub/v2",
     { songid: finalSongId },
     cookie,

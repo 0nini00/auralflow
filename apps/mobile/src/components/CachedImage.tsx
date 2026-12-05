@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, StyleSheet, type StyleProp } from "react-native";
 import FastImage, { type ResizeMode, type ImageStyle } from "@d11/react-native-fast-image";
 import { COVER_SIZE_THUMB, resizeCoverUrl } from "@lx/core";
@@ -43,8 +43,10 @@ export function CachedImage({ uri, style, resizeMode = "cover", fallback, native
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  // 渲染层通过 ref 读取最新的 onError 处理器（每次 uri 变化都会重建）
+  // 处理器闭包在 effect 内构建（依赖 safeUri）；渲染层只保留 ref，
+  // onError 用稳定包装在回调触发时才解引用，无论错误事件何时经原生桥到达都拿到最新闭包。
   const onRemoteErrorRef = useRef<() => void>(() => {});
+  const handleRemoteError = useCallback(() => onRemoteErrorRef.current(), []);
 
   useEffect(() => {
     let mounted = true;
@@ -126,7 +128,7 @@ export function CachedImage({ uri, style, resizeMode = "cover", fallback, native
         cache: FastImage.cacheControl.immutable,
       }}
       transition={FastImage.transition.fade}
-      onError={onRemoteErrorRef.current}
+      onError={handleRemoteError}
     />
   );
 }

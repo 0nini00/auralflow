@@ -30,6 +30,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /** 下载完成文件的发布边界：只允许应用私有目录内同目录重命名，禁止复制回退。 */
 public class DownloadFileModule extends ReactContextBaseJavaModule {
@@ -78,6 +79,15 @@ public class DownloadFileModule extends ReactContextBaseJavaModule {
   @Override
   public String getName() {
     return "DownloadFileModule";
+  }
+
+  /** executor 已 shutdown（invalidate 之后）时 execute 会同步抛异常，必须让 Promise 失败而不是悬空。 */
+  private void submitCopy(Runnable action, Promise promise, String errorCode) {
+    try {
+      copyExecutor.execute(action);
+    } catch (RejectedExecutionException error) {
+      promise.reject(errorCode, error);
+    }
   }
 
   @Override
@@ -148,7 +158,7 @@ public class DownloadFileModule extends ReactContextBaseJavaModule {
   /** 把应用私有目录里的下载文件复制到用户选择的文件夹；同名时自动加序号，不覆盖用户文件。 */
   @ReactMethod
   public void copyFileToDirectory(String sourcePath, String treeUriString, String fileName, Promise promise) {
-    copyExecutor.execute(() -> {
+    submitCopy(() -> {
       try {
         if (sourcePath == null || treeUriString == null || fileName == null || fileName.isEmpty()) {
           throw new IOException("复制参数不能为空");
@@ -186,7 +196,7 @@ public class DownloadFileModule extends ReactContextBaseJavaModule {
 
   @ReactMethod
   public void deleteFile(String documentUri, Promise promise) {
-    copyExecutor.execute(() -> {
+    submitCopy(() -> {
       try {
         Uri uri = Uri.parse(documentUri);
         if (!"content".equals(uri.getScheme())) throw new IOException("只支持删除所选文件夹中的文档");
@@ -202,7 +212,7 @@ public class DownloadFileModule extends ReactContextBaseJavaModule {
   /** 在用户选择的下载文件夹里按文件名前缀找音频，用于修复被移动后的旧下载记录。 */
   @ReactMethod
   public void findFileByPrefix(String treeUriString, String prefix, Promise promise) {
-    copyExecutor.execute(() -> {
+    submitCopy(() -> {
       try {
         if (treeUriString == null || treeUriString.isEmpty() || prefix == null || prefix.isEmpty()) {
           throw new IOException("查找参数不能为空");
@@ -241,7 +251,7 @@ public class DownloadFileModule extends ReactContextBaseJavaModule {
 
   @ReactMethod
   public void getFileSize(String documentUri, Promise promise) {
-    copyExecutor.execute(() -> {
+    submitCopy(() -> {
       try {
         Uri uri = Uri.parse(documentUri);
         if (!"content".equals(uri.getScheme())) throw new IOException("只支持查询所选文件夹中的文档");

@@ -372,7 +372,20 @@ export function SongList({
     if (getExtraMenuItems) items.push(...getExtraMenuItems(song));
     if (onDelete) {
       const songIndex = songs.indexOf(song);
-      items.push({ label: "移除", icon: "delete", danger: true, onPress: () => onDelete(song, songIndex >= 0 ? songIndex : 0) });
+      // indexOf 失败说明 songs 与 song 不再出自同一渲染闭包，此时删第 0 行会误删别的歌：
+      // 显式提示并不执行，而不是兜底索引 0。
+      items.push({
+        label: "移除",
+        icon: "delete",
+        danger: true,
+        onPress: () => {
+          if (songIndex < 0) {
+            showToast("移除失败：歌曲已不在当前列表中", { kind: "info" });
+            return;
+          }
+          onDelete(song, songIndex);
+        },
+      });
     }
     return items;
   };

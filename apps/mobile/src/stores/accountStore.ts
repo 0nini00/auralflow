@@ -3,7 +3,7 @@ import type { WyUserInfo } from "../services/wyAccountService";
 import {
   loginWithCookie,
   checkLoginStatus,
-  clearWyAccount,
+  clearWyAccountAndWebCookie,
   getWyCookie,
 } from "../services/wyAccountService";
 import { setVipOfficialFirst } from "../services/officialPriority";
@@ -18,6 +18,11 @@ export interface AccountState {
   user: WyUserInfo | null;
   loading: boolean;
   error: string | null;
+  /**
+   * 最近一次退出是否连内置 WebView 里的网易云 Cookie 也清掉了。
+   * false 表示当前 APK 不支持清除：账号已退出，但网页登录弹层仍可能自动登录回旧账号。
+   */
+  webCookieCleared: boolean | null;
 }
 
 interface AccountActions {
@@ -34,6 +39,7 @@ export const useAccountStore = create<AccountStore>((set) => ({
   user: null,
   loading: false,
   error: null,
+  webCookieCleared: null,
 
   login: async (cookie: string) => {
     set({ loading: true, error: null });
@@ -60,14 +66,15 @@ export const useAccountStore = create<AccountStore>((set) => ({
 
   logout: async () => {
     set({ loading: true, error: null });
-    const request = clearWyAccount();
+    const request = clearWyAccountAndWebCookie();
     try {
-      await request;
+      const webCookieCleared = await request;
       if (!request.isCurrent()) throw new Error("账号退出已被后续操作取代");
       set({
         isLoggedIn: false,
         user: null,
         loading: false,
+        webCookieCleared,
       });
       applyVipPriority(null);
     } catch (error) {

@@ -285,7 +285,9 @@ export default async function playbackService(data: { serviceId: string }): Prom
   // 导航只失效恢复令牌：解析是否可抢占、原生提交如何合并，统一由导航入口决定。
   listen(Event.RemoteNext, () => runCommand(() => playNext(false), { cancelPlayback: false }));
   listen(Event.RemotePrevious, () => runCommand(() => playPrevious(), { cancelPlayback: false }));
-  listen(Event.RemoteSeek, ({ position }) => runCommand(() => usePlayerStore.getState().seekTo(position)));
+  // seek 不作废在途解析：它只挪动播放位置，不表达「换歌」意图。默认的 cancelPlayback
+  // 只推进代次不清 loading，解析在途时从锁屏拖进度会把 UI 永久钉在加载态。
+  listen(Event.RemoteSeek, ({ position }) => runCommand(() => usePlayerStore.getState().seekTo(position), { cancelPlayback: false }));
   listen(Event.RemoteDuck, async ({ paused, permanent }) => {
     const action = getAudioInterruptionAction({
       paused, permanent,

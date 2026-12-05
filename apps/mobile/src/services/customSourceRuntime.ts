@@ -35,6 +35,7 @@ import {
 } from "@/services/customSourceWebViewBridge";
 import { disposeRuntimePendingRequests } from "@/services/customSourceRuntimeLifecycleModel";
 import { fetchWithTimeout } from "@/utils/fetchWithTimeout";
+import { utf8ByteLength } from "@/utils/utf8ByteLength";
 import { hiddenSourceSearchers } from "./hiddenSourceSearchers";
 import { probeStreamUrl } from "./streamProbe";
 import { buildStreamHeaders } from "./streamHeaders";
@@ -42,6 +43,16 @@ import { cancellationError, createCancellationScope, throwIfAborted, waitWithSig
 
 /** 远端音源脚本拉取超时：脚本通常几十 KB，弱网 15s 足够；不再无限挂起更新检查。 */
 const REMOTE_SCRIPT_FETCH_TIMEOUT_MS = 15_000;
+
+/**
+ * 单个 runtime 在途（含排队）HTTP 请求上限。MAX_INFLIGHT_CUSTOM_SOURCE_REQUESTS
+ * 限制的是真实并发 fetch；这里限制的是等待槽位的排队条目——每条有独立 60s 超时，
+ * 条目本身是瞬态的，但失控脚本高频调用仍可堆积出可观内存压力，超出直接拒绝。
+ */
+const MAX_PENDING_CUSTOM_SOURCE_HTTP_REQUESTS = 64;
+
+/** bridgeProxyFetch 响应体大小上限：脚本可指向公网大文件，读入前先拦。 */
+const MAX_CUSTOM_SOURCE_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 // 桥消息处理：WebView→RN 的 inited/updateAlert/error/http/request-response 分发。
 // 各 runtime 实例用 rid（runtime id）路由，见 createRuntime 内 bridgeRoutes。
@@ -100,6 +111,35 @@ function ensureBridgeHandlers(): void {
 /** RN 侧 http 代理：供 WebView 里脚本发起的 lx.request 走 RN fetch（出站校验+超时） */
 const httpLimiter = createRequestLimiter({ limit: MAX_INFLIGHT_CUSTOM_SOURCE_REQUESTS });
 
+/** 桥内为二进制（Uint8Array / ArrayBuffer）生成的占位对象，见 lx_bridge/index.html 的 encode。 */
+type Base64Placeholder = { __lxBase64: string };
+
+function isBase64Placeholder(value: unknown): value is Base64Placeholder {
+  return typeof value === "object" && value !== null && typeof (value as { __lxBase64?: unknown }).__lxBase64 === "string";
+}
+
+function decodeBase64Placeholder(placeholder: Base64Placeholder): Uint8Array {
+  const bin = globalThis.atob(placeholder.__lxBase64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+/**
+ * 嵌套在对象 / 数组里的二进制同样会被桥转成占位对象：发 JSON body 前把它们解码回字节，
+ * 否则 JSON.stringify 会把 { __lxBase64 } 当成字面结构发出去。
+ */
+function reviveBase64Placeholders(value: unknown): unknown {
+  if (isBase64Placeholder(value)) return decodeBase64Placeholder(value);
+  if (Array.isArray(value)) return value.map(reviveBase64Placeholders);
+  if (typeof value === "object" && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) out[key] = reviveBase64Placeholders(item);
+    return out;
+  }
+  return value;
+}
+
 async function bridgeProxyFetch(
   id: string,
   url: string,
@@ -125,7 +165,15 @@ async function bridgeProxyFetch(
     let body: BodyInit_ | undefined;
     const rawBody = options.body;
     if (rawBody != null) {
-      body = typeof rawBody === "string" ? rawBody : JSON.stringify(rawBody);
+      if (typeof rawBody === "string") {
+        body = rawBody;
+      } else if (isBase64Placeholder(rawBody)) {
+        // 顶层二进制 body：桥内转成了 { __lxBase64 }，必须解码回原始字节。
+        // 此前这里走 JSON.stringify，占位对象被当作字面 JSON 发出，服务器收到的不是脚本想发的数据。
+        body = decodeBase64Placeholder(rawBody);
+      } else {
+        body = JSON.stringify(reviveBase64Placeholders(rawBody));
+      }
     } else if (options.form) {
       body = new URLSearchParams(options.form as Record<string, string>).toString();
       if (!headers["Content-Type"] && !headers["content-type"]) {
@@ -133,12 +181,8 @@ async function bridgeProxyFetch(
       }
     } else if (options.formData != null) {
       // formData 二进制不过 JSON 桥：WebView 侧已转为 base64，这里解码为二进制
-      const b64 = (options.formData as { __lxBase64?: string }).__lxBase64;
-      if (typeof b64 === "string") {
-        const bin = globalThis.atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        body = bytes;
+      if (isBase64Placeholder(options.formData)) {
+        body = decodeBase64Placeholder(options.formData);
       }
     }
     const response = await fetch(url, {
@@ -161,7 +205,16 @@ async function bridgeProxyFetch(
     if (finalUrl && finalUrl !== url) {
       assertPublicOutboundUrl(finalUrl, "自定义音源重定向目标");
     }
+    // 响应体读入前先看 content-length；缺失时只能读毕按 UTF-8 字节数校验
+    // （RN whatwg-fetch over XHR 的 response.body 不可靠，XHR 也不支持中途中止读流）。
+    const declaredLength = Number(response.headers.get("content-length"));
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_CUSTOM_SOURCE_RESPONSE_BYTES) {
+      throw new Error(`自定义音源响应过大（${declaredLength} 字节，上限 ${MAX_CUSTOM_SOURCE_RESPONSE_BYTES}）`);
+    }
     const text = await response.text();
+    if (utf8ByteLength(text) > MAX_CUSTOM_SOURCE_RESPONSE_BYTES) {
+      throw new Error(`自定义音源响应超过大小上限 ${MAX_CUSTOM_SOURCE_RESPONSE_BYTES} 字节`);
+    }
     let parsed: unknown = text;
     try {
       parsed = JSON.parse(text);
@@ -338,6 +391,14 @@ function createRuntime(api: CustomSourceItem): RuntimeInstance {
     http(id, url, options, ownerId) {
       if (disposed) return;
       if (ownerId && !pendingById.has(ownerId)) return;
+      // 在途（含排队）请求封顶：超出的直接回错误，不给失控脚本无限排队。
+      if (httpRequests.size >= MAX_PENDING_CUSTOM_SOURCE_HTTP_REQUESTS) {
+        sendToWebView({
+          type: "http-response", id, rid, response: null, body: null,
+          error: "自定义音源并发请求过多，请稍后重试",
+        });
+        return;
+      }
       // 脚本发起的 lx.request → RN 侧 fetch 代理（出站校验+超时），结果回传 WebView
       const controller = new AbortController();
       httpRequests.set(id, { ownerId, controller });

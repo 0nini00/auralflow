@@ -330,7 +330,7 @@ export async function getPlaylistDetail(playlistId: string): Promise<MusicInfo[]
             return fullTracks.map(mapWyTrackToMusicInfo);
           }
         } catch (error) {
-          console.warn("补齐网易云歌单歌曲失败，将使用接口返回的歌曲", error);
+          logger.warn("补齐网易云歌单歌曲失败，将使用接口返回的歌曲", error);
         }
       }
 

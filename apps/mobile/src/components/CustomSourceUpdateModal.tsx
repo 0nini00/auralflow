@@ -12,6 +12,7 @@ import {
   getCustomSourceUpdateLog,
   selectCustomSourceUpdateNotice,
 } from "@/services/customSourceUpdateNoticeModel";
+import { logger } from "@/services/logger";
 
 const DISMISSED_KEYS_STORAGE_KEY = "auralflow.mobile.customSourceUpdateDismissed";
 
@@ -28,6 +29,9 @@ function parseDismissedKeys(value: string | null): Set<string> {
 export function CustomSourceUpdateModal() {
   const sources = useCustomSourceStore((state) => state.sources);
   const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(() => new Set());
+  // 持久化的已关闭记录是异步读回的；读盘完成前不能渲染弹窗，
+  // 否则用户已关闭过的更新会在启动时闪现一下再消失。
+  const [dismissedKeysLoaded, setDismissedKeysLoaded] = useState(false);
   const mode = useThemeStore((state) => state.mode);
   const systemTheme = useThemeStore((state) => state.systemTheme);
   const accentColor = useThemeStore((state) => state.accentColor);
@@ -37,9 +41,15 @@ export function CustomSourceUpdateModal() {
     let cancelled = false;
     AsyncStorage.getItem(DISMISSED_KEYS_STORAGE_KEY)
       .then((value) => {
-        if (!cancelled) setDismissedKeys(parseDismissedKeys(value));
+        if (cancelled) return;
+        setDismissedKeys(parseDismissedKeys(value));
+        setDismissedKeysLoaded(true);
       })
-      .catch(() => {});
+      .catch((error) => {
+        // 读盘失败也要放行渲染，否则弹窗会永远被读盘状态挡住；关闭记录按空集合降级。
+        logger.warn("[CustomSourceUpdateModal] 读取已关闭记录失败", error);
+        if (!cancelled) setDismissedKeysLoaded(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -61,6 +71,7 @@ export function CustomSourceUpdateModal() {
     });
   }, [dismissKey]);
 
+  if (!dismissedKeysLoaded) return null;
   if (!source) return null;
 
   const updateLog = getCustomSourceUpdateLog(source);

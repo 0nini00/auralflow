@@ -163,6 +163,9 @@ export function createPlay(set: PlayerSet, get: PlayerGet): PlayerStore["play"] 
     };
 
     const requestId = beginPlayRequest(requestKey);
+    // 接管引擎：作废上一个请求可能还挂着的播放链（已装载、audio.play() 未兑现），
+    // 否则它会在本次解析期间突然出声。已在播的旧歌不受影响，由本次的 load 淡出。
+    playerEngine.cancelPendingPlay();
     const signal = getPlayRequestSignal(requestId);
     const deadlineAt = Date.now() + PLAYBACK_RESOLVE_TOTAL_BUDGET_MS;
     const variants = orderPlaybackCandidates(music, useVariantPinStore.getState().getPinnedVariantKey(buildSongKey(music)));
@@ -217,6 +220,10 @@ export function createPlay(set: PlayerSet, get: PlayerGet): PlayerStore["play"] 
             activeTarget = target;
             return target.music;
           } catch (error) {
+            // 被取代或被取消（pause / stop / 新请求）时本请求不再碰引擎：
+            // 引擎里尚未出声的旧链已由新请求在 beginPlayRequest 之后作废
+            // （playerEngine.cancelPendingPlay），pause / stop 各自也已处理过引擎。
+            // 旧请求事后停引擎分不清这几种情况——暂停时会把 paused 变成 idle。
             throwIfAborted(attemptSignal);
             lastError = error;
             debugLog(`[playback] ${target.backend ?? 'cached'} 地址播放失败，继续同曲换源: ${error instanceof Error ? error.message : String(error)}`);
@@ -315,7 +322,16 @@ export function createPlay(set: PlayerSet, get: PlayerGet): PlayerStore["play"] 
                 if (fallbackResolved?.url) {
                   await playResolved(fallbackResolved);
                   if (!isActivePlayRequest(requestId)) return;
-                  set({ current: fallbackResolved.music });
+                  // 降级换曲后队列必须指向降级后的曲目：queue[currentIndex] 若仍是
+                  // 原曲，持久化会话保存的是「解析不出来的死曲」，重启后整条会话卡死。
+                  // 只替换「当前曲确实是这首」的槽位：从搜索结果等处直接播放、队列
+                  // 当前项是另一首歌时，不能把无关的队列项换成降级曲。
+                  const { queue, currentIndex } = get();
+                  const currentItem = currentIndex >= 0 ? queue[currentIndex] : undefined;
+                  const queueReplaced = currentItem && buildSongKey(currentItem) === buildSongKey(music)
+                    ? queue.map((item, index) => (index === currentIndex ? fallbackResolved.music : item))
+                    : queue;
+                  set({ current: fallbackResolved.music, queue: queueReplaced });
                   get().notifyPlaybackNotice("已切换 QQ 音乐源");
                   useHistoryStore.getState().add(fallbackResolved.music);
                   void preloadNext(get).catch(() => undefined);

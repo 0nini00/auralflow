@@ -42,7 +42,10 @@ export function sampleListeningSession(state: ListeningSession, sample: Listenin
   const previous = state.sample;
   const elapsed = sample.at - previous.at;
   const progress = sample.position - previous.position;
-  const rate = previous.rate;
+  // 连续性用本拍的 rate 复核：变速瞬间 audio position 是连续的，这一拍的 progress
+  // 已按新 rate 推进；用旧 rate 判会把 1x→2x 后的第一拍误判为跳变而丢掉真实收听。
+  // seek 造成的跳变在新 rate 下依然超界，仍不计入。
+  const rate = sample.rate;
   const continuous = previous.playing && Number.isFinite(elapsed) && elapsed > 0
     && Number.isFinite(progress) && progress > 0 && Number.isFinite(rate) && rate > 0
     && progress <= elapsed / 1000 * rate + PROGRESS_JITTER_SECONDS;

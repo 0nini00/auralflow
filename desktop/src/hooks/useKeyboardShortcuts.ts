@@ -20,7 +20,9 @@ export function useKeyboardShortcuts() {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if (isInteractiveKeyboardTarget(e.target)) return;
-      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')) return;
+      // 任意打开的 dialog（含无 aria-modal 的 HistoryCalendar 浮层）都退避，
+      // 否则日历打开时空格/方向键仍会驱动播放器。
+      if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) return;
       // 沉浸式播放页打开时放弃全局快捷键：空格/方向键在沉浸页内
       // 误触会暂停/拖动进度，导致退出后迷你栏进度看起来“不同步”。
       if (document.querySelector(".af-immersive-lyrics")) return;

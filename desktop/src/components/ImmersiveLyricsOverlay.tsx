@@ -103,7 +103,6 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
   const [desktopLyricOpen, setDesktopLyricOpen] = useState(false);
   const [desktopLyricLocked, setDesktopLyricLocked] = useState(false);
   const [isScrubbing, setIsScrubbing] = useState(false);
-  const [scrubProgress, setScrubProgress] = useState(0);
 
   const windowDrag = useWindowDrag();
   const isPlaying = status === 'playing';
@@ -141,12 +140,13 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
         case 'toggle-play':
           player.togglePlay();
           break;
+        // duration 未知（0）时曲目尚未解析，seek 只会跳到 0：直接忽略。
         case 'seek-backward':
-          player.setProgress(Math.max(0, player.progress - 5));
+          if (player.duration > 0) player.setProgress(Math.max(0, player.progress - 5));
           break;
         case 'seek-forward': {
-          const max = player.duration > 0 ? player.duration : player.progress + 5;
-          player.setProgress(Math.min(max, player.progress + 5));
+          if (player.duration <= 0) break;
+          player.setProgress(Math.min(player.duration, player.progress + 5));
           break;
         }
         case 'previous':
@@ -195,11 +195,9 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
     };
   }, [open]);
 
-  const handleSeek = (nextProgress: number) => {
-    // 仅指针按下才进入拖动预览；键盘 seek 后继续显示实时进度。
-    setScrubProgress(nextProgress);
-    setProgress(nextProgress);
-  };
+  // 两阶段 scrub：onSeek 只在拖动抬起（或键盘/无障碍直接操作）时提交一次；
+  // 拖动中的预览由 ImmersivePlayerControls 的本地草稿承担。
+  const handleSeek = (nextProgress: number) => setProgress(nextProgress);
 
   const handleSeekEnd = () => setIsScrubbing(false);
   const closeControlPopovers = () => { controlsRef.current?.dismissPanel(); };
@@ -281,9 +279,8 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
 
   if (!open) return null;
 
-  // 拖动进度条时用 scrub 值，避免插值进度和拖拽互相抢
-  const liveProgress = progress;
-  const displayProgress = isScrubbing ? scrubProgress : liveProgress;
+  // 拖动中的预览值由 ImmersivePlayerControls 的本地草稿承担，这里始终用实时进度。
+  const displayProgress = progress;
   const progressPercent = duration > 0 ? Math.min(100, Math.max(0, (displayProgress / duration) * 100)) : 0;
   const volumePercent = Math.min(100, Math.max(0, volume * 100));
   // 动画强度仅用于歌词过渡，不改变新布局的封面尺寸。
@@ -394,7 +391,7 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
           clock: playbackClock,
           scrubbing: isScrubbing,
           onSeek: handleSeek,
-          onSeekStart: (current = liveProgress) => { setIsScrubbing(true); setScrubProgress(current); },
+          onSeekStart: () => setIsScrubbing(true),
           onSeekEnd: handleSeekEnd,
         }}
         lyrics={{ showTranslation, showRomanization, showRuby, pending: lyricSettingsPending || !settingsLoaded, onToggle: handleLyricDisplayToggle }}

@@ -98,8 +98,28 @@ export const useListeningStatsStore = create<ListeningStatsState>((set, get) => 
             corruptMonths.add(month);
           }
         }
+        // 旧版遗留键损坏时与按月文件同一容错语义：隔离跳过，不连累整次 load
+        // （load 整体失败会让 flush 每次重抛，新月份统计从此写不进去）。
+        // 只隔离「连 JSON 都解析不了」的坏字符串；能解析但结构无效仍拒绝，
+        // 那是明确的坏数据，静默丢弃等于销毁。
+        let legacyEvents: ListeningEvent[] = [];
+        let legacyUnreadable = false;
         const legacy = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
-        const legacyEvents = parseListeningEvents(legacy === null ? null : JSON.parse(legacy));
+        if (legacy !== null) {
+          let legacyParsed: unknown;
+          try {
+            legacyParsed = JSON.parse(legacy);
+          } catch (error) {
+            logger.warn('跳过无法解析的旧版收听统计遗留数据', error);
+            skipped.push(LEGACY_STORAGE_KEY);
+            // 原样保留坏键：不解析成功就不迁移也不删除，留证据给用户/日志。
+            legacyUnreadable = true;
+            legacyParsed = undefined;
+          }
+          if (legacyParsed !== undefined) {
+            legacyEvents = parseListeningEvents(legacyParsed);
+          }
+        }
         // 线性合并读盘期间产生的会话；失败前不修改已加载基线或覆盖文件。
         const merged = parseListeningEvents([...restored, ...legacyEvents, ...currentEvents()]);
         buckets = groupEvents(merged);
@@ -114,7 +134,7 @@ export const useListeningStatsStore = create<ListeningStatsState>((set, get) => 
           dirtyMonths.set(oldMonth, ++revision);
         }
         for (const event of legacyEvents) dirtyMonths.set(eventMonth(event), ++revision);
-        legacyPendingRemoval = legacy !== null;
+        legacyPendingRemoval = legacy !== null && !legacyUnreadable;
         set({
           events: merged,
           revision: get().revision + 1,

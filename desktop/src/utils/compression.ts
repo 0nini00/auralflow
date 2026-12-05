@@ -1,6 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
-
-type ZlibFormat = "deflate" | "deflate-raw" | "gzip";
+import { zlibDeflate, zlibInflate, type ZlibFormat } from "@lx/tauri-bridge";
 
 function toBytes(value: string | ArrayBuffer | ArrayBufferView): Uint8Array {
   if (typeof value === "string") return new TextEncoder().encode(value);
@@ -46,11 +44,11 @@ async function runWebCompression(
   return readStreamBytes(stream);
 }
 
-async function runNativeZlib(command: "zlib_inflate" | "zlib_deflate", bytes: Uint8Array, format: ZlibFormat): Promise<Uint8Array> {
-  const result = await invoke<number[]>(command, {
-    data: Array.from(bytes),
-    format,
-  });
+async function runNativeZlib(action: "inflate" | "deflate", bytes: Uint8Array, format: ZlibFormat): Promise<Uint8Array> {
+  const data = Array.from(bytes);
+  const result = action === "inflate"
+    ? await zlibInflate(data, format)
+    : await zlibDeflate(data, format);
   return new Uint8Array(result);
 }
 
@@ -64,7 +62,7 @@ export async function inflateBytes(
     return await runWebCompression("inflate", bytes, resolvedFormat);
   } catch (webError) {
     try {
-      return await runNativeZlib("zlib_inflate", bytes, resolvedFormat);
+      return await runNativeZlib("inflate", bytes, resolvedFormat);
     } catch (nativeError) {
       throw combineCompressionErrors("解压", webError, nativeError);
     }
@@ -81,7 +79,7 @@ export async function deflateBytes(
     return await runWebCompression("deflate", bytes, resolvedFormat);
   } catch (webError) {
     try {
-      return await runNativeZlib("zlib_deflate", bytes, resolvedFormat);
+      return await runNativeZlib("deflate", bytes, resolvedFormat);
     } catch (nativeError) {
       throw combineCompressionErrors("压缩", webError, nativeError);
     }

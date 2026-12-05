@@ -20,7 +20,7 @@ import { DEFAULT_VOLUME, getNextMuteState, getNextVolumeState } from "@/services
 import { insertSongAtQueueEnd, insertSongToPlayNext } from "@/services/songQueueActions";
 import { syncPlaybackParameters } from "@/services/androidPitchService";
 import { buildMobilePlayRequestKey } from "@/services/playerRequestModel";
-import { beginPlaybackRequest, getCurrentPlaybackRequestId, isCurrentPlaybackRequest, notePlaybackSeek } from "@/services/playbackRequest";
+import { beginPlaybackRequest, getCurrentPlaybackRequestId, isCurrentPlaybackRequest, notePlaybackSeek, subscribePlaybackRequest } from "@/services/playbackRequest";
 import { cancelPendingPlayback } from "@/services/switchStepSession";
 import {
   isLyricOverlaySupported,
@@ -83,6 +83,24 @@ export function claimPreviewRejection(songKey: string): boolean {
 // 避免重复 reset/add 同一 track；不同 key 不去重，仍靠上面的令牌丢弃过期请求。
 // key 含音质：同一首歌切换音质后再切，需发起全新 play 而不是复用旧音质的在途请求。
 const nativePlayRequests = new Set<{ requestKey: string; requestId: number; promise: Promise<void> }>();
+
+/**
+ * 相邻 play 请求的原生写入屏障：从 getQueue() 快照到 remove() 完成的整段串行。
+ * 并发 play 的 skip/remove 都基于各自快照的队列下标，不串行的话后发请求的 skip
+ * 会落在先发请求刚加入的真实轨上（UI 显示新歌、实际出声是旧歌），随后先发请求的
+ * remove 还会删掉后发请求的活动轨，留下双重占位轨。
+ *
+ * 等待不必等屏障持有者写完：持有者一旦被更新的请求取代，等待者立即放行——
+ * 被取代的请求在自己的下一个检查点就会放弃剩余原生写入（含 remove），不再有
+ * 交错写入；clearQueue 的排空语义由 nativePlayRequests 本身保证，不受影响。
+ */
+interface NativeWriteBarrier {
+  done: Promise<void>;
+  owner: number;
+  /** 持有者被取代时提前放行等待者（清队列等主动放弃路径不经过这里）。 */
+  release: () => void;
+}
+let nativePlayWriteBarrier: NativeWriteBarrier | null = null;
 
 
 
@@ -264,6 +282,11 @@ const SLEEP_TIMER_HEARTBEAT_MS = 60_000;
 /** 进度事件驱动的结算节流：4 次/秒的事件不必每次都重排定时器。 */
 const SLEEP_TIMER_EVENT_RECONCILE_INTERVAL_MS = 1_000;
 
+/** pause 失败后的最小重试间隔：remaining 已为 0，重排定时器 0ms 后即触发，
+ * 进度事件（1s 节流）也会不断到点，原生持续失败时会形成每秒/更密的重试风暴。 */
+const SLEEP_TIMER_RETRY_INTERVAL_MS = 10_000;
+let sleepTimerLastPauseFailureAt = 0;
+
 function clearSleepTimerTimeout() {
   if (sleepTimerId) {
     clearTimeout(sleepTimerId);
@@ -292,10 +315,19 @@ function syncSleepTimerClock() {
 function scheduleSleepTimerTimeout() {
   clearSleepTimerTimeout();
   if (!usePlayerStore.getState().sleepTimerActive) return;
+  // 到点已过（remaining=0）但上次 pause 刚失败：按重试间隔重排，避免失败后每次心跳/进度事件都立刻重试。
+  const alreadyDue = sleepTimerRemainingMs <= 0;
+  let interval = SLEEP_TIMER_HEARTBEAT_MS;
+  if (alreadyDue) {
+    const sinceFailure = Date.now() - sleepTimerLastPauseFailureAt;
+    interval = sinceFailure < SLEEP_TIMER_RETRY_INTERVAL_MS
+      ? SLEEP_TIMER_RETRY_INTERVAL_MS - sinceFailure
+      : 0;
+  }
   sleepTimerId = setTimeout(() => {
     sleepTimerId = null;
     reconcileSleepTimer();
-  }, Math.max(0, Math.min(sleepTimerRemainingMs, SLEEP_TIMER_HEARTBEAT_MS)));
+  }, Math.max(0, alreadyDue ? interval : Math.min(sleepTimerRemainingMs, interval)));
 }
 
 /**
@@ -313,18 +345,33 @@ function reconcileSleepTimer(): void {
   if (isPlaying) {
     sleepTimerRemainingMs = Math.max(0, sleepTimerRemainingMs - elapsed);
     if (sleepTimerRemainingMs <= 0) {
-      // 时间到：停播并清状态（不再重排心跳）
+      // 已到点但距上次 pause 失败不足重试间隔：不重试，只把下一次检测排到间隔之后。
+      // 判定必须放在这里而不是 scheduleSleepTimerTimeout：进度事件入口
+      // （maybeReconcileSleepTimer，1s 节流）不经过定时器，只在定时器上做间隔会漏掉它。
+      const sinceFailure = now - sleepTimerLastPauseFailureAt;
+      if (sinceFailure < SLEEP_TIMER_RETRY_INTERVAL_MS) {
+        scheduleSleepTimerTimeout();
+        return;
+      }
+      // 时间到：先停播，成功后才清定时器状态。提前清状态而 pause 失败的话
+      // 定时器已注销、音乐继续播，用户以为的「定时关闭」就再也不会触发。
       clearSleepTimerTimeout();
-      resetSleepTimerAccounting();
-      usePlayerStore.setState({ sleepTimerMinutes: null, sleepTimerActive: false });
-      const pending = usePlayerStore.getState().pause();
-      const requestId = getCurrentPlaybackRequestId();
-      void pending.catch((error: unknown) => {
-        if (!isCurrentPlaybackRequest(requestId)) return;
+      const pausePromise = usePlayerStore.getState().pause();
+      // 失败处理直接挂在 pause 的 promise 上（不经 .then 链，保证最少的微任务后可见）；
+      // pause 会同步认领新意图，不能再用调用前的代次做归属检查。
+      pausePromise.catch((error: unknown) => {
         const message = `睡眠定时停止失败：${error instanceof Error ? error.message : String(error)}`;
         logger.error(message, error);
         usePlayerStore.setState({ error: message });
+        // pause 失败保留定时器状态：按最小重试间隔重排到点检测，下次结算仍会尝试停播，
+        // 且原生持续失败时不形成每次心跳都重试的紧密循环。
+        sleepTimerLastPauseFailureAt = Date.now();
+        scheduleSleepTimerTimeout();
       });
+      void pausePromise.then(() => {
+        resetSleepTimerAccounting();
+        usePlayerStore.setState({ sleepTimerMinutes: null, sleepTimerActive: false });
+      }, () => undefined);
       return;
     }
     const nextMinutes = Math.max(1, Math.ceil(sleepTimerRemainingMs / 60_000));
@@ -550,55 +597,98 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
 
 
 
-      // 切歌不 reset：reset 会拆掉 ExoPlayer 音频管线（停 AudioTrack、清缓冲、关 WakeLock），
-      // 下一首要从零重建，听感就是「卡一下」。新曲接到队尾 → skip 过去 → 再删旧轨。
-      let previousQueueLength = 0;
-      try {
-        previousQueueLength = (await TrackPlayer.getQueue()).length;
-      } catch {
-        previousQueueLength = 0;
+      // 原生写入屏障：等上一次 play 的原生段（getQueue→add→skip→remove）结束（或其
+      // 已被取代）再开始，本请求的快照与写入之间不再被相邻 play 交错。
+      // 只保留本请求自己的引用：全局槽位可能被同代次的另一个 play 换成它的屏障。
+      let ownWriteBarrier: NativeWriteBarrier | null = null;
+      {
+        const previous = nativePlayWriteBarrier;
+        let releaseBarrier = () => {};
+        const barrier: NativeWriteBarrier = {
+          owner: requestId,
+          release: () => releaseBarrier(),
+          done: new Promise<void>((resolve) => { releaseBarrier = resolve; }),
+        };
+        nativePlayWriteBarrier = barrier;
+        ownWriteBarrier = barrier;
+        // 持有者已被取代（更新请求可能在本请求创建屏障之前就接管了代次）：
+        // 它只剩到下一个检查点就会放弃写入，等待它的写完只会放大竞态窗口。
+        const previousSettled = previous == null || !isCurrentPlaybackRequest(previous.owner);
+        if (!previousSettled) {
+          await Promise.race([
+            previous.done,
+            // 持有者此后被新请求取代时立即放行；正常结束由持有者 finally 释放。
+            new Promise<void>((resolve) => {
+              const unsubscribe = subscribePlaybackRequest(() => {
+                if (!isCurrentPlaybackRequest(previous.owner)) {
+                  unsubscribe();
+                  resolve();
+                }
+              });
+            }),
+          ]);
+        }
+        // 被更新的请求取代时直接放弃原生写入：这段代码已没有 UI 所有权，
+        // 写入只会污染新请求刚建立的队列状态。
+        if (!isCurrentPlaybackRequest(requestId)) return;
       }
-      if (!isCurrentPlaybackRequest(requestId)) return;
 
-      // 双轨入队：真实曲目 + 静音占位（文件已扩到 15s，仅作后台保活窗口）。
-      // 曲末队列见底会停播，Android 随即失去维持进程的理由；静音尾轨让前台服务继续存活。
-      const nextTracks = [
-        {
-          id: `${song.source}-${song.id}`,
-          url,
-          title: song.name,
-          artist: song.singer || "未知歌手",
-          album: song.albumName || "未知专辑",
-          artwork: song.picUrl || song.img || undefined,
-          duration: song.interval,
-          headers: headers ?? undefined,
-        },
-        {
-          id: SILENCE_GAP_TRACK_ID,
-          url: SILENCE_GAP_TRACK_URL,
-          title: song.name,
-          artist: song.singer || "未知歌手",
-          album: song.albumName || "未知专辑",
-          artwork: song.picUrl || song.img || undefined,
-          duration: 0,
-        },
-      ];
-      await TrackPlayer.add(nextTracks);
-      if (!isCurrentPlaybackRequest(requestId)) return;
-
-      resetListeningSession();
-      const newSongIndex = previousQueueLength;
       try {
-        await TrackPlayer.skip(newSongIndex, startPosition && startPosition > 0 ? startPosition : 0);
-      } catch {
-        // 空队列首次入队时 skip 可能多余，继续 play 即可
-      }
-      if (!isCurrentPlaybackRequest(requestId)) return;
+        // 切歌不 reset：reset 会拆掉 ExoPlayer 音频管线（停 AudioTrack、清缓冲、关 WakeLock），
+        // 下一首要从零重建，听感就是「卡一下」。新曲接到队尾 → skip 过去 → 再删旧轨。
+        let previousQueueLength = 0;
+        try {
+          previousQueueLength = (await TrackPlayer.getQueue()).length;
+        } catch {
+          previousQueueLength = 0;
+        }
+        if (!isCurrentPlaybackRequest(requestId)) return;
 
-      // 先出声再清旧轨：remove 会再触发一次轨道切换事件，不必挡在 play() 前面。
-      if (previousQueueLength > 0) {
-        const staleIndexes = Array.from({ length: previousQueueLength }, (_, i) => i);
-        void TrackPlayer.remove(staleIndexes).catch(() => undefined);
+        // 双轨入队：真实曲目 + 静音占位（文件已扩到 15s，仅作后台保活窗口）。
+        // 曲末队列见底会停播，Android 随即失去维持进程的理由；静音尾轨让前台服务继续存活。
+        const nextTracks = [
+          {
+            id: `${song.source}-${song.id}`,
+            url,
+            title: song.name,
+            artist: song.singer || "未知歌手",
+            album: song.albumName || "未知专辑",
+            artwork: song.picUrl || song.img || undefined,
+            duration: song.interval,
+            headers: headers ?? undefined,
+          },
+          {
+            id: SILENCE_GAP_TRACK_ID,
+            url: SILENCE_GAP_TRACK_URL,
+            title: song.name,
+            artist: song.singer || "未知歌手",
+            album: song.albumName || "未知专辑",
+            artwork: song.picUrl || song.img || undefined,
+            duration: 0,
+          },
+        ];
+        await TrackPlayer.add(nextTracks);
+        if (!isCurrentPlaybackRequest(requestId)) return;
+
+        resetListeningSession();
+        const newSongIndex = previousQueueLength;
+        try {
+          await TrackPlayer.skip(newSongIndex, startPosition && startPosition > 0 ? startPosition : 0);
+        } catch {
+          // 空队列首次入队时 skip 可能多余，继续 play 即可
+        }
+        if (!isCurrentPlaybackRequest(requestId)) return;
+
+        // 先出声再清旧轨：remove 会再触发一次轨道切换事件，不必挡在 play() 前面。
+        if (previousQueueLength > 0) {
+          const staleIndexes = Array.from({ length: previousQueueLength }, (_, i) => i);
+          await TrackPlayer.remove(staleIndexes).catch(() => undefined);
+        }
+      } finally {
+        // 只放行自己的屏障：全局槽位可能已被同代次的另一个 play 换成它的屏障，
+        // 释放别人的 done 会让后续等待者提前穿过仍在进行的原生写入。
+        ownWriteBarrier?.release();
+        if (nativePlayWriteBarrier === ownWriteBarrier) nativePlayWriteBarrier = null;
       }
 
       if (!isCurrentPlaybackRequest(requestId)) return;

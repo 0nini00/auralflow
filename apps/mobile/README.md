@@ -118,7 +118,6 @@ Release 构建签名凭据从仓库外目录读取（环境变量 `AURALFLOW_KEY
 | `ApkInstallerModule` | APK 应用内安装：ABI 检测、安装权限检查、装包；安装包下载到 `cache/updates` 后经 FileProvider 交给系统安装器。 |
 | `DownloadFileModule` | 下载提交边界：`commitDownload` 把 `.part` 临时文件原子重命名为最终文件（只限应用私有目录内同目录，拒绝复制回退）。 |
 | `OrientationModule` | MV 播放页全屏方向控制：进入全屏时记录当前方向、退出时恢复它，避免交还系统默认导致整个 App 卡横屏。 |
-| `WakeLockModule` | 切歌 / 后台解析过渡期持有 PARTIAL_WAKE_LOCK（`acquire` / `release`）防 Doze 冻结 JS 线程；当前无 JS 侧调用方。 |
 | `BatteryOptimizationModule` | 后台保活：「忽略电池优化」白名单检查与授权页跳转（Android 6.0 以下视为已放行），防国产 ROM 后台冻结进程。 |
 
 ### lx_bridge WebView 沙箱

@@ -10,7 +10,7 @@ import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { DownloadQualityMenu } from '@/components/DownloadQualityButton';
 import { VirtualList } from '@/components/VirtualList';
 import { formatDuration } from '@/lib/utils';
-import { buildImportedPlaylistMarker } from '@/utils/shared';
+import { buildImportedPlaylistMarker, extractImportedPlaylistMarkers } from '@/utils/shared';
 import { getPlaylistCover } from '@/utils/playlistCover';
 import { DETAIL_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
 import { canDeleteWyPlaylist, formatPlayCount, shuffleItems, type MusicInfo, type PlaylistInfo, type SourceTag } from '@lx/core';
@@ -92,10 +92,9 @@ export function PlaylistDetailView() {
     : !explicitRemoteSource
       ? playlists.find((p) => p.id === id)
       : undefined;
-  const importedPlaylistMarkers = new Set(
-    playlists
-      .map((playlist) => playlist.description?.match(/\[af-imported-playlist:[^\]]+\]/)?.[0])
-      .filter((marker): marker is string => Boolean(marker)),
+  const importedPlaylistMarkers = useMemo(
+    () => extractImportedPlaylistMarkers(playlists),
+    [playlists],
   );
 
   // 尝试匹配网易云歌单

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { buildSongKey, isRemovedSource, pruneHistoryEntries, trimHistorySong, type HistoryPlayEntry, type MusicInfo } from "@lx/core";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { logger } from "@/services/logger";
+import { createSerialTaskQueue } from "@/utils/serialTaskQueue";
 import {
   dayStartOf,
   hasRealPlayedAt,
@@ -150,7 +151,13 @@ function parseTimestamps(raw: string | null): Record<string, number> {
   return result;
 }
 
-export const useHistoryStore = create<HistoryStore>((set, get) => ({
+export const useHistoryStore = create<HistoryStore>((set, get) => {
+  // 所有读-改-写路径（add/remove/replaceAll/merge）经同一队列串行：
+  // 快速切歌或同步合并并发时，后写者不再基于过期基线整体覆盖先写者。
+  const enqueue = createSerialTaskQueue();
+
+  return ({
+
   entries: [],
   history: [],
   historyTimestamps: {},
@@ -221,7 +228,7 @@ export const useHistoryStore = create<HistoryStore>((set, get) => ({
     }
   },
 
-  addToHistory: async (song: MusicInfo) => {
+  addToHistory: (song: MusicInfo) => enqueue(async () => {
     try {
       await ensureHistoryLoaded(get);
       const { entries } = get();
@@ -243,18 +250,19 @@ export const useHistoryStore = create<HistoryStore>((set, get) => ({
       // 只会表现为「历史不动」，日志和界面都无从判断。
       logger.warn("[历史] 写入播放记录失败", error);
     }
-  },
+  }),
 
-  clearHistory: async () => {
-    try {
-      await AsyncStorage.multiRemove([HISTORY_KEY, HISTORY_TIMESTAMPS_KEY]);
-      set({ entries: [], history: [], historyTimestamps: {}, statsEntries: [] });
-    } catch (error) {
-      throw error;
-    }
-  },
+  clearHistory: () => enqueue(async () => {
+    // 清空是坏数据的恢复手段：加载失败（如历史键损坏）也必须继续删键，
+    // ensureHistoryLoaded 已把具体错误写进 store.error。
+    await ensureHistoryLoaded(get).catch((error: unknown) => {
+      logger.warn("[历史] 加载失败，继续清空历史", error);
+    });
+    await AsyncStorage.multiRemove([HISTORY_KEY, HISTORY_TIMESTAMPS_KEY]);
+    set({ entries: [], history: [], historyTimestamps: {}, statsEntries: [], error: null });
+  }),
 
-  removeFromHistory: async (songId: string, source: string, dayStart?: number) => {
+  removeFromHistory: (songId: string, source: string, dayStart?: number) => enqueue(async () => {
     try {
       await ensureHistoryLoaded(get);
       const { entries } = get();
@@ -275,9 +283,9 @@ export const useHistoryStore = create<HistoryStore>((set, get) => ({
       logger.warn("[历史] 删除历史记录失败", error);
       throw error;
     }
-  },
+  }),
 
-  replaceAllHistory: async (remoteEntries) => {
+  replaceAllHistory: (remoteEntries) => enqueue(async () => {
     try {
       await ensureHistoryLoaded(get);
       const now = Date.now();
@@ -301,9 +309,9 @@ export const useHistoryStore = create<HistoryStore>((set, get) => ({
     } catch (error) {
       logger.warn("[历史] 覆盖播放历史失败", error);
     }
-  },
+  }),
 
-  mergeHistory: async (remoteEntries) => {
+  mergeHistory: (remoteEntries) => enqueue(async () => {
     try {
       await ensureHistoryLoaded(get);
       const { entries: current } = get();
@@ -350,5 +358,6 @@ export const useHistoryStore = create<HistoryStore>((set, get) => ({
       logger.warn("[历史] 合并云端历史失败", error);
       throw error;
     }
-  },
-}));
+  }),
+  });
+});

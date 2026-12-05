@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, View, Pressable } from "react-native";
 import type { MusicInfo } from "@lx/core";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react-native";
@@ -14,6 +14,8 @@ import {
 } from "@/services/historyGroupModel";
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
 import { spacing, touch, typography } from "@/theme/tokens";
+
+const noopPlay = () => undefined;
 
 interface HistorySectionProps {
   /** 分时间记录的条目（按播放时间倒序）。 */
@@ -45,11 +47,22 @@ export function HistorySection({
   const [selectedDay, setSelectedDay] = useState(() => dayStartOf(Date.now()));
   const [calendarOpen, setCalendarOpen] = useState(false);
 
-  const dayEntries = filterEntriesByDay(entries, selectedDay);
-  const songs = dayEntries.map((entry) => entry.song);
-  const handlePlay = (_song: MusicInfo, index: number) => {
-    onPlay(songs, index);
-  };
+  // SongList 依赖 songs 与回调的引用稳定性做行级 memo；
+  // 每次渲染重建数组/回调会击穿 SongItem 的 memo，必须缓存。
+  const songs = useMemo(
+    () => filterEntriesByDay(entries, selectedDay).map((entry) => entry.song),
+    [entries, selectedDay],
+  );
+  const handlePlay = useCallback(
+    (_song: MusicInfo, index: number) => {
+      onPlay(songs, index);
+    },
+    [onPlay, songs],
+  );
+  const handleRowDelete = useCallback(
+    (song: MusicInfo) => onDelete?.(song, selectedDay),
+    [onDelete, selectedDay],
+  );
 
   const canGoNext = selectedDay < dayStartOf(Date.now());
   const goPrev = () => setSelectedDay((day) => addDays(day, -1));
@@ -116,8 +129,8 @@ export function HistorySection({
 
       <SongList
         songs={songs}
-        onPlay={songs.length > 0 ? handlePlay : () => undefined}
-        onDelete={onDelete ? (song) => onDelete(song, selectedDay) : undefined}
+        onPlay={songs.length > 0 ? handlePlay : noopPlay}
+        onDelete={onDelete ? handleRowDelete : undefined}
         emptyText={emptyText}
         hideSourceTag={hideSourceTag}
       />

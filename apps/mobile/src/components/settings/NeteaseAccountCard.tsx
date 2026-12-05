@@ -86,6 +86,14 @@ export function NeteaseAccountCard() {
         onPress: async () => {
           try {
             await logout();
+            // 旧版 APK 的 WebLoginModule 没有 clearCookie：账号已退出，但内置 WebView 仍持有
+            // MUSIC_U，下次打开网页登录弹层会自动登录回刚退出的账号，必须让用户知道。
+            if (useAccountStore.getState().webCookieCleared === false) {
+              Alert.alert(
+                "已退出账号",
+                "当前版本无法清除内置网页登录的 Cookie，下次使用「网页登录」可能自动登录回刚退出的账号。请升级到最新版，或在系统浏览器里退出网易云。",
+              );
+            }
           } catch (logoutError) {
             Alert.alert(
               "退出账号失败",

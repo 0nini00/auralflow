@@ -52,6 +52,7 @@ function setup({ legacy = false } = {}) {
       },
     },
     "@/services/weapi": { weapi: async () => ({ params: "", encSecKey: "" }) },
+    "@/services/logger": { logger: { debug() {}, info() {}, warn() {}, error() {} } },
   });
   const api = load("src/services/wyAccountService.ts");
   const store = load("src/stores/accountStore.ts").useAccountStore;

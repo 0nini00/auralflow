@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { CloudSyncRefusalError } from "@lx/core";
 import { showToast } from "@/components/ui/Toast";
 import { logger } from "@/services/logger";
 import {
@@ -12,6 +13,12 @@ import {
   autoSyncPlaylistsOnce as autoSyncPlaylistsService,
   type WebdavConfig,
 } from "../services/webdavSyncService";
+
+/** 云端新旧/无法判定的拒绝是同步策略结果，不是网络故障。 */
+function formatSyncFailure(error: unknown, action: "上传" | "下载"): string {
+  const detail = error instanceof Error ? error.message : String(error);
+  return error instanceof CloudSyncRefusalError ? detail : `WebDAV 网络${action}失败：${detail}`;
+}
 
 interface WebdavState {
   url: string;
@@ -32,10 +39,12 @@ interface WebdavActions {
   autoSyncPlaylistsOnce: () => Promise<void>;
   clearMessage: () => void;
   testSync: () => Promise<void>;
-  uploadPlaylists: () => Promise<void>;
+  /** force=true 时跳过“云端较新”拦截，强制上传（对齐桌面端）。 */
+  uploadPlaylists: (force?: boolean) => Promise<void>;
   /** force=true 时跳过“云端较旧”拦截，强制下载（对齐桌面端）。 */
   downloadPlaylists: (force?: boolean) => Promise<void>;
-  uploadSources: () => Promise<void>;
+  /** force=true 时跳过“云端较新”拦截，强制上传（对齐桌面端）。 */
+  uploadSources: (force?: boolean) => Promise<void>;
   /** force=true 时跳过“云端较旧”拦截，强制下载（对齐桌面端）。 */
   downloadSources: (force?: boolean) => Promise<void>;
 }
@@ -177,17 +186,18 @@ export const useWebdavStore = create<WebdavStore>((set, get) => ({
     }
   },
 
-  uploadPlaylists: async () => {
+  uploadPlaylists: async (force) => {
     set({ syncing: true, message: "" });
     try {
-      await uploadPlaylistsSync();
+      await uploadPlaylistsSync({ force });
       set({ syncing: false, message: "歌单上传成功" });
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
       set({
         syncing: false,
-        message: `WebDAV 网络上传失败：${detail}`,
+        message: formatSyncFailure(error, "上传"),
       });
+      // 重新抛出，供 UI 识别“云端较新”并引导强制上传
+      throw error;
     }
   },
 
@@ -197,27 +207,27 @@ export const useWebdavStore = create<WebdavStore>((set, get) => ({
       await downloadPlaylistsSync({ force });
       set({ syncing: false, message: "歌单下载成功" });
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
       set({
         syncing: false,
-        message: `WebDAV 网络下载失败：${detail}`,
+        message: formatSyncFailure(error, "下载"),
       });
       // 重新抛出，供 UI 识别“云端较旧”并引导强制下载
       throw error;
     }
   },
 
-  uploadSources: async () => {
+  uploadSources: async (force) => {
     set({ syncing: true, message: "" });
     try {
-      await uploadSourcesSync();
+      await uploadSourcesSync({ force });
       set({ syncing: false, message: "音源上传成功" });
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
       set({
         syncing: false,
-        message: `WebDAV 网络上传失败：${detail}`,
+        message: formatSyncFailure(error, "上传"),
       });
+      // 重新抛出，供 UI 识别“云端较新”并引导强制上传
+      throw error;
     }
   },
 
@@ -227,10 +237,9 @@ export const useWebdavStore = create<WebdavStore>((set, get) => ({
       await downloadSourcesSync({ force });
       set({ syncing: false, message: "音源下载成功" });
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
       set({
         syncing: false,
-        message: `WebDAV 网络下载失败：${detail}`,
+        message: formatSyncFailure(error, "下载"),
       });
       // 重新抛出，供 UI 识别“云端较旧”并引导强制下载
       throw error;

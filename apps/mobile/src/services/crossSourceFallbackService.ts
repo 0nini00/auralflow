@@ -1,5 +1,5 @@
 import type { MusicInfo } from "@lx/core";
-import { buildSongKey, buildVariantSearchKeyword, matchVariantCandidates } from "@lx/core";
+import { BoundedMap, buildSongKey, buildVariantSearchKeyword, matchVariantCandidates } from "@lx/core";
 
 import { searchSongs } from "@/services/musicApi";
 import { throwIfAborted } from "@/utils/cancellation";
@@ -19,7 +19,7 @@ import { throwIfAborted } from "@/utils/cancellation";
  */
 
 /** 单次匹配的搜索缓存：缓存完整候选数组，只留最优一条会丢弃「排序靠前但解析失败」时的次优候选。 */
-const variantCache = new Map<string, MusicInfo[]>();
+const variantCache = new BoundedMap<string, MusicInfo[]>(128);
 
 /**
  * 为网易云曲目寻找同名的 QQ 音乐版本，按匹配可信度返回候选列表（最优在前）。

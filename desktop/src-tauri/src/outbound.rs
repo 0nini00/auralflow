@@ -15,26 +15,38 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::sync::{Mutex, OnceLock};
 
-type ProxyRequests = HashMap<String, tokio::sync::watch::Sender<bool>>;
+/// 注册条目带登记时刻：前端在发请求前先注册，若请求最终没带这个 id 发出
+/// （参数反序列化失败、IPC 本身失败），`ProxyRequestGuard` 永远不会创建，条目就永久残留。
+/// 每次注册与每次实际执行时顺手清掉超过 `PROXY_REGISTRATION_TTL` 的孤儿条目，map 因此有界。
+type ProxyRequests = HashMap<String, (tokio::sync::watch::Sender<bool>, Instant)>;
+/// 远大于任何合法请求的时长（前端 timeoutMs 上限 60s），只用来识别「早已没人会用的」条目。
+const PROXY_REGISTRATION_TTL: Duration = Duration::from_secs(300);
+
 fn proxy_requests() -> &'static Mutex<ProxyRequests> {
     static REQUESTS: OnceLock<Mutex<ProxyRequests>> = OnceLock::new();
     REQUESTS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// 清掉过期的孤儿条目。调用方必须已持有锁。
+fn sweep_expired_registrations(requests: &mut ProxyRequests) {
+    requests.retain(|_, (_, registered_at)| registered_at.elapsed() < PROXY_REGISTRATION_TTL);
+}
+
 #[tauri::command]
 pub fn register_proxy_http_request(request_id: String) -> Result<(), String> {
     let mut requests = proxy_requests().lock().map_err(|err| err.to_string())?;
+    sweep_expired_registrations(&mut requests);
     if requests.contains_key(&request_id) { return Err("出站请求 ID 重复".into()); }
-    requests.insert(request_id, tokio::sync::watch::channel(false).0);
+    requests.insert(request_id, (tokio::sync::watch::channel(false).0, Instant::now()));
     Ok(())
 }
 
 #[tauri::command]
 pub fn cancel_proxy_http_request(request_id: String) -> Result<(), String> {
-    if let Some(sender) = proxy_requests().lock().map_err(|err| err.to_string())?.get(&request_id) {
+    if let Some((sender, _)) = proxy_requests().lock().map_err(|err| err.to_string())?.get(&request_id) {
         sender.send_replace(true);
     }
     Ok(())
@@ -100,10 +112,26 @@ fn is_blocked_ip(ip: IpAddr) -> bool {
                 return true;
             }
             // `::ffff:127.0.0.1` 这类映射地址还原成 IPv4 再判一次。
-            match addr.to_ipv4() {
-                Some(mapped) => is_blocked_v4(mapped),
-                None => false,
+            if let Some(mapped) = addr.to_ipv4() {
+                return is_blocked_v4(mapped);
             }
+            // NAT64（`64:ff9b::/96`，RFC 6052）：末 32 位可嵌入任一 IPv4 地址，网关会把它
+            // 翻译成该 IPv4 目标。与 JS 侧 `outbound-host.ts` 的同名规则对齐；std 的
+            // `to_ipv4()` 只认 `::ffff:` 与 `::`，这里必须显式补上，否则桌面比移动宽松。
+            let segments = addr.segments();
+            if segments[0] == 0x0064
+                && segments[1] == 0xff9b
+                && segments[2..6] == [0, 0, 0, 0]
+            {
+                let embedded = Ipv4Addr::new(
+                    (segments[6] >> 8) as u8,
+                    segments[6] as u8,
+                    (segments[7] >> 8) as u8,
+                    segments[7] as u8,
+                );
+                return is_blocked_v4(embedded);
+            }
+            false
         }
     }
 }
@@ -194,8 +222,12 @@ async fn run_registered_proxy_request<T>(
     request_id: String,
     request: impl std::future::Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
-    let mut cancelled = proxy_requests().lock().map_err(|err| err.to_string())?
-        .get(&request_id).ok_or("出站请求尚未注册")?.subscribe();
+    let mut cancelled = {
+        let mut requests = proxy_requests().lock().map_err(|err| err.to_string())?;
+        sweep_expired_registrations(&mut requests);
+        let (sender, _) = requests.get(&request_id).ok_or("出站请求尚未注册")?;
+        sender.subscribe()
+    };
     let _guard = ProxyRequestGuard(request_id);
     if *cancelled.borrow() { return Err("出站请求已取消".into()); }
     // 丢弃包含 send 和 chunk 的整个 future，reqwest 真正停止连接与响应体读取。
@@ -348,6 +380,26 @@ mod tests {
         assert_eq!(result.unwrap_err(), "出站请求已取消");
         assert!(dropped.load(Ordering::SeqCst));
         assert!(!proxy_requests().lock().unwrap().contains_key(&request_id));
+    }
+
+    /// 注册后请求从未带该 id 发出（参数反序列化失败 / IPC 失败）时，`ProxyRequestGuard`
+    /// 不会创建，条目只能靠过期清扫回收 —— 否则 map 无界增长。
+    #[test]
+    fn orphan_registrations_are_swept_after_ttl() {
+        let request_id = "orphan-registration".to_string();
+        register_proxy_http_request(request_id.clone()).unwrap();
+        {
+            let mut requests = proxy_requests().lock().unwrap();
+            // 手动把登记时刻拨到 TTL 之前，模拟「早已没人会用」。
+            if let Some(entry) = requests.get_mut(&request_id) {
+                entry.1 = Instant::now() - PROXY_REGISTRATION_TTL - Duration::from_secs(1);
+            }
+            sweep_expired_registrations(&mut requests);
+            assert!(!requests.contains_key(&request_id), "过期条目应当被清掉");
+        }
+        // 清掉后同一个 id 可以重新注册（此前重复注册会报错使其不可复用）。
+        register_proxy_http_request(request_id.clone()).unwrap();
+        proxy_requests().lock().unwrap().remove(&request_id);
     }
 
     /// 这四段是补齐的：标准库没有对应判定，此前桌面端比移动端宽松。

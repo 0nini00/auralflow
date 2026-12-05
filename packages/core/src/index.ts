@@ -11,6 +11,7 @@ export * from "./cover-image";
 export * from "./mobile-api";
 export * from "./playback-quality";
 export * from "./request-limiter";
+export * from "./bounded-map";
 export * from "./stream-integrity";
 export * from "./switch-step-queue";
 export * from "./outbound-host";

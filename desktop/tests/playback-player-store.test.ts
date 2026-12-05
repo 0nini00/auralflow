@@ -4,7 +4,7 @@ import type { PlaybackPrefetchEntry } from '../src/services/playback/prefetchMod
 const fixture = vi.hoisted(() => ({
   state: { featureEnabled: true, featureReady: true, sources: [] },
   persistence: { ready: Promise.resolve() },
-  setVolume: vi.fn(), subscribe: vi.fn(), play: vi.fn(), pause: vi.fn(), stop: vi.fn(), resume: vi.fn(), getEngineState: vi.fn(), resolve: vi.fn(), cached: vi.fn(), history: vi.fn(),
+  setVolume: vi.fn(), subscribe: vi.fn(), play: vi.fn(), pause: vi.fn(), stop: vi.fn(), resume: vi.fn(), getEngineState: vi.fn(), cancelPendingPlay: vi.fn(), resolve: vi.fn(), cached: vi.fn(), history: vi.fn(),
   cacheMedia: vi.fn(), invalidatePersistent: vi.fn(), invalidatePrefetched: vi.fn(), preview: vi.fn(), rejectPlayback: vi.fn(),
 }));
 vi.mock('@/stores/libraryStore', () => ({ useLibraryStore: { getState: () => ({ localSongs: [] }), subscribe: vi.fn() } }));
@@ -17,7 +17,7 @@ vi.mock('../src/stores/customSourceStore', async () => {
   };
 });
 vi.mock('../src/services/playerEngine', () => ({ playerEngine: {
-  play: fixture.play, pause: fixture.pause, stop: fixture.stop, resume: fixture.resume, getState: fixture.getEngineState,
+  play: fixture.play, pause: fixture.pause, stop: fixture.stop, resume: fixture.resume, getState: fixture.getEngineState, cancelPendingPlay: fixture.cancelPendingPlay,
   setVolume: fixture.setVolume, subscribe: fixture.subscribe, onEnded: vi.fn(), onPreviewDetected: fixture.preview, rejectCurrentPlayback: fixture.rejectPlayback,
 } }));
 vi.mock('../src/services/playback/playbackResolver', () => ({ resolvePlaybackUrl: fixture.resolve }));

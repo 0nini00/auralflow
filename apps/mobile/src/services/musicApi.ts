@@ -282,7 +282,11 @@ export async function searchSongs(
       source,
       signal,
     );
-    return cacheAndReturn(apiSongs);
+    // 与直连侧同一豁免：首页空结果可能是风控软拒，不能当成「真的没有」缓存 5 分钟。
+    // 取消检查不能省：cacheAndReturn 里的 throwIfAborted 是该链路的取消点。
+    throwIfAborted(signal);
+    if (apiSongs.length > 0 || page > 1) return cacheAndReturn(apiSongs);
+    return apiSongs;
   } catch (fallbackError) {
     throwIfAborted(signal);
     if (!apiError) throw fallbackError;

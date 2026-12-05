@@ -1,6 +1,9 @@
 // ─── 媒体缓存（歌曲音频 / 封面） ──────────────────────────────
 
-use super::shared::{unique_temp_suffix, TempFileGuard};
+use super::shared::{
+    is_textual_content_type, looks_like_text_payload, unique_temp_suffix, SNIFF_BYTES,
+    TempFileGuard,
+};
 use crate::net::MEDIA_CACHE_UA;
 use reqwest::header::{ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, USER_AGENT};
 use std::path::{Path, PathBuf};
@@ -271,10 +274,14 @@ fn sanitized_cache_key(cache_key: &str) -> Result<String, String> {
     Ok(key)
 }
 
+/// 找出 key 对应的缓存文件。`min_bytes` 是「可用文件」的体积门槛：低于它的文件按未命中
+/// 处理并当场清掉——门槛只在这一处判，写入路径与查询路径共用，避免出现「查询会清残包、
+/// 写入却把残包当命中」的第二个真相源。
 fn find_cached_file(
     cache_dir: &Path,
     key: &str,
     allowed: &[&str],
+    min_bytes: u64,
     touch: bool,
 ) -> Result<Option<PathBuf>, String> {
     for ext in allowed {
@@ -284,14 +291,23 @@ fn find_cached_file(
         let Ok(meta) = std::fs::metadata(&path) else {
             continue;
         };
-        if meta.len() > 0 {
-            // 命中即刷新 mtime，让容量淘汰变成真正的 LRU（否则常用文件反而先被删）；
-            // 删除路径传 touch=false，删之前刷新毫无意义。
-            if touch {
-                touch_cache_file(&path);
-            }
-            return Ok(Some(path));
+        if meta.len() < min_bytes {
+            // 残包留在磁盘上只会让每次查询都再命中一次；清理失败也不改变「按未命中返回」的结论。
+            let _ = std::fs::remove_file(&path);
+            tauri_plugin_log::log::warn!(
+                "[cache] 清理不可用的缓存残包 {}（{} 字节，门槛 {} 字节）",
+                path.display(),
+                meta.len(),
+                min_bytes
+            );
+            continue;
         }
+        // 命中即刷新 mtime，让容量淘汰变成真正的 LRU（否则常用文件反而先被删）；
+        // 删除路径传 touch=false，删之前刷新毫无意义。
+        if touch {
+            touch_cache_file(&path);
+        }
+        return Ok(Some(path));
     }
     Ok(None)
 }
@@ -365,13 +381,14 @@ async fn cache_remote_file(
     cache_key: String,
     cache_dir: PathBuf,
     allowed_exts: &[&str],
+    min_bytes: u64,
     fallback_ext: &str,
     label: &str,
 ) -> Result<(String, bool), String> {
     let url = ensure_remote_cache_url(&url, label)?;
     let key = sanitized_cache_key(&cache_key)?;
 
-    if let Some(path) = find_cached_file(&cache_dir, &key, allowed_exts, true)? {
+    if let Some(path) = find_cached_file(&cache_dir, &key, allowed_exts, min_bytes, true)? {
         return Ok((path.to_string_lossy().to_string(), false));
     }
 
@@ -399,6 +416,15 @@ async fn cache_remote_file(
         .headers()
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok());
+    // 与 downloads.rs 同一判定：文本类 Content-Type 直接拒绝，别让几十字节的
+    // 200 错误页落盘成 .mp3 再靠查询侧体积门槛事后清（那是第二道防线，不是守门员）。
+    if is_textual_content_type(content_type.unwrap_or("")) {
+        return Err(format!(
+            "{}返回的不是媒体文件（Content-Type: {}），可能已失效或无版权",
+            label,
+            content_type.unwrap_or("")
+        ));
+    }
     let ext = extension_from_content_type(content_type, allowed_exts, &fallback);
     let path = cache_dir.join(format!("{}.{}", key, ext));
     // 每个下载任务写自己的临时文件：并发任务之间不会互相踩写字节。
@@ -414,11 +440,24 @@ async fn cache_remote_file(
             .map_err(|err| format!("创建{}缓存文件失败: {}", label, err))?,
     );
     let mut downloaded = 0u64;
+    // 内容嗅探与 downloads.rs 一致：判定前攒够 SNIFF_BYTES（CDN 可能把错误页拆成小片），
+    // 嗅探命中即在写盘前失败，TempFileGuard 清掉残片。
+    let mut sniff_buffer: Vec<u8> = Vec::new();
+    let mut sniffed = false;
     while let Some(chunk) = response
         .chunk()
         .await
         .map_err(|err| format!("读取{}数据失败: {}", label, err))?
     {
+        if !sniffed {
+            sniff_buffer.extend_from_slice(&chunk);
+            if sniff_buffer.len() >= SNIFF_BYTES {
+                sniffed = true;
+                if looks_like_text_payload(&sniff_buffer) {
+                    return Err(format!("{}返回的是网页/文本而不是媒体文件", label));
+                }
+            }
+        }
         writer
             .write_all(&chunk)
             .await
@@ -434,6 +473,10 @@ async fn cache_remote_file(
 
     if downloaded == 0 {
         return Err(format!("{}下载为空", label));
+    }
+    // 整个响应比 SNIFF_BYTES 还短：提交前再嗅探一次。
+    if !sniffed && looks_like_text_payload(&sniff_buffer) {
+        return Err(format!("{}返回的是网页/文本而不是媒体文件", label));
     }
     writer
         .flush()
@@ -623,6 +666,7 @@ pub async fn cache_remote_audio(
         cache_key,
         dir.clone(),
         AUDIO_CACHE_EXTS,
+        MIN_AUDIO_CACHE_BYTES,
         "mp3",
         "歌曲音频",
     )
@@ -682,6 +726,7 @@ pub async fn cache_remote_image(
         cache_key,
         dir.clone(),
         COVER_CACHE_EXTS,
+        MIN_COVER_CACHE_BYTES,
         "jpg",
         "封面图片",
     )
@@ -706,7 +751,7 @@ fn inspect_cached_file(
     allowed: &[&str],
     min_bytes: u64,
 ) -> Result<Option<CachedMedia>, String> {
-    let Some(path) = find_cached_file(cache_dir, key, allowed, true)? else {
+    let Some(path) = find_cached_file(cache_dir, key, allowed, min_bytes, true)? else {
         return Ok(None);
     };
     let bytes = match std::fs::metadata(&path) {
@@ -716,17 +761,6 @@ fn inspect_cached_file(
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(format!("读取缓存文件失败: {}", err)),
     };
-    if bytes < min_bytes {
-        // 残包留在磁盘上只会让每次查询都再命中一次，清理失败也不改变「按未命中返回」的结论。
-        let _ = std::fs::remove_file(&path);
-        tauri_plugin_log::log::warn!(
-            "[cache] 清理不可用的缓存残包 {}（{} 字节，门槛 {} 字节）",
-            path.display(),
-            bytes,
-            min_bytes
-        );
-        return Ok(None);
-    }
     Ok(Some(CachedMedia {
         path: path.to_string_lossy().to_string(),
         bytes,
@@ -796,6 +830,44 @@ pub async fn clear_media_cache(app: AppHandle) -> Result<MediaCacheStats, String
 mod cache_lookup_tests {
     use super::*;
 
+    /// 缓存写入路径与 downloads.rs 共用同一份文本判定：文本类 Content-Type 与
+    /// 文本负载都必须被拒。这些判定在 `cache_remote_file` 的写盘路径里先于落盘生效，
+    /// 200 错误页不会变成 `.mp3` 再靠查询侧体积门槛事后清。
+    #[test]
+    fn textual_content_is_rejected_by_the_shared_payload_checks() {
+        use super::super::shared::{is_textual_content_type, looks_like_text_payload};
+
+        // 文本类 Content-Type 一律拒绝（cache_remote_file 在写盘前先查响应头）。
+        for content_type in [
+            "text/html",
+            "text/plain; charset=utf-8",
+            "application/json",
+            "application/xml",
+            "text/html;charset=UTF-8",
+        ] {
+            assert!(
+                is_textual_content_type(content_type),
+                "{} 必须判为文本",
+                content_type
+            );
+        }
+        // 媒体类型与缺省不拒绝。
+        assert!(!is_textual_content_type("audio/mpeg"));
+        assert!(!is_textual_content_type("application/octet-stream"));
+        assert!(!is_textual_content_type(""));
+
+        // 内容嗅探兜住 Content-Type 缺失或谎报的情况。
+        assert!(looks_like_text_payload(b"<!doctype html><html><body>404</body></html>"));
+        assert!(looks_like_text_payload(b"\xEF\xBB\xBF<html><body>error</body></html>"));
+        assert!(looks_like_text_payload(b"{\"code\":403}"));
+        // 短于 SNIFF_BYTES 的整段响应同样能被提交前嗅探拦住。
+        assert!(looks_like_text_payload(b"<?xml version=\"1.0\"?><error/>"));
+        // 正常音频开头（含 ID3/自定义头）不误杀。
+        assert!(!looks_like_text_payload(b"ID3\x04\x00\x00\x00\x00\x00\x00...."));
+        assert!(!looks_like_text_payload(&[0u8; 64]));
+        assert!(!looks_like_text_payload(b""));
+    }
+
     /// 残包（下载中断留下的几十字节文件）必须按未命中处理并顺手清掉；
     /// 正常体积的文件要带出字节数，前端据此判定「落盘的试听片段」。
     #[test]
@@ -823,6 +895,56 @@ mod cache_lookup_tests {
         .expect("正常体积的文件应当命中");
         assert_eq!(hit.bytes, MIN_AUDIO_CACHE_BYTES + 10);
         assert!(hit.path.ends_with("wy-2-audio-builtinNetease-320k.mp3"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 体积门槛只在一处判：写入路径（`cache_remote_file` 的命中分支）与查询路径
+    /// （`inspect_cached_file`）走同一个 `find_cached_file`，残包在两边都按未命中处理并清掉。
+    /// 此前写入路径只判 `len > 0`，几十字节的非文本错误页会被当成有效缓存长期命中。
+    #[test]
+    fn write_path_treats_stub_as_miss_and_removes_it() {
+        let dir =
+            std::env::temp_dir().join(format!("auralflow-cache-write-{}", unique_temp_suffix()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let stub = dir.join("wy-3-audio-flac.mp3");
+        std::fs::write(&stub, vec![0u8; 74]).unwrap();
+        let hit = find_cached_file(
+            &dir,
+            "wy-3-audio-flac",
+            &["mp3"],
+            MIN_AUDIO_CACHE_BYTES,
+            true,
+        )
+        .unwrap();
+        assert!(hit.is_none(), "写入路径不能把残包当成命中");
+        assert!(!stub.exists(), "写入路径命中判定时也要清掉残包");
+
+        // 0 字节文件同样按未命中处理，且不会被删除路径之外的逻辑当成有效缓存。
+        let empty = dir.join("wy-4-audio-flac.mp3");
+        std::fs::write(&empty, Vec::new()).unwrap();
+        let hit = find_cached_file(
+            &dir,
+            "wy-4-audio-flac",
+            &["mp3"],
+            MIN_AUDIO_CACHE_BYTES,
+            true,
+        )
+        .unwrap();
+        assert!(hit.is_none(), "0 字节文件不能算命中");
+
+        let good = dir.join("wy-5-audio-flac.mp3");
+        std::fs::write(&good, vec![0u8; MIN_AUDIO_CACHE_BYTES as usize]).unwrap();
+        let hit = find_cached_file(
+            &dir,
+            "wy-5-audio-flac",
+            &["mp3"],
+            MIN_AUDIO_CACHE_BYTES,
+            true,
+        )
+        .unwrap();
+        assert_eq!(hit.as_deref(), Some(good.as_path()), "达标体积的文件必须命中");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -220,10 +220,16 @@ export function SearchScreen({
       sessionRef.current = session;
 
       try {
+        // 只有搜索本身失败才算搜索失败；历史写入/读取失败只降级为告警，
+        // 否则成功的搜索结果上方会叠加"搜索失败"的错误横幅。
         await session.start();
         if (requestId !== searchRequestSeqRef.current) return;
-        await addSearchHistory(query);
-        await loadHistory();
+        try {
+          await addSearchHistory(query);
+          await loadHistory();
+        } catch (historyError) {
+          logger.warn("[SearchScreen] 搜索历史写入失败", historyError);
+        }
       } catch (err) {
         if (requestId !== searchRequestSeqRef.current) return;
         setError(err instanceof Error ? err.message : String(err));

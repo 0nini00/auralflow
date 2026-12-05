@@ -11,6 +11,7 @@ vi.mock("@/stores/customSourceStore", () => ({
 vi.mock("@/services/playerEngine", () => ({ playerEngine: {
   play: f.play, stop: f.stop, pause: f.pause, subscribe: vi.fn(cb => { f.subscription = cb; }),
   onEnded: f.ended, onPreviewDetected: vi.fn(), getState: () => ({ currentMusic: null }),
+  cancelPendingPlay: vi.fn(),
 } }));
 vi.mock("@/services/playback/playbackResolver", () => ({ resolvePlaybackUrl: f.resolve }));
 vi.mock("@/services/playback/prefetchService", () => ({

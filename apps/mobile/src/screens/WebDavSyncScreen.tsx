@@ -12,7 +12,7 @@ import { SettingsCard } from "@/components/settings/SettingsCard";
 import { useWebdavStore } from "@/stores/webdavStore";
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
 import { radius, spacing, touch, typography } from "@/theme/tokens";
-import { CloudSyncRefusalError } from "@lx/core";
+import { CloudSyncRefusalError, CloudUploadConflictError } from "@lx/core";
 import { PlaybackHandoffControls } from '@/components/PlaybackHandoffControls';
 
 /**
@@ -116,9 +116,38 @@ export function WebDavSyncScreen() {
     }
   };
 
-  const handleUploadPlaylists = async () => {
+  /** 上传歌单历史；若云端较新或无法判定新旧被拦截，引导用户强制上传（对齐桌面端）。 */
+  const runUploadPlaylists = async (force?: boolean) => {
     if (!(await persistForm())) return;
-    await webdavUploadPlaylists();
+    try {
+      await webdavUploadPlaylists(force);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      if (!force && error instanceof CloudSyncRefusalError) {
+        const title = error instanceof CloudUploadConflictError ? "云端数据较新" : "上传已停止";
+        Alert.alert(title, `${detail}\n\n是否用本地数据覆盖云端？`, [
+          { text: "取消", style: "cancel" },
+          {
+            text: "强制上传",
+            onPress: () => void runUploadPlaylists(true),
+          },
+        ]);
+      }
+    }
+  };
+
+  const handleUploadPlaylists = () => {
+    Alert.alert(
+      "确认上传",
+      "上传将用本地收藏、歌单和播放历史覆盖云端数据，是否继续？",
+      [
+        { text: "取消", style: "cancel" },
+        {
+          text: "上传",
+          onPress: () => void runUploadPlaylists(),
+        },
+      ],
+    );
   };
 
   /** 下载歌单历史；若云端数据较旧被拦截，引导用户强制下载（对齐桌面端）。 */
@@ -154,9 +183,38 @@ export function WebDavSyncScreen() {
     );
   };
 
-  const handleUploadSources = async () => {
+  /** 上传自定义音源；若云端较新或无法判定新旧被拦截，引导用户强制上传（对齐桌面端）。 */
+  const runUploadSources = async (force?: boolean) => {
     if (!(await persistForm())) return;
-    await webdavUploadSources();
+    try {
+      await webdavUploadSources(force);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      if (!force && error instanceof CloudSyncRefusalError) {
+        const title = error instanceof CloudUploadConflictError ? "云端数据较新" : "上传已停止";
+        Alert.alert(title, `${detail}\n\n是否用本地音源覆盖云端？`, [
+          { text: "取消", style: "cancel" },
+          {
+            text: "强制上传",
+            onPress: () => void runUploadSources(true),
+          },
+        ]);
+      }
+    }
+  };
+
+  const handleUploadSources = () => {
+    Alert.alert(
+      "确认上传",
+      "上传将用本地自定义音源覆盖远端 user_apis.json，是否继续？",
+      [
+        { text: "取消", style: "cancel" },
+        {
+          text: "上传",
+          onPress: () => void runUploadSources(),
+        },
+      ],
+    );
   };
 
   /** 下载自定义音源；若云端数据较旧被拦截，引导用户强制下载（对齐桌面端）。 */

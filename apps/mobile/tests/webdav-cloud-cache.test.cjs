@@ -184,8 +184,13 @@ function uploadFixture({ write, remote, initial = [] } = {}) {
     '@/services/logger': { logger: { warn() {}, error() {} } },
     '@/utils/fetchWithTimeout': { fetchWithTimeout: async (_url, init) => {
       requests.push(init);
-      if (init.method === 'GET' && remote) return { ok: true, status: 200, text: async () => JSON.stringify(remote) };
-      assert.notEqual(init.method, 'GET', 'known clear must not prime stale remote songs');
+      // 上传前的冲突检查会读一次云端：给了 remote 就回它，没给就是远端不存在（首次上传）。
+      // 「已清空的歌单不得被远端旧快照补回」由上传体断言守住（见下方用例），不再靠
+      // 「上传一律不发 GET」这个一刀切的代理——冲突检查让这个代理失效。
+      if (init.method === 'GET') {
+        if (remote) return { ok: true, status: 200, text: async () => JSON.stringify(remote) };
+        return { ok: false, status: 404, text: async () => '' };
+      }
       return { ok: true, status: init.method === 'PROPFIND' ? 207 : 201 };
     } },
     pako: mobileRequire('pako'),
@@ -194,7 +199,10 @@ function uploadFixture({ write, remote, initial = [] } = {}) {
 }
 
 test('clearing a loaded cloud list then leaving its detail uploads an empty list', async () => {
-  const f = uploadFixture();
+  // 云端仍带着旧歌曲：已清空的歌单不能被它补回（补挂快照只补缓存里没有的项）。
+  const remote = { version: '3', lastModified: Date.now(), data: { defaultList: [], loveList: [],
+    userList: [{ id: 'a', source: 'wy', name: 'a', list: [song('stale-remote')] }] }, playHistory: [] };
+  const f = uploadFixture({ remote });
   f.playlists.setState({ currentPlaylist: { id: 'a', name: 'a', source: 'wy' }, currentPlaylistSongs: [song('old')] });
   f.playlists.setState({ currentPlaylistSongs: [] });
   f.playlists.setState({ currentPlaylist: null, currentPlaylistSongs: [] });

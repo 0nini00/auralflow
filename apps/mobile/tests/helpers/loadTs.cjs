@@ -57,7 +57,11 @@ function createLoader(mocks) {
     const module = { exports: {} };
     modules.set(resolved, module);
     function requireDependency(name) {
-      if (Object.hasOwn(mocks, name)) return mocks[name];
+      if (Object.hasOwn(mocks, name)) {
+        // @lx/core 是共享应用代码：局部 stub 只覆盖用例关心的导出，其余仍走真实源码。
+        // 否则每次往 core 搬一个符号，所有部分 stub 都会因缺少新导出而加载失败。
+        return name === "@lx/core" ? { ...loadFile(CORE_ENTRY), ...mocks[name] } : mocks[name];
+      }
       if (name === "react/jsx-runtime") return mobileRequire(name);
       if (name === "@lx/core") return loadFile(CORE_ENTRY);
       if (resolved.startsWith(`${coreRoot}${path.sep}`) && !name.startsWith(".")) return coreRequire(name);

@@ -938,6 +938,15 @@ function getOrDrawPreDrawnShuffleSong(): MusicInfo | undefined {
  *  shuffle：预抽定的下一首（见 drawPreDrawnShuffleSong）——随机抽取若不预抽定，
  *  预读预解析的顺序下一首几乎必 miss，切歌只能现场走整条解析链（一切歌就缓冲的主因）。
  */
+/**
+ * 抢占在途解析后接手 loading：被抢占的请求在自己的 finally 里因「非当前请求」提前 return，
+ * 它点亮的 loading 没人复位。这里是唯一的接手点——抢占方（手动上一首 / 下一首）已经
+ * 持有 store，不需要让解析模块反过来依赖 store。
+ */
+function releaseSupersededLoading(): void {
+  if (usePlayerStore.getState().loading) usePlayerStore.setState({ loading: false });
+}
+
 function getNearbySongs(): MusicInfo[] {
   const { playbackContext, queue, currentIndex, playMode } = usePlayerStore.getState();
   if (playbackContext.type === "personalFm") {
@@ -992,11 +1001,23 @@ function prefetchCover(song: MusicInfo): void {
  * 异步预读邻近歌曲（下一首）：
  * 解析并缓存播放 URL、预取歌词与封面，使切歌时 URL/歌词/封面秒开。
  * 只做缓存预取，不写入 TrackPlayer 原生队列（原生始终保持单曲，切歌由 JS 调度）。
+ *
+ * 批内共享存活窗口：prefetchSong 入口会释放「不再被保留」的在途预读，
+ * 不带批键时前一首刚启动的解析就会被本首的入口误 abort，整批只剩最后一首存活。
  */
 function prefetchNearbySongs(): void {
   const nearby = getNearbySongs();
+  const batchKeys = new Set<string>();
   for (const song of nearby) {
-    prefetchSong(song);
+    if (!isLocalMediaSong(song)) {
+      batchKeys.add(buildPlaybackPrefetchKey(
+        song,
+        resolveEffectivePlaybackQuality(song.quality, usePlaybackSettingsStore.getState().defaultQuality),
+      ));
+    }
+  }
+  for (const song of nearby) {
+    prefetchSong(song, batchKeys);
   }
 }
 
@@ -1014,9 +1035,9 @@ interface PrefetchTask {
 }
 const prefetchInflight = new Map<string, PrefetchTask>();
 
-function releaseUnusedPrefetch(keepKey: string): void {
+function releaseUnusedPrefetch(keepKeys: ReadonlySet<string>): void {
   for (const [key, entry] of prefetchInflight) {
-    if (key === keepKey) continue;
+    if (keepKeys.has(key)) continue;
     entry.retained = false;
     if (entry.consumers === 0) entry.controller.abort();
   }
@@ -1025,8 +1046,9 @@ function releaseUnusedPrefetch(keepKey: string): void {
 /**
  * 预取单首歌曲的播放 URL/歌词/封面（幂等：各自内部跳过已命中项）。
  * 供「下一首播放/稍后播放」插入时立即预热，播到它时命中缓存秒开。
+ * batchKeys 是同批预读共享的存活集合：批内互相豁免，只有批外的在途任务会被释放。
  */
-export function prefetchSong(song: MusicInfo): void {
+export function prefetchSong(song: MusicInfo, batchKeys?: ReadonlySet<string>): void {
   // 本地补全只针对正在播放的歌曲，不预先上传邻近歌曲信息或解析本地 ID。
   if (isLocalMediaSong(song)) return;
   // 歌词/封面无论 URL 是否已缓存都尝试预取（各自内部会跳过已命中项）
@@ -1039,7 +1061,7 @@ export function prefetchSong(song: MusicInfo): void {
   );
   // 同一「歌 + 音质」的解析已在途则复用，不再发起第二条解析链
   const inflightKey = buildPlaybackPrefetchKey(song, quality);
-  releaseUnusedPrefetch(inflightKey);
+  releaseUnusedPrefetch(batchKeys ?? new Set([inflightKey]));
   if (getCachedPrefetch(buildPlaybackCandidates(song), quality)) return;
   if (prefetchInflight.has(inflightKey)) return;
   // 只解析并缓存播放 URL（成功后写入预读缓存，playNext/playPrevious 秒开），
@@ -1259,9 +1281,10 @@ async function playSongCore(song: MusicInfo, startPosition?: number, requestId?:
     previousPosition: null, healthyProgress: 0, seekRevision: getPlaybackSeekRevision(),
   };
   activePlaybackAttempt = playbackAttempt;
-  releaseUnusedPrefetch(buildPlaybackPrefetchKey(song, resolveEffectivePlaybackQuality(
+  // 真实播放认领自己的 key：批窗口失效，释放其它在途预读（保住本曲命中的那条）。
+  releaseUnusedPrefetch(new Set([buildPlaybackPrefetchKey(song, resolveEffectivePlaybackQuality(
     song.quality, usePlaybackSettingsStore.getState().defaultQuality,
-  )));
+  ))]));
   // 实际发声的曲目：网易云无版权时会换成 QQ 音乐的同名曲
   let effectiveSong = song;
   try {
@@ -1485,6 +1508,9 @@ export async function playNext(auto = false): Promise<void> {
   }
   if (!auto && interruptPlaybackResolution()) {
     resetSwitchStepSession();
+    // 抢占成立：被抢占的请求不会走到自己的 finally，它点亮的 loading 由这里接手复位，
+    // 否则 UI 钉死在加载态（媒体按键抢占解析的真实缺陷）。
+    releaseSupersededLoading();
     logger.info("手动下一首取消旧解析");
   }
   const session = getSwitchStepSession();
@@ -1545,6 +1571,7 @@ export async function playPrevious(): Promise<void> {
   const interrupted = interruptPlaybackResolution();
   if (interrupted) {
     resetSwitchStepSession();
+    releaseSupersededLoading();
     logger.info("手动上一首取消旧解析");
   }
   const session = getSwitchStepSession();

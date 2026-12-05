@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import WebView, { type WebViewMessageEvent } from "react-native-webview";
+import { logger } from "@/services/logger";
 
 /** WV→RN 桥消息（字段见 lx_bridge/index.html 协议注释） */
 export interface LxBridgeInbound {
@@ -66,7 +67,12 @@ export function waitForBridge(timeoutMs = 12_000): Promise<void> {
 
 /** RN→WV：JSON 序列化后经 injectJavaScript 派发到 window 'message' 事件 */
 export function sendToWebView(msg: Record<string, unknown>): void {
-  if (!webviewRef || !bridgeReady) return;
+  if (!webviewRef || !bridgeReady) {
+    // 消息在此窗口内无声丢失（dispose/取链结果正落在桥未就绪期），上层只会看到
+    // 笼统的「初始化超时」——留痕指向真实原因，不改变调用方控制流。
+    logger.warn("[lx-bridge] 桥未就绪，丢弃消息", { type: msg.type });
+    return;
+  }
   const json = JSON.stringify(JSON.stringify(msg));
   webviewRef.injectJavaScript(
     `try{window.dispatchEvent(new MessageEvent('message',{data:${json}}));}catch(e){};true;`,

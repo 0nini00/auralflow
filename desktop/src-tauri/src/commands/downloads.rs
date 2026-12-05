@@ -1,13 +1,16 @@
 // ─── 下载文件 ───────────────────────────────────────────────
 
-use super::shared::{unique_temp_suffix, TempFileGuard};
+use super::shared::{
+    is_textual_content_type, looks_like_text_payload, unique_temp_suffix, SNIFF_BYTES,
+    TempFileGuard,
+};
 use crate::logging::ResultExt;
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
+use tokio::io::AsyncWriteExt;
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -126,43 +129,6 @@ impl Drop for DownloadCancelGuard {
     fn drop(&mut self) {
         clear_download_cancel(&self.task_id);
     }
-}
-
-/// 嗅探窗口：音频容器头与错误页都在文件开头就能区分。
-const SNIFF_BYTES: usize = 512;
-
-/// 响应头明确是文本类内容时直接判定失败。
-///
-/// CDN / 代理在无版权、链接过期、鉴权失败时经常返回 **HTTP 200 + HTML 错误页**，
-/// 旧实现只看状态码和字节流，会把整页 HTML 存成 `.flac` 并当作下载成功。
-fn is_textual_content_type(content_type: &str) -> bool {
-    let value = content_type
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
-    value.starts_with("text/")
-        || value.contains("html")
-        || value.contains("json")
-        || value.contains("xml")
-}
-
-/// 首块内容嗅探：拦住没有 Content-Type 或类型谎报的错误页。
-///
-/// 只看「像不像文本负载」，不要求命中具体音频魔数——部分源站会包一层 ID3/自定义头，
-/// 强制匹配容器头会把正常文件误杀。
-fn looks_like_text_payload(bytes: &[u8]) -> bool {
-    let head = &bytes[..bytes.len().min(SNIFF_BYTES)];
-    // 部分错误页带 UTF-8 BOM，先剥掉再做嗅探。
-    let head = head.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(head);
-    let start = head
-        .iter()
-        .position(|byte| !byte.is_ascii_whitespace())
-        .unwrap_or(head.len());
-    let payload = head[start..].to_ascii_lowercase();
-    const MARKERS: [&[u8]; 6] = [b"<!doctype", b"<html", b"<?xml", b"#extm3u", b"{", b"["];
-    MARKERS.iter().any(|marker| payload.starts_with(marker))
 }
 
 fn validate_download_payload(downloaded: u64, sniffed: bool, prefix: &[u8]) -> Result<(), String> {
@@ -284,8 +250,14 @@ pub async fn download_file(
     }
 
     let total = resp.content_length();
-    let mut file =
-        std::fs::File::create(&temp_path).map_err(|err| format!("创建文件失败: {}", err))?;
+    // 用 tokio 的异步文件：async fn 里每个 chunk 都做同步 write_all 会占住 tokio worker
+    // （多个大文件并发下载时其它 IPC 一起变慢）。与 media_cache.rs 的写入路径同一写法。
+    let mut file = tokio::io::BufWriter::with_capacity(
+        1024 * 1024,
+        tokio::fs::File::create(&temp_path)
+            .await
+            .map_err(|err| format!("创建文件失败: {}", err))?,
+    );
     let started = Instant::now();
     let mut last_emit = Instant::now();
     let mut downloaded = 0u64;
@@ -320,6 +292,7 @@ pub async fn download_file(
         }
         downloaded += chunk.len() as u64;
         file.write_all(&chunk)
+            .await
             .map_err(|err| format!("写入文件失败: {}", err))?;
         if downloaded > MAX_DOWNLOAD_SIZE {
             drop(file);
@@ -347,6 +320,7 @@ pub async fn download_file(
     }
 
     file.flush()
+        .await
         .map_err(|err| format!("保存文件失败: {}", err))?;
     drop(file);
 
@@ -433,7 +407,8 @@ pub fn write_download_text_file(
             std::io::ErrorKind::AlreadyExists => "同名歌词文件已存在，拒绝覆盖".to_string(),
             _ => format!("写入下载附属文件失败: {}", err),
         })?;
-    file.write_all(contents.as_bytes())
+    // 这个命令是同步 fn：write_all 走 std::io::Write（上面已不再导入）。
+    std::io::Write::write_all(&mut file, contents.as_bytes())
         .map_err(|err| format!("写入下载附属文件失败: {}", err))?;
     Ok(path.to_string_lossy().to_string())
 }
@@ -465,7 +440,7 @@ mod lifecycle_tests {
             let mut request = [0u8; 2048];
             assert!(socket.read(&mut request).unwrap() > 0);
             if let Some(headers) = response_headers {
-                socket.write_all(headers).unwrap();
+                std::io::Write::write_all(&mut socket, headers).unwrap();
             }
             std::thread::sleep(Duration::from_millis(30));
             assert!(cancel_download(task_id).unwrap());

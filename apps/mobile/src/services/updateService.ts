@@ -52,14 +52,69 @@ export function pickApkAssetForDevice(assets: ApkAsset[], abis: string[]): ApkAs
   return assets[0] ?? null;
 }
 
+/** 比较单个 prerelease 标识：数字段按数值，字母段按字典序（rc2 < rc10）。 */
+function comparePrereleaseIdentifier(a: string, b: string): number {
+  const left = a.match(/\d+|\D+/g) ?? [a];
+  const right = b.match(/\d+|\D+/g) ?? [b];
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    const va = left[i];
+    const vb = right[i];
+    if (va === undefined) return -1;
+    if (vb === undefined) return 1;
+    const aNumeric = /^\d+$/.test(va);
+    const bNumeric = /^\d+$/.test(vb);
+    if (aNumeric && bNumeric) {
+      const delta = Number(va) - Number(vb);
+      if (delta !== 0) return delta > 0 ? 1 : -1;
+    } else if (aNumeric !== bNumeric) {
+      return aNumeric ? -1 : 1;
+    } else if (va !== vb) {
+      return va < vb ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+/** prerelease 按 . 分段逐段比较。 */
+function comparePrerelease(a: string, b: string): number {
+  const left = a.split(".");
+  const right = b.split(".");
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    if (left[i] === undefined) return -1;
+    if (right[i] === undefined) return 1;
+    const compared = comparePrereleaseIdentifier(left[i], right[i]);
+    if (compared !== 0) return compared;
+  }
+  return 0;
+}
+
+/**
+ * 语义化版本比较。prerelease 后缀（-rc1/-beta/-alpha 等）单独识别：
+ * 同主版本下 prerelease 小于正式版（1.2.0-rc1 < 1.2.0），不同主版本仍按数字比较。
+ * 项目 tag 目前是纯数字，此分支是防御性的，但 `parseInt(...)||0` 会把 rc1 归零
+ * 导致 rc 与正式版判等，不能依赖。
+ */
 function compareVersions(a: string, b: string): number {
-  const partsA = a.replace(/^v/, "").split(".").map((seg) => parseInt(seg, 10) || 0);
-  const partsB = b.replace(/^v/, "").split(".").map((seg) => parseInt(seg, 10) || 0);
-  for (let i = 0; i < Math.max(partsA.length, partsB.length); i++) {
-    const va = partsA[i] ?? 0;
-    const vb = partsB[i] ?? 0;
+  const parse = (version: string): { core: number[]; prerelease: string | null } => {
+    const normalized = version.replace(/^v/, "");
+    const dash = normalized.indexOf("-");
+    const core = (dash === -1 ? normalized : normalized.slice(0, dash))
+      .split(".").map((seg) => parseInt(seg, 10) || 0);
+    return { core, prerelease: dash === -1 ? null : normalized.slice(dash + 1) };
+  };
+  const left = parse(a);
+  const right = parse(b);
+  for (let i = 0; i < Math.max(left.core.length, right.core.length); i++) {
+    const va = left.core[i] ?? 0;
+    const vb = right.core[i] ?? 0;
     if (va > vb) return 1;
     if (va < vb) return -1;
+  }
+  // 主版本号相同：有 prerelease 的一侧更小；两边都有则逐段比较（rc2 < rc10）。
+  if (left.prerelease && !right.prerelease) return -1;
+  if (!left.prerelease && right.prerelease) return 1;
+  if (left.prerelease && right.prerelease) {
+    return comparePrerelease(left.prerelease, right.prerelease);
   }
   return 0;
 }

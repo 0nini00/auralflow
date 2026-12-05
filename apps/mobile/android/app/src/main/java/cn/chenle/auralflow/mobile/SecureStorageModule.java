@@ -108,13 +108,26 @@ public class SecureStorageModule extends ReactContextBaseJavaModule {
     try {
       return loadKey(keyStore);
     } catch (Exception error) {
-      // Keystore 条目可能因系统升级/备份迁移损坏，此时任何加解密都会失败。
-      // 删除旧密钥重新生成；旧数据无法再解密，读取时按空数据处理，
-      // 用户重新填一次凭据即可自愈（都是可重填的 Cookie/密码，无永久损失）。
+      // 只在确定性损坏时重建密钥：条目存在但取不出/验签必败（系统迁移、指纹库变更等）。
+      // Keystore 忙、瞬时 IO 故障等一律向上抛——无差别删钥会让已存凭据的密文
+      // 永久不可解（用户被无感知登出），而读取失败可见且可重试。
+      if (!isDeterministicKeyCorruption(error)) {
+        throw error;
+      }
       keyStore.deleteEntry(KEY_ALIAS);
       generateKey();
       return loadKey(keyStore);
     }
+  }
+
+  /** 确定性损坏：密钥已永久失效或条目取不出，重生成是唯一出路。 */
+  private static boolean isDeterministicKeyCorruption(Exception error) {
+    // IllegalStateException 只可能是 loadKey 的「条目存在但取不出 SecretKey」：
+    // containsAlias 已确认条目在，重生成才是唯一出路。
+    return error instanceof javax.crypto.AEADBadTagException
+        || error instanceof android.security.keystore.KeyPermanentlyInvalidatedException
+        || error instanceof java.security.UnrecoverableKeyException
+        || error instanceof IllegalStateException;
   }
 
   private static void generateKey() throws Exception {

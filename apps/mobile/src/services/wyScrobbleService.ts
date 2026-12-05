@@ -1,5 +1,6 @@
 import { getWyCookie } from "./wyAccountService";
 import { postWyWeapi } from "./wyPlaylistService";
+import { logger } from "./logger";
 
 export interface ScrobbleParams {
   songId: string;
@@ -42,7 +43,7 @@ export async function scrobbleWySong(params: ScrobbleParams): Promise<boolean> {
     return res?.code === 200;
   } catch (error) {
     // 静默降级：打点网络错误不向用户弹窗，不阻断正常播放流程
-    console.warn("网易云听歌打点失败 (静默忽略):", error instanceof Error ? error.message : String(error));
+    logger.warn("网易云听歌打点失败 (静默忽略):", error instanceof Error ? error.message : String(error));
     return false;
   }
 }

@@ -1,4 +1,5 @@
-const QR_VERSION = 5;
+// 显式 number：位置表按版本分支，字面量类型 5 会让其它 case 无法比较。
+const QR_VERSION: number = 5;
 const QR_SIZE = QR_VERSION * 4 + 17;
 const QR_DATA_CODEWORDS = 108;
 const QR_EC_CODEWORDS = 26;
@@ -172,6 +173,38 @@ function drawFormatBits(modules: QrMatrix, functionModules: QrMatrix): void {
   setFunctionModule(modules, functionModules, 8, QR_SIZE - 8, true);
 }
 
+/**
+ * 按版本返回校正图形中心坐标集（QR 规范的 alignment position table）。
+ * 位置必须与版本内 finder 中心 {0, size-7} 两两组合，去掉与 finder 重叠的 (0,0) 组合。
+ */
+function getAlignmentPatternCenters(): number[] {
+  switch (QR_VERSION) {
+    case 1: return [];
+    case 2: return [6, 18];
+    case 3: return [6, 22];
+    case 4: return [6, 26];
+    case 5: return [6, 30];
+    case 6: return [6, 34];
+    case 7: return [6, 22, 38];
+    case 8: return [6, 24, 42];
+    case 9: return [6, 26, 46];
+    case 10: return [6, 28, 50];
+    default:
+      throw new Error(`未支持的二维码版本: ${QR_VERSION}`);
+  }
+}
+
+/**
+ * 校正图形的 5x5 区域是否与某个 finder 重叠。finder 只在左上 / 右上 / 左下三个角
+ * （右下没有），因此重叠判定必须按 (col, row) 成对判断，不能按单轴对称推断——
+ * (30,30) 落在右下角，与任何 finder 都不重叠。
+ */
+function overlapsAnyFinder(col: number, row: number): boolean {
+  const nearLow = (value: number) => value <= 8;
+  const nearHigh = (value: number) => value >= QR_SIZE - 9;
+  return (nearLow(col) && nearLow(row)) || (nearHigh(col) && nearLow(row)) || (nearLow(col) && nearHigh(row));
+}
+
 function shouldMask(x: number, y: number): boolean {
   return (x + y) % 2 === 0;
 }
@@ -205,7 +238,17 @@ function buildQrMatrix(text: string): QrMatrix {
   drawFinderPattern(modules, functionModules, 0, 0);
   drawFinderPattern(modules, functionModules, QR_SIZE - 7, 0);
   drawFinderPattern(modules, functionModules, 0, QR_SIZE - 7);
-  drawAlignmentPattern(modules, functionModules, 30, 30);
+  // 校正图形中心 = 位置集 {6, ...} 两两组合，去掉与 finder 重叠的组合。
+  // v1–v6 只剩 (size-7, size-7) 一处——这正是 QR 规范的行为：v2–v6 的另外三个组合
+  // 与 finder 区域重叠，规范规定不绘制，不能按「两两组合画满」处理。
+  // 之前只写死一处调用，改版本时容易漏改；这里按位置表推导，版本提升只需改表。
+  const centers = getAlignmentPatternCenters();
+  for (const row of centers) {
+    for (const col of centers) {
+      if (overlapsAnyFinder(col, row)) continue;
+      drawAlignmentPattern(modules, functionModules, col, row);
+    }
+  }
   drawTimingPatterns(modules, functionModules);
   drawFormatBits(modules, functionModules);
 

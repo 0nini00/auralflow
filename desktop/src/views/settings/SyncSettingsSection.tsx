@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { PlaybackHandoffControls } from '@/components/PlaybackHandoffControls';
-import { CloudSyncRefusalError } from "@lx/core";
+import { CloudSyncRefusalError, CloudUploadConflictError } from "@lx/core";
 import { useCustomSourceStore } from "@/stores/customSourceStore";
 import { updateSettings, useLoadedSettings, type SettingsPatch } from "@/stores/settingsStore";
 import { confirmAction } from "@/components/ui/ConfirmDialog";
@@ -159,8 +159,29 @@ export function SyncSettingsSection() {
   const handleUploadSources = () => {
     void runSync("上传音源", async () => {
       const { uploadSourcesSync } = await import("@/services/webdavSyncService");
-      await uploadSourcesSync();
+      try {
+        await uploadSourcesSync();
+      } catch (e) {
+        if (e instanceof CloudSyncRefusalError && await confirmUploadOverwrite(e)) {
+          await uploadSourcesSync({ force: true });
+          return "已强制上传音源到 WebDAV";
+        }
+        throw e;
+      }
       return "已上传音源到 WebDAV";
+    });
+  };
+
+  /** 上传方向拦截确认：云端较新或无法判定新旧时，用户明确选择后以 force 覆盖。 */
+  const confirmUploadOverwrite = async (e: CloudSyncRefusalError): Promise<boolean> => {
+    const msg = e instanceof Error ? e.message : String(e);
+    return confirmAction({
+      title: e instanceof CloudUploadConflictError ? "云端有其他设备的更新" : "无法确定云端更新状态",
+      message: `${msg}
+
+是否强制上传并覆盖云端？`,
+      confirmLabel: "强制上传",
+      danger: true,
     });
   };
 
@@ -200,7 +221,15 @@ export function SyncSettingsSection() {
   const handleUploadPlaylists = () => {
     void runSync("上传歌单历史", async () => {
       const { uploadPlaylistsSync } = await import("@/services/webdavSyncService");
-      await uploadPlaylistsSync();
+      try {
+        await uploadPlaylistsSync();
+      } catch (e) {
+        if (e instanceof CloudSyncRefusalError && await confirmUploadOverwrite(e)) {
+          await uploadPlaylistsSync({ force: true });
+          return "已强制上传歌单和历史到 WebDAV";
+        }
+        throw e;
+      }
       return "已上传歌单和历史到 WebDAV";
     });
   };

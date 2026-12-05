@@ -136,6 +136,11 @@
   white-space: nowrap;
 }
 
+/* 歌词切换错误提示：与播放提示并列渲染（各自一行），错误行醒目区分 */
+.af-track-notice-error {
+  color: var(--af-danger, #e5484d);
+}
+
 /* 中列：控制在上、进度在下，两者共享同一轴线 */
 .af-player-center {
   display: flex;

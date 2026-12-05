@@ -381,6 +381,58 @@ export async function clearMediaCache(): Promise<MediaCacheStats> {
   return invoke<MediaCacheStats>("clear_media_cache");
 }
 
+// ─── zlib 压缩 / 出站 HTTP 代理 ────────────────────
+
+export type ZlibFormat = "deflate" | "deflate-raw" | "gzip";
+
+/** Rust 侧 zlib_inflate / zlib_deflate（commands/compression.rs），Web API 不可用时的兜底。 */
+export async function zlibInflate(data: number[], format: ZlibFormat): Promise<number[]> {
+  return invoke<number[]>("zlib_inflate", { data, format });
+}
+
+export async function zlibDeflate(data: number[], format: ZlibFormat): Promise<number[]> {
+  return invoke<number[]>("zlib_deflate", { data, format });
+}
+
+/** proxy_http_request 的选项（对应 Rust 的 ProxyRequestOptions，camelCase）。 */
+export interface ProxyHttpRequestOptions {
+  requestId?: string | null;
+  url: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs?: number;
+  maxBytes?: number;
+  /** `text`（默认）或 `base64`：二进制响应必须用 base64。 */
+  responseType?: "text" | "base64";
+}
+
+/** proxy_http_request 的响应（对应 Rust 的 ProxyResponse，camelCase）。 */
+export interface ProxyHttpResponse {
+  status: number;
+  statusText: string;
+  headers: Record<string, string>;
+  body: string;
+}
+
+/**
+ * 运行时可配置目标的出站 HTTP（outbound.rs）：WebDAV / 自定义音源的任意目标
+ * 无法用 plugin-http 的静态白名单表达。SSRF 判定与重定向校验都在 Rust 侧完成。
+ */
+export async function proxyHttpRequest(options: ProxyHttpRequestOptions): Promise<ProxyHttpResponse> {
+  return invoke<ProxyHttpResponse>("proxy_http_request", { options });
+}
+
+/** 请求发出前登记 requestId；若请求最终没带这个 id 发出，条目由 Rust 侧 TTL 清理。 */
+export async function registerProxyHttpRequest(requestId: string): Promise<void> {
+  await invoke<void>("register_proxy_http_request", { requestId });
+}
+
+/** abort 时通知 Rust 侧取消在途请求。 */
+export async function cancelProxyHttpRequest(requestId: string): Promise<void> {
+  await invoke<void>("cancel_proxy_http_request", { requestId });
+}
+
 // ─── 用户数据持久化（B-mid） ────────────────────
 
 /** 用户数据命名空间 */

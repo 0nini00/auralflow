@@ -1,5 +1,5 @@
 import type { MusicInfo } from "../sources/types";
-import type { CustomSourceSourceInfo, CustomSourceUpdateAlert } from "./model";
+import { isAllowedCustomSourceUpdateUrl, type CustomSourceSourceInfo, type CustomSourceUpdateAlert } from "./model";
 
 /**
  * LX 自定义源脚本协议里与宿主无关的部分：能力声明归一化、更新提示校验、
@@ -76,12 +76,7 @@ export function normalizeCustomSourceUpdateAlert(data: unknown): CustomSourceUpd
   const input = data as { log?: unknown; updateUrl?: unknown };
   if (typeof input.log !== "string" || !input.log.trim()) return undefined;
 
-  const updateUrl =
-    typeof input.updateUrl === "string" &&
-    /^https?:\/\//.test(input.updateUrl) &&
-    input.updateUrl.length <= 1024
-      ? input.updateUrl
-      : undefined;
+  const updateUrl = isAllowedCustomSourceUpdateUrl(input.updateUrl) ? input.updateUrl : undefined;
 
   return {
     log: input.log.length > 1024 ? `${input.log.slice(0, 1024)}...` : input.log,

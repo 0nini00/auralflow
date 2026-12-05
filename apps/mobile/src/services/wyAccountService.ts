@@ -3,6 +3,8 @@ import { fetchWithTimeout, isTimeoutError } from "@/utils/fetchWithTimeout";
 import { weapi } from "@/services/weapi";
 import { getSecureItem, removeSecureItem, setSecureItem } from "@/services/secureStorageService";
 import { migrateLegacySecret } from "@/services/secureStorageMigrationModel";
+import { clearNeteaseWebLoginCookie } from "@/services/webLoginCookieCleaner";
+import { logger } from "@/services/logger";
 import {
   WyAuthExpiredError,
   buildWyWeapiRequest,
@@ -27,6 +29,8 @@ export interface WyUserInfo {
 interface WyLoginStatus {
   isLoggedIn: boolean;
   user: WyUserInfo | null;
+  /** 仅登出操作给出：内置 WebView 里的网易云 Cookie 是否也清掉了。 */
+  webCookieCleared?: boolean;
 }
 
 export type WyAccountRequest<T> = Promise<T> & {
@@ -138,13 +142,26 @@ async function removeWyAccount(): Promise<void> {
   await AsyncStorage.multiRemove([WY_COOKIE_KEY, WY_USER_KEY]);
 }
 
-/** 退出立刻更换世代；已排队的清除先于后续登录提交完成。 */
-export function clearWyAccount(): WyAccountRequest<void> {
+/**
+ * 退出账号（立刻更换世代；已排队的清除先于后续登录提交完成），
+ * 并清掉内置 WebView 里网易云的 Cookie。
+ *
+ * 安全存储与 AsyncStorage 里的 Cookie 被删掉后，WebView 的 CookieManager 仍持有 MUSIC_U：
+ * 不一并清除，下次打开网页登录弹层时轮询会读到旧 Cookie 并静默重新登录。
+ * 返回 false 表示当前 APK 的 WebLoginModule 不支持清除（或实现未注入）——账号已退出，
+ * 但网页登录弹层仍可能自动登录回刚退出的账号，调用方要据此提示用户。
+ */
+export function clearWyAccountAndWebCookie(): WyAccountRequest<boolean> {
   const request = startAccountOperation("logout", async () => {
     await withAccountStorage(removeWyAccount);
-    return { isLoggedIn: false, user: null };
+    // 与账号存储同属一次退出操作；CookieManager 清除失败不阻止退出，只影响返回值。
+    const webCookieCleared = await clearNeteaseWebLoginCookie().catch((error: unknown) => {
+      logger.warn("[账号] 清除网页登录 Cookie 失败", error);
+      return false;
+    });
+    return { isLoggedIn: false, user: null, webCookieCleared };
   });
-  return mapAccountRequest(request, () => undefined);
+  return mapAccountRequest(request, (status) => status.webCookieCleared === true);
 }
 
 function parseWyUserFromAccountResponse(data: any): WyUserInfo | null {

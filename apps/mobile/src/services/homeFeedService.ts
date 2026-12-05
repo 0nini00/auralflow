@@ -51,11 +51,18 @@ function toFeedError(error: unknown): HomeFeedError {
   };
 }
 
+/** 单个分区的加载结果；degraded 存在表示发生了可感知的降级（如推荐源失败回退公开列表）。 */
+interface SectionLoadResult<K extends HomeFeedSectionId> {
+  items: HomeSectionItems[K];
+  degraded?: { fallbackReason: string };
+}
+
 function readySection<K extends HomeFeedSectionId>(
   kind: K,
   items: HomeSectionItems[K],
+  degraded?: SectionLoadResult<K>["degraded"],
 ): HomeFeedSectionById<K> {
-  return {
+  const section: HomeFeedSectionById<K> = {
     id: kind,
     kind,
     title: HOME_FEED_SECTION_TITLES[kind],
@@ -64,6 +71,10 @@ function readySection<K extends HomeFeedSectionId>(
     error: null,
     updatedAt: Date.now(),
   };
+  if (!degraded) return section;
+  // degraded/fallbackReason 不在 HomeSectionBase 里（homeFeedModels 为共享校验模型，
+  // 附加字段不影响 isHomeFeedSection 校验与缓存往返），用展开透传给 store 与 UI。
+  return { ...section, degraded: true, fallbackReason: degraded.fallbackReason };
 }
 
 function errorSection<K extends HomeFeedSectionId>(
@@ -91,39 +102,43 @@ function errorSection<K extends HomeFeedSectionId>(
  *
  * 与桌面端对齐的实测结论（`hasTaste` 两端都是 false）：这个接口返回的是服务端
  * 轮换的推荐池，**每次请求会换一批**，所以「同一天两端看到的歌单不同」属于正常现象，
- * 不是哪一端掉到了公开兜底。（回退分支真的触发时，`homeFeedStore` 会把该分区标成
- * error 并在首页给出重试入口，不会静默换源。）
+ * 不是哪一端掉到了公开兜底。已登录却落到公开兜底时，结果带 `degraded` 标记
+ * （见 SectionLoadResult），store 与首页据此提示「已降级为公开热门」——不静默换源。
  */
-async function fetchRecommendedPlaylists(context: HomeFeedContext): Promise<WyPlaylistInfo[]> {
+async function fetchRecommendedPlaylists(context: HomeFeedContext): Promise<SectionLoadResult<"recommendedPlaylists">> {
   if (context.isLoggedIn) {
     try {
       const mix = await fetchWyPersonalizedPlaylistMix(SECTION_LIMITS.recommendedPlaylists);
-      if (mix.length > 0) return mix;
+      if (mix.length > 0) return { items: mix };
     } catch {
       // 继续尝试下一个来源
     }
     try {
       const daily = await getPersonalizedRecommendedPlaylists(SECTION_LIMITS.recommendedPlaylists);
-      if (daily.length > 0) return daily;
+      if (daily.length > 0) return { items: daily };
     } catch {
       // 回退公开列表
     }
   }
   // 公开兜底按「最新」排序，不取随机偏移：新歌单持续产生，这一页天然会变。
-  return getPublicRecommendedPlaylists(SECTION_LIMITS.recommendedPlaylists, 0);
+  // 已登录却走到这里说明个性化来源全失败，带降级标记让 store/UI 能提示「已降级为公开热门」。
+  const items = await getPublicRecommendedPlaylists(SECTION_LIMITS.recommendedPlaylists, 0);
+  return context.isLoggedIn
+    ? { items, degraded: { fallbackReason: "个性化推荐不可用，已降级为公开热门歌单" } }
+    : { items };
 }
 
 const SECTION_LOADERS: {
-  [K in HomeFeedSectionId]: (context: HomeFeedContext) => Promise<HomeSectionItems[K]>;
+  [K in HomeFeedSectionId]: (context: HomeFeedContext) => Promise<SectionLoadResult<K>>;
 } = {
   recommendedPlaylists: fetchRecommendedPlaylists,
   dailySongs: async (context) => {
-    if (!context.isLoggedIn) return [];
+    if (!context.isLoggedIn) return { items: [] };
     const result = await fetchDailyRecommendedSongs();
-    return result.songs.slice(0, SECTION_LIMITS.dailySongs);
+    return { items: result.songs.slice(0, SECTION_LIMITS.dailySongs) };
   },
-  newSongs: () => getNewSongs(SECTION_LIMITS.newSongs),
-  newAlbums: () => getNewAlbums(SECTION_LIMITS.newAlbums),
+  newSongs: async () => ({ items: await getNewSongs(SECTION_LIMITS.newSongs) }),
+  newAlbums: async () => ({ items: await getNewAlbums(SECTION_LIMITS.newAlbums) }),
 };
 
 export async function fetchHomeFeedSection<K extends HomeFeedSectionId>(
@@ -131,7 +146,8 @@ export async function fetchHomeFeedSection<K extends HomeFeedSectionId>(
   context: HomeFeedContext,
 ): Promise<HomeFeedSectionById<K>> {
   try {
-    return readySection(id, await SECTION_LOADERS[id](context));
+    const result = await SECTION_LOADERS[id](context);
+    return readySection(id, result.items, result.degraded);
   } catch (error) {
     return errorSection(id, error);
   }

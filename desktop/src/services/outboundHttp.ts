@@ -1,4 +1,9 @@
-import { invoke } from "@tauri-apps/api/core";
+import {
+  cancelProxyHttpRequest,
+  proxyHttpRequest,
+  registerProxyHttpRequest,
+  type ProxyHttpResponse,
+} from "@lx/tauri-bridge";
 import { throwIfAborted } from './playback/cancellation';
 
 /**
@@ -40,41 +45,32 @@ export interface OutboundResponse {
   base64: () => string;
 }
 
-interface ProxyResponsePayload {
-  status: number;
-  statusText: string;
-  headers: Record<string, string>;
-  body: string;
-}
-
 export async function outboundRequest(
   url: string,
   init: OutboundRequestInit = {},
 ): Promise<OutboundResponse> {
   throwIfAborted(init.signal);
   const requestId = init.signal ? crypto.randomUUID() : undefined;
-  if (requestId) await invoke('register_proxy_http_request', { requestId });
+  if (requestId) await registerProxyHttpRequest(requestId);
   let cancelTask: Promise<void> | undefined;
   const abort = () => {
-    cancelTask = invoke<void>('cancel_proxy_http_request', { requestId });
+    cancelTask = cancelProxyHttpRequest(requestId!);
     // 保留错误并在 finally 上抛，同时避免 IPC 返回前出现未处理拒绝。
     void cancelTask.catch(() => undefined);
   };
   if (init.signal?.aborted) abort();
   else init.signal?.addEventListener('abort', abort, { once: true });
-  let payload: ProxyResponsePayload;
+  let payload: ProxyHttpResponse;
   try {
-    payload = await invoke<ProxyResponsePayload>("proxy_http_request", {
-      options: {
-        requestId,
-        url,
-        method: init.method ?? "GET",
-        headers: init.headers,
-        body: init.body,
-        timeoutMs: init.timeoutMs,
-        maxBytes: init.maxBytes,
-        responseType: init.responseType,
-      },
+    payload = await proxyHttpRequest({
+      requestId,
+      url,
+      method: init.method ?? "GET",
+      headers: init.headers,
+      body: init.body,
+      timeoutMs: init.timeoutMs,
+      maxBytes: init.maxBytes,
+      responseType: init.responseType,
     });
     throwIfAborted(init.signal);
   } catch (error) {

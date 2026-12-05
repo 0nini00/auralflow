@@ -62,6 +62,9 @@ function createNativeCrypto({ corruptAes = false } = {}) {
 function loadWeapi(cryptoModule, jsFallback) {
   const load = createLoader({
     "react-native": { NativeModules: cryptoModule ? { CryptoModule: cryptoModule } : {} },
+    // weapi 现在经 logger 落盘回退告警；logger 的 RNFS 依赖在测试里只用于日志，
+    // 这里以空实现顶住模块加载。
+    "react-native-fs": { DocumentDirectoryPath: "/tmp/mock", exists: async () => false },
     "./weapiJs": { weapi: jsFallback },
   });
   return load("src/services/weapi.ts");

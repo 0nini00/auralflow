@@ -262,11 +262,20 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => {
     if (!matchesAccount()) return { ok: false, error: "网易云账号已变更，请重新加载歌单" };
     const requestId = playlistListRequestGate.begin();
     const isCurrent = () => playlistListRequestGate.isCurrent(requestId) && matchesAccount();
+    // 写入基线：用于检测网络等待期间 mergeFromSync 是否改过列表
+    const baseline = get().playlists;
     set({ playlistsLoading: true, playlistsError: null });
     try {
       const playlists = await getUserPlaylists(userId);
       if (!isCurrent()) return { ok: false, error: "歌单请求已失效，请重试" };
-      set({ playlists });
+      // 网络等待不能入队，但列表写入必须与 mergeFromSync 共用串行边界：
+      // fetch 的写入在网络返回后才入队，合并可能已先执行，整体 set 会把合并结果覆盖掉。
+      // 期间列表被同步改过（引用变化）时改为按 id 合并，两侧数据都不丢。
+      await enqueue(async () => {
+        if (!isCurrent()) return;
+        const current = get().playlists;
+        set({ playlists: current === baseline ? playlists : mergeWebdavCloudPlaylists(current, playlists) });
+      });
       return { ok: true };
     } catch (error) {
       const message = error instanceof Error ? error.message : "获取歌单失败";
@@ -529,6 +538,11 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => {
     });
   }),
   replaceAllFromSync: (playlists) => {
+    // 同步整体覆盖歌单列表后，在途的详情请求已失去归属对象：
+    // 不失效的话慢请求返回会把已清除的旧详情重新写回（与 removeWyPlaylistReference 同一语义）。
+    playlistListRequestGate.invalidate();
+    playlistDetailRequestGate.invalidate();
+    detailTarget = null;
     set({
       playlists,
       currentPlaylist: null,

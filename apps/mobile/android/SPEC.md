@@ -16,7 +16,7 @@ Android 原生层（`apps/mobile/android/app/src/main/java/cn/chenle/auralflow/m
 - **安全存储与加密**：`SecureStorageModule`（Keystore AES-256-GCM）与 `CryptoModule`（原生 weapi：AES-CBC + RSA NoPadding）。凭据加密是原生独有的——桌面端用 Windows DPAPI。
 - **脚本运行时**：`lx_bridge`（`assets/lx_bridge/`）——隐藏 WebView 沙箱执行 LX 脚本。Hermes 不支持 `new Function`，这是移动端唯一可行的执行环境。
 
-其余模块提供单点能力：`ApkInstallerModule`、`CustomSourceFilePickerModule`、`OrientationModule`、`WakeLockModule`、`BatteryOptimizationModule`（后台保活与电池豁免）。`apply-track-player-patch.js` 在 `postinstall` 期给 RNTP 的 `MusicService` 打补丁，补上通知栏歌词按钮。
+其余模块提供单点能力：`ApkInstallerModule`、`CustomSourceFilePickerModule`、`OrientationModule`、`BatteryOptimizationModule`（后台保活与电池豁免）。`apply-track-player-patch.js` 在 `postinstall` 期给 RNTP 的 `MusicService` 打补丁，补上通知栏歌词按钮。
 
 系统媒体卡片与普通通知共用 `android/track-player/` 中的 `LyricMediaSessionAction`。Android 13 起的展开媒体控件通过既有 `MediaSessionConnector` 发布歌词自定义动作，紧随上一首、播放/暂停、下一首；图标与文案读取原生悬浮窗状态。KotlinAudio v2.1.0 未公开连接器扩展入口，适配器只访问 `NotificationManager.mediaSessionConnector` 与 `MediaSessionConnector.customActionProviders`，保留已有动作和媒体回调；相应字段由 ProGuard 保留，升级依赖必须复核字段契约并编译验证。按钮位置最终由系统媒体界面决定。
 
@@ -31,7 +31,7 @@ Android 原生层（`apps/mobile/android/app/src/main/java/cn/chenle/auralflow/m
 - 不依赖 `@lx/core`，也不参与任何业务规则判定——原生只提供能力，不决定「播哪首歌」或「用哪个音源」；两者都在 JS 侧。
 - 不实现音效链（均衡器 / 混响 / 声像 / 变调）——该能力已随 `SoundEffectModule` 移除，且明确不重新引入。
 
-**接通方式**：JS 侧通过 service 边界经 `NativeModules` 触达原生——`fileDownloadCommit`、`localMusicService`、`secureStorageService`、`customSourceFilePicker`、`orientationService`、`lyricOverlayService`、`apkInstallService`、`backgroundPlaybackService`、`weapi`（`wakeLockService` 已删除：RNTP 原生 HeadlessJsTaskService 本就持有服务级 WakeLock，不叠加临时锁，`WakeLockModule` 因此当前没有 JS 入口；`imagePickerService` 与 `ImagePickerModule` 已删除：本地曲封面不再接受从相册指定，只来自内嵌标签与同目录旁挂图）。新增原生能力要同时改这两侧。**注意注册名不一定等于类名**：`NativeModules.AuralFlowOrientation` 对应的是类 `OrientationModule`——按类名取不到时去查 `getName()`。
+**接通方式**：JS 侧通过 service 边界经 `NativeModules` 触达原生——`fileDownloadCommit`、`localMusicService`、`secureStorageService`、`customSourceFilePicker`、`orientationService`、`lyricOverlayService`、`apkInstallService`、`backgroundPlaybackService`、`weapi`（`wakeLockService` 与 `WakeLockModule` 已删除：RNTP 原生 HeadlessJsTaskService 本就持有服务级 WakeLock，不叠加临时锁，模块从未有 JS 入口；`imagePickerService` 与 `ImagePickerModule` 已删除：本地曲封面不再接受从相册指定，只来自内嵌标签与同目录旁挂图）。新增原生能力要同时改这两侧。**注意注册名不一定等于类名**：`NativeModules.AuralFlowOrientation` 对应的是类 `OrientationModule`——按类名取不到时去查 `getName()`。
 
 **权限边界**（`AndroidManifest.xml`，共 11 条）：INTERNET / SYSTEM_ALERT_WINDOW / WAKE_LOCK / VIBRATE / FOREGROUND_SERVICE / FOREGROUND_SERVICE_MEDIA_PLAYBACK / POST_NOTIFICATIONS / REQUEST_IGNORE_BATTERY_OPTIMIZATIONS（`BatteryOptimizationModule`）/ REQUEST_INSTALL_PACKAGES（`ApkInstallerModule`）/ READ_EXTERNAL_STORAGE（`maxSdkVersion="32"`）/ READ_MEDIA_AUDIO。**无 RECORD_AUDIO**。
 
