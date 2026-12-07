@@ -675,12 +675,18 @@
 }
 
 .af-np-lyrics {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  touch-action: none;
   padding: 4px 18px 20px;
   scrollbar-width: thin;
   scrollbar-color: var(--af-border-primary) transparent;
+}
+
+.af-np-lyrics.af-user-scrolling {
+  user-select: none;
 }
 
 .af-np-lyric {

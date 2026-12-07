@@ -4,6 +4,7 @@ import { usePlayerStore } from "@/stores/playerStore";
 import { removeQueueItem } from "@/services/queueEditing";
 import { useUiStore } from "@/stores/uiStore";
 import { useLyrics } from "@/hooks/useLyrics";
+import { useLyricAutoScroll } from "@/hooks/useLyricAutoScroll";
 import { coverSrc, NP_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE } from "@/utils/imageReferrerPolicy";
 import { DownloadQualityButton } from "@/components/DownloadQualityButton";
 import { SongAddMenuButton } from "@/components/SongAddMenuButton";
@@ -151,18 +152,37 @@ function QueueList() {
 function LyricsPane() {
   const current = usePlayerStore((s) => s.current);
   const progress = usePlayerStore((s) => s.progress);
+  const isPlaying = usePlayerStore((s) => s.status === "playing");
   const { lyrics, currentLine, isLoading } = useLyrics(current, progress);
+  const contentKey = `${current?.source}:${current?.id}:${lyrics.length}:${lyrics[0]?.time}:${lyrics[lyrics.length - 1]?.time}`;
+  const bindings = useLyricAutoScroll<HTMLParagraphElement>({
+    currentLineIndex: currentLine,
+    contentKey,
+    layoutKey: contentKey,
+    isPlaying,
+  });
 
   if (!current) return <div className="af-np-hint">还没有正在播放的歌曲</div>;
   if (isLoading && lyrics.length === 0) return <div className="af-np-hint">正在加载歌词…</div>;
   if (lyrics.length === 0) return <div className="af-np-hint">这首歌没有歌词</div>;
 
   return (
-    <div className="af-np-lyrics">
+    <div
+      ref={bindings.containerRef}
+      className="af-np-lyrics"
+      onWheel={bindings.onWheel}
+      onPointerDown={bindings.onPointerDown}
+      onPointerMove={bindings.onPointerMove}
+      onPointerUp={bindings.onPointerUp}
+      onPointerCancel={bindings.onPointerCancel}
+      aria-label="正在播放歌词"
+    >
       {lyrics.map((line, index) => (
         <p
           key={`${line.time}-${index}`}
+          ref={bindings.setLineRef(index)}
           className={`af-np-lyric ${index === currentLine ? "af-active" : ""}`}
+          aria-current={index === currentLine ? "true" : undefined}
         >
           {line.text || "♪"}
         </p>

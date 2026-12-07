@@ -22,9 +22,9 @@ interface UseLyricAutoScrollOptions {
   isPlaying: boolean;
 }
 
-interface LyricAutoScrollBindings {
+interface LyricAutoScrollBindings<TLineElement extends HTMLElement> {
   containerRef: RefObject<HTMLDivElement>;
-  setLineRef: (index: number) => RefCallback<HTMLDivElement>;
+  setLineRef: (index: number) => RefCallback<TLineElement>;
   onWheel: WheelEventHandler<HTMLDivElement>;
   onPointerDown: PointerEventHandler<HTMLDivElement>;
   onPointerMove: PointerEventHandler<HTMLDivElement>;
@@ -38,20 +38,20 @@ function easeInOutQuad(progress: number): number {
     : 1 - Math.pow(-2 * progress + 2, 2) / 2;
 }
 
-export function useLyricAutoScroll({
+export function useLyricAutoScroll<TLineElement extends HTMLElement = HTMLDivElement>({
   currentLineIndex,
   contentKey,
   layoutKey,
   isPlaying,
-}: UseLyricAutoScrollOptions): LyricAutoScrollBindings {
+}: UseLyricAutoScrollOptions): LyricAutoScrollBindings<TLineElement> {
   const containerRef = useRef<HTMLDivElement>(null);
-  const lineRegistryRef = useRef<ReturnType<typeof createLyricLineRefRegistry<HTMLDivElement>> | null>(null);
+  const lineRegistryRef = useRef<ReturnType<typeof createLyricLineRefRegistry<TLineElement>> | null>(null);
   const isPlayingRef = useRef(isPlaying);
   // contentKey 切换时只做一次重锚定，读的是「当前」行而不是切换前闭包里的值；
   // 把行号放进依赖会让每次行变化都重置一次滚动，和下面专门处理行变化的 effect 打架。
   const currentLineIndexRef = useRef(currentLineIndex);
   if (!lineRegistryRef.current) {
-    lineRegistryRef.current = createLyricLineRefRegistry<HTMLDivElement>();
+    lineRegistryRef.current = createLyricLineRefRegistry<TLineElement>();
   }
   isPlayingRef.current = isPlaying;
   currentLineIndexRef.current = currentLineIndex;
@@ -104,14 +104,21 @@ export function useLyricAutoScroll({
   }, [cancelAnimation]);
 
   scrollDriverRef.current = scrollToIndex;
-  if (!controllerRef.current) {
-    controllerRef.current = createLyricAutoScrollController({
+  useEffect(() => {
+    // 与定位 effect 同步创建和销毁，StrictMode 重放时也必须有可用的控制器。
+    const controller = createLyricAutoScrollController({
       scroll: (command) => scrollDriverRef.current(command),
       canResume: () => isPlayingRef.current,
     });
-  }
+    controllerRef.current = controller;
+    return () => {
+      cancelAnimation();
+      controller.dispose();
+      controllerRef.current = null;
+    };
+  }, [cancelAnimation]);
 
-  const setLineRef = useCallback((index: number): RefCallback<HTMLDivElement> => {
+  const setLineRef = useCallback((index: number): RefCallback<TLineElement> => {
     return lineRegistryRef.current!.getRef(index);
   }, []);
 
@@ -153,14 +160,6 @@ export function useLyricAutoScroll({
     observer.observe(container);
     return () => observer.disconnect();
   }, [contentKey]);
-
-  useEffect(() => {
-    return () => {
-      cancelAnimation();
-      controllerRef.current?.dispose();
-      controllerRef.current = null;
-    };
-  }, [cancelAnimation]);
 
   const beginUserScroll = useCallback(() => {
     cancelAnimation();
