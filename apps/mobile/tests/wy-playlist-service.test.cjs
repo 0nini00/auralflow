@@ -4,18 +4,24 @@ const { createLoader } = require("./helpers/loadTs.cjs");
 
 const COOKIE = "MUSIC_U=FAKE_SESSION; __csrf=FAKE_CSRF; os=android";
 const RISK_MESSAGE = "检测到您的网络环境存在风险，请稍后再试";
+const snapshot = (ids) => ({ code: 200, playlist: { id: 42, trackIds: ids.map((id) => ({ id })) } });
 
 function setup(responses, cookie = COOKIE) {
   const requests = [];
   const payloads = [];
-  const warnings = [];
   const load = createLoader({
     "./wyAccountService": { getWyCookie: async () => cookie },
-    "./logger": { logger: { warn: (...args) => warnings.push(args) } },
+    "./logger": { logger: { warn: () => {} } },
     "@/services/weapi": {
       weapi: async (payload) => {
         payloads.push(payload);
         return { params: "encrypted+params", encSecKey: "test-key" };
+      },
+    },
+    "./wyEapi": {
+      eapiEncrypt: (_path, payload) => {
+        payloads.push(payload);
+        return "encrypted+params";
       },
     },
     "@/utils/fetchWithTimeout": {
@@ -29,38 +35,50 @@ function setup(responses, cookie = COOKIE) {
       },
     },
   });
-  return { api: load("src/services/wyPlaylistService.ts"), requests, payloads, warnings };
+  return { api: load("src/services/wyPlaylistService.ts"), requests, payloads };
 }
 
 for (const [method, op] of [["addPlaylistTracks", "add"], ["removePlaylistTracks", "del"]]) {
   for (const cookie of [COOKIE, "MUSIC_U=FAKE_SESSION; __csrf=FAKE_CSRF"]) {
-    test(`${method} 发送当前登录会话的原始 Cookie：${cookie.includes("os=") ? "已有 os" : "无 os"}`, async () => {
-      const h = setup([{ code: 200 }], cookie);
-      await h.api[method]("playlist-1", ["song-1", "song-2"]);
-      assert.equal(h.requests.length, 1);
-      assert.equal(h.requests[0].url, "https://music.163.com/weapi/playlist/manipulate/tracks");
+    test(`${method} 客户端写入和远端确认沿用同一登录身份：${cookie.includes("os=") ? "已有 os" : "无 os"}`, async () => {
+      const confirmed = op === "add" ? ["17", "18"] : [];
+      const h = setup([{ code: 200 }, snapshot(confirmed)], cookie);
+      assert.deepEqual(await h.api[method]("42", ["17", "18"]), confirmed);
+      assert.equal(h.requests.length, 2);
+      assert.equal(h.requests[0].url, "https://interface.music.163.com/eapi/playlist/manipulate/tracks");
+      assert.equal(h.requests[1].url, "https://interface.music.163.com/eapi/v6/playlist/detail");
       assert.equal(h.requests[0].method, "POST");
-      assert.equal(h.requests[0].headers.Cookie, cookie);
+      for (let i = 0; i < 2; i++) {
+        assert.match(h.requests[i].headers.Cookie, /MUSIC_U=FAKE_SESSION/);
+        assert.equal(h.payloads[i].header.MUSIC_U, "FAKE_SESSION");
+        assert.equal(h.payloads[i].header.__csrf, "FAKE_CSRF");
+        assert.equal(h.payloads[i].header.os, cookie.includes("os=") ? "android" : "pc");
+      }
       assert.equal(h.requests[0].headers["Content-Type"], "application/x-www-form-urlencoded");
       assert.deepEqual(Object.fromEntries(new URLSearchParams(h.requests[0].body)), {
-        params: "encrypted+params", encSecKey: "test-key",
+        params: "encrypted+params",
       });
-      assert.deepEqual(h.payloads, [{
-        op, pid: "playlist-1", trackIds: '["song-1","song-2"]', imme: "true", csrf_token: "FAKE_CSRF",
-      }]);
+      const { header: _header, ...payload } = h.payloads[0];
+      assert.deepEqual(payload, { op, pid: "42", trackIds: '["17","18"]', imme: "true", e_r: false });
     });
   }
 }
 
 test("添加歌曲的 512 兼容重试沿用同一登录会话并仅重复一次歌曲 ID", async () => {
-  const h = setup([{ code: 512 }, { code: 201 }]);
-  await h.api.addPlaylistTracks("playlist-1", ["song-1", "song-2"]);
-  assert.equal(h.requests.length, 2);
-  assert.deepEqual(h.requests.map((request) => request.headers.Cookie), [COOKIE, COOKIE]);
-  assert.deepEqual(h.payloads.map((payload) => JSON.parse(payload.trackIds)), [
-    ["song-1", "song-2"], ["song-1", "song-2", "song-1", "song-2"],
+  const h = setup([{ code: 512 }, { code: 201 }, snapshot([17, 18])]);
+  assert.deepEqual(await h.api.addPlaylistTracks("42", ["17", "18"]), ["17", "18"]);
+  assert.equal(h.requests.length, 3);
+  assert.ok(h.payloads.every((payload) => payload.header.MUSIC_U === "FAKE_SESSION"));
+  assert.deepEqual(h.payloads.slice(0, 2).map((payload) => JSON.parse(payload.trackIds)), [
+    ["17", "18"], ["17", "18", "17", "18"],
   ]);
-  assert.ok(h.payloads.every((payload) => payload.op === "add" && payload.csrf_token === "FAKE_CSRF"));
+  assert.ok(h.payloads.slice(0, 2).every((payload) => payload.op === "add" && payload.header.__csrf === "FAKE_CSRF"));
+});
+
+test("接口返回成功但服务器列表仍没有歌曲时，拒绝发布本地添加结果", async () => {
+  const h = setup([{ code: 200 }, snapshot([])]);
+  await assert.rejects(h.api.addPlaylistTracks("42", ["17"]), /未确认添加/);
+  assert.equal(h.requests.length, 2);
 });
 
 for (const subscribe of [true, false]) {
@@ -98,54 +116,53 @@ for (const method of ["subscribePlaylist", "deleteWyPlaylist"]) {
 for (const method of ["addPlaylistTracks", "removePlaylistTracks"]) {
   test(`${method} 原样报告服务端风控且不自动重试`, async () => {
     const h = setup([{ code: 405, message: RISK_MESSAGE }]);
-    await assert.rejects(h.api[method]("playlist-1", ["song-1"]), { message: RISK_MESSAGE });
+    await assert.rejects(h.api[method]("42", ["17"]), { message: RISK_MESSAGE });
     assert.equal(h.requests.length, 1);
   });
 }
 
 test("删除歌曲收到 512 时直接失败，不执行添加专用的兼容重试", async () => {
   const h = setup([{ code: 512, message: "删除失败" }]);
-  await assert.rejects(h.api.removePlaylistTracks("playlist-1", ["song-1"]), { message: "删除失败" });
+  await assert.rejects(h.api.removePlaylistTracks("42", ["17"]), { message: "删除失败" });
   assert.equal(h.requests.length, 1);
 });
 
 test("添加歌曲兼容重试仍被风控拒绝时保留失败", async () => {
   const h = setup([{ code: 512 }, { code: 405, message: RISK_MESSAGE }]);
-  await assert.rejects(h.api.addPlaylistTracks("playlist-1", ["song-1"]), { message: RISK_MESSAGE });
+  await assert.rejects(h.api.addPlaylistTracks("42", ["17"]), { message: RISK_MESSAGE });
   assert.equal(h.requests.length, 2);
 });
 
 test("301 保留登录过期错误类型且不重试", async () => {
   const h = setup([{ code: 301 }]);
-  await assert.rejects(h.api.addPlaylistTracks("playlist-1", ["song-1"]), {
+  await assert.rejects(h.api.addPlaylistTracks("42", ["17"]), {
     name: "WyAuthExpiredError", message: "网易云登录已过期，请重新登录",
   });
   assert.equal(h.requests.length, 1);
 });
 
-test("加歌被拒时只记录 HTTP 状态、业务码与校验字段是否存在", async () => {
-  const h = setup([Response.json({ code: 405, message: RISK_MESSAGE }, { status: 403 })], "MUSIC_U=PRIVATE_SESSION");
-  await assert.rejects(h.api.addPlaylistTracks("private-playlist", ["private-song"]), { message: RISK_MESSAGE });
-  assert.deepEqual(h.warnings, [["[网易云歌单] 曲目写入未获确认", { httpStatus: 403, code: 405, hasCsrf: false }]]);
+test("HTTP 拒绝不能因为响应体含成功码而变成本地成功", async () => {
+  const h = setup([Response.json({ code: 200, message: RISK_MESSAGE }, { status: 403 })], "MUSIC_U=PRIVATE_SESSION");
+  await assert.rejects(h.api.addPlaylistTracks("42", ["17"]), { message: RISK_MESSAGE });
   assert.equal(h.requests.length, 1);
 });
 
 test("HTTP 风控失败原样报告服务端消息", async () => {
   const h = setup([Response.json({ code: 403, message: RISK_MESSAGE }, { status: 403 })]);
-  await assert.rejects(h.api.addPlaylistTracks("playlist-1", ["song-1"]), { message: RISK_MESSAGE });
+  await assert.rejects(h.api.addPlaylistTracks("42", ["17"]), { message: RISK_MESSAGE });
   assert.equal(h.requests.length, 1);
 });
 
 test("网络异常保持原错误对象且不重试", async () => {
   const error = new Error("网络请求中断");
   const h = setup([error]);
-  await assert.rejects(h.api.addPlaylistTracks("playlist-1", ["song-1"]), (actual) => actual === error);
+  await assert.rejects(h.api.addPlaylistTracks("42", ["17"]), (actual) => actual === error);
   assert.equal(h.requests.length, 1);
 });
 
 test("非 JSON 响应明确失败且不重试", async () => {
   const h = setup([new Response("<html>blocked</html>")]);
-  await assert.rejects(h.api.addPlaylistTracks("playlist-1", ["song-1"]), /网易云返回异常响应/);
+  await assert.rejects(h.api.addPlaylistTracks("42", ["17"]), /非 JSON 响应/);
   assert.equal(h.requests.length, 1);
 });
 

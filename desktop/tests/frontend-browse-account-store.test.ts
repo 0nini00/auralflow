@@ -21,7 +21,7 @@ function deferred<T>() {
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-const song = (name: string): MusicInfo => ({ id: 'track', source: 'wy', name, singer: 'Artist', interval: 100 } as MusicInfo);
+const song = (name: string, id = 'track'): MusicInfo => ({ id, source: 'wy', name, singer: 'Artist', interval: 100 } as MusicInfo);
 const account = (uid: string) => ({ uid, nickname: uid });
 const lists = (uid: string, subscribed = false) => [{
   id: 'shared', name: `${uid}-playlist`, author: uid, trackCount: 5, subscribed,
@@ -46,10 +46,114 @@ beforeEach(async () => {
   await store().logout();
   vi.clearAllMocks();
   api.check.mockReset(); api.lists.mockReset(); api.songs.mockReset();
-  api.add.mockReset().mockResolvedValue(undefined);
-  api.remove.mockReset().mockResolvedValue(undefined);
+  api.add.mockReset().mockResolvedValue(['track']);
+  api.remove.mockReset().mockResolvedValue([]);
   api.subscribe.mockReset().mockResolvedValue(undefined);
   api.deletePlaylist.mockReset().mockResolvedValue(undefined);
+});
+
+describe('网易云曲目写后快照', () => {
+  it.each(['add', 'remove'] as const)('%s 使用远端全集计数与排序，重复操作不累加也不伪造歌曲', async (operation) => {
+    await login('A');
+    const first = song('First', 'first'), last = song('Last', 'last'), stale = song('Stale', 'stale');
+    const changed = song('Changed');
+    api.songs.mockResolvedValueOnce([first, stale, changed, last]);
+    await store().getPlaylistSongs('shared');
+    const trackIds = operation === 'add' ? ['last', 'unknown', 'track', 'first'] : ['last', 'unknown', 'first'];
+    (operation === 'add' ? api.add : api.remove).mockResolvedValue(trackIds);
+    const mutate = () => operation === 'add'
+      ? store().addTracks('shared', [changed, changed]) : store().removeTracks('shared', [changed]);
+    await mutate(); await mutate();
+    expect(store().playlists[0].trackCount).toBe(trackIds.length);
+    expect(await store().getPlaylistSongs('shared')).toEqual(operation === 'add' ? [last, changed, first] : [last, first]);
+    expect(api.songs).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['add', 'remove'] as const)('%s 核验失败不修改缓存或计数', async (operation) => {
+    await login('A');
+    const cached = [song('Cached')];
+    api.songs.mockResolvedValueOnce(cached);
+    await store().getPlaylistSongs('shared');
+    (operation === 'add' ? api.add : api.remove).mockRejectedValueOnce(new Error('远端歌曲未确认'));
+    const mutation = operation === 'add' ? store().addTracks('shared', cached) : store().removeTracks('shared', cached);
+    await expect(mutation).rejects.toThrow('远端歌曲未确认');
+    expect(store().playlists).toEqual(lists('A'));
+    expect(await store().getPlaylistSongs('shared')).toEqual(cached);
+  });
+
+  it.each([
+    ['add', 'success'], ['add', 'failure'], ['remove', 'success'], ['remove', 'failure'],
+  ] as const)('%s 使旧详情 %s 失效，旧 Promise 只能取得最新请求的曲目', async (operation, outcome) => {
+    await login('A');
+    const old = deferred<MusicInfo[]>(), fresh = deferred<MusicInfo[]>();
+    api.songs.mockImplementationOnce(() => old.promise).mockImplementationOnce(() => fresh.promise);
+    const oldRequest = store().getPlaylistSongs('shared');
+    const confirmed = [song('Confirmed', 'confirmed')];
+    (operation === 'add' ? api.add : api.remove).mockResolvedValueOnce(['confirmed']);
+    if (operation === 'add') await store().addTracks('shared', confirmed);
+    else await store().removeTracks('shared', [song('Removed')]);
+    const currentRequest = store().getPlaylistSongs('shared');
+    expect(api.songs).toHaveBeenCalledTimes(2);
+    if (outcome === 'success') old.resolve([song('Obsolete')]);
+    else old.reject(new Error('旧详情失败'));
+    fresh.resolve(confirmed);
+    expect(await oldRequest).toEqual(confirmed);
+    expect(await currentRequest).toEqual(confirmed);
+    expect(await store().getPlaylistSongs('shared')).toEqual(confirmed);
+  });
+
+  it('写后没有缓存或新请求时，旧详情明确失效且不自动重读', async () => {
+    await login('A');
+    const old = deferred<MusicInfo[]>();
+    const confirmed = [song('Confirmed')];
+    api.songs.mockImplementationOnce(() => old.promise);
+    const oldRequest = store().getPlaylistSongs('shared');
+    const failure = expect(oldRequest).rejects.toThrow('歌单请求已失效');
+    await store().addTracks('shared', confirmed);
+    old.resolve([song('Obsolete')]);
+    await failure;
+    expect(api.songs).toHaveBeenCalledTimes(1);
+  });
+
+  it('写后新详情读取失败，迟到的旧响应不能恢复旧曲目或再次发起请求', async () => {
+    await login('A');
+    const old = deferred<MusicInfo[]>();
+    api.songs.mockImplementationOnce(() => old.promise).mockRejectedValueOnce(new Error('新详情读取失败'));
+    const oldRequest = store().getPlaylistSongs('shared');
+    const oldFailure = expect(oldRequest).rejects.toThrow('歌单请求已失效');
+    await store().addTracks('shared', [song('Confirmed')]);
+    await expect(store().getPlaylistSongs('shared')).rejects.toThrow('新详情读取失败');
+    old.resolve([song('Obsolete')]);
+    await oldFailure;
+    expect(api.songs).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['add', 'success'], ['add', 'failure'], ['remove', 'success'], ['remove', 'failure'],
+  ] as const)('%s 成功后旧整表 %s 不能覆盖新计数、结束新刷新或清除缓存', async (operation, outcome) => {
+    await login('A');
+    api.songs.mockResolvedValueOnce([song('Cached')]);
+    await store().getPlaylistSongs('shared');
+    const old = deferred<ReturnType<typeof lists>>(), fresh = deferred<ReturnType<typeof lists>>();
+    api.lists.mockImplementationOnce(() => old.promise).mockImplementationOnce(() => fresh.promise);
+    const oldRefresh = store().refreshPlaylists();
+    const trackIds = operation === 'add' ? ['track'] : [];
+    (operation === 'add' ? api.add : api.remove).mockResolvedValueOnce(trackIds);
+    if (operation === 'add') await store().addTracks('shared', [song('Added')]);
+    else await store().removeTracks('shared', [song('Removed')]);
+    expect(store().isLoading).toBe(false);
+    const currentRefresh = store().refreshPlaylists();
+    if (outcome === 'success') old.resolve(lists('A'));
+    else old.reject(new Error('旧列表失败'));
+    await oldRefresh;
+    expect(store().playlists[0].trackCount).toBe(trackIds.length);
+    expect(store().isLoading).toBe(true);
+    expect(store().error).toBe('');
+    expect((await store().getPlaylistSongs('shared')).map(item => item.id)).toEqual(trackIds);
+    expect(api.songs).toHaveBeenCalledTimes(1);
+    fresh.resolve([{ ...lists('A')[0], trackCount: trackIds.length }]);
+    await currentRefresh;
+  });
 });
 
 describe('删除网易云自建歌单', () => {
@@ -103,10 +207,10 @@ describe('删除网易云自建歌单', () => {
     const freshRequest = store().getPlaylistSongs('shared');
     expect(api.songs).toHaveBeenCalledTimes(2);
     old.resolve([song('Deleted-cache')]);
-    await oldRequest;
     const duplicate = store().getPlaylistSongs('shared');
     expect(api.songs).toHaveBeenCalledTimes(2);
     fresh.resolve([song('Fresh')]);
+    expect(await oldRequest).toEqual([song('Fresh')]);
     await freshRequest;
     expect(await duplicate).toEqual([song('Fresh')]);
     expect(await store().getPlaylistSongs('shared')).toEqual([song('Fresh')]);
@@ -430,10 +534,12 @@ describe('真实网易云 store 的账号世代隔离', () => {
     const duplicate = store().getPlaylistSongs('shared');
     expect(api.songs).toHaveBeenCalledTimes(1);
     const refresh = store().refreshPlaylistSongs('shared');
-    first.resolve([song('Old')]); await initial; await duplicate;
+    first.resolve([song('Old')]);
     const duringRefresh = store().getPlaylistSongs('shared');
     expect(api.songs).toHaveBeenCalledTimes(2);
     refreshed.resolve([song('New')]);
+    expect(await initial).toEqual([song('New')]);
+    expect(await duplicate).toEqual([song('New')]);
     expect(await duringRefresh).toEqual([song('New')]); await refresh;
     expect(await store().getPlaylistSongs('shared')).toEqual([song('New')]);
     expect(api.songs).toHaveBeenCalledTimes(2);

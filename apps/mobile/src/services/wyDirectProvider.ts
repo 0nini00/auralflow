@@ -1,5 +1,6 @@
-import CryptoJS from "crypto-js";
-import { encryptWyEapi, type MusicInfo, type WyEapiPrimitives } from "@lx/core";
+import type { MusicInfo } from "@lx/core";
+import { eapiEncrypt } from "./wyEapi";
+export { eapiEncrypt } from "./wyEapi";
 import { getWyCookie } from "./wyAccountService";
 import { postWyWeapi } from "./wyPlaylistService";
 import { fetchWithTimeout } from "@/utils/fetchWithTimeout";
@@ -23,25 +24,6 @@ import { throwIfAborted } from "@/utils/cancellation";
  */
 
 const WY_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
-
-/** eapi 的 crypto-js 原语；算法与密钥在 `@lx/core/wy-crypto`。 */
-const eapiPrimitives: WyEapiPrimitives = {
-  md5Hex: (text) => CryptoJS.MD5(text).toString(),
-  aesEcbEncryptHex(plainText, keyText) {
-    return CryptoJS.AES.encrypt(CryptoJS.enc.Utf8.parse(plainText), CryptoJS.enc.Utf8.parse(keyText), {
-      mode: CryptoJS.mode.ECB,
-      padding: CryptoJS.pad.Pkcs7,
-    }).ciphertext.toString(CryptoJS.enc.Hex);
-  },
-};
-
-/**
- * eapi 请求加密（网易云接口通用，播放 URL 与 cloudsearch 搜索共用）。
- * @param url 接口路径（如 /api/song/enhance/player/url）
- */
-export function eapiEncrypt(url: string, object: Record<string, unknown>): string {
-  return encryptWyEapi(eapiPrimitives, url, object);
-}
 
 function wyLevelForQuality(quality: PlaybackQuality): string {
   switch (quality) {

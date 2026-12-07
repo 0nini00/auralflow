@@ -10,11 +10,13 @@ import { fetch } from "@tauri-apps/plugin-http";
 import {
   WyAuthExpiredError,
   buildWyWeapiRequest,
+  buildWyAuthenticatedEapiRequest,
   extractWyCsrfToken,
   isWyAuthExpiredCode,
   parseWyResponseText,
+  parseWyAuthenticatedEapiResponse,
 } from "@lx/core";
-import { weapi } from "@/lib/crypto/weapi";
+import { eapi, weapi } from "@/lib/crypto/weapi";
 
 export type WyJson = Record<string, unknown>;
 
@@ -38,6 +40,17 @@ export async function sendWyWeapi(path: string, data: WyJson, cookie: string, si
     body: request.body,
   });
   return parseWyResponseText(await response.text(), { path, status: response.status });
+}
+
+/** 曲目写入及读回确认使用同一客户端登录身份，业务码由共享歌单协议处理。 */
+export async function sendWyAuthenticatedEapi(path: string, data: WyJson, cookie: string): Promise<WyJson> {
+  const request = buildWyAuthenticatedEapiRequest({
+    path, data, cookie, requestId: `${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+  }, eapi);
+  const response = await fetch(request.url, {
+    method: request.method, headers: request.headers, body: request.body,
+  });
+  return parseWyAuthenticatedEapiResponse(await response.text(), { path, status: response.status });
 }
 
 /** 业务 code 不是 200 就抛错；登录失效抛带类型的错误，上层据此清会话。 */

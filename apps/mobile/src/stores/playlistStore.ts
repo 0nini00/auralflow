@@ -3,7 +3,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { WyPlaylistInfo } from "../services/wyPlaylistService";
 import { getTxPlaylistDetail } from "../services/txPlaylistService";
 import {
-  buildSongKey,
   canDeleteWyPlaylist,
   dropRemovedSourceEntries,
   mergeWebdavCloudPlaylists,
@@ -212,6 +211,41 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => {
       playlistsLoading: false,
       playlistsError: null,
       ...(isCurrent || isPending ? { currentPlaylist: null, currentPlaylistSongs: [], loading: false, error: null } : {}),
+    });
+  }
+
+  function publishWyPlaylistTracks(playlistId: string, trackIds: string[], additions: MusicInfo[] = []): void {
+    const state = get();
+    const isCurrent = state.currentPlaylist?.source === "wy" && state.currentPlaylist.id === playlistId;
+    const isPending = detailTarget?.source === "wy" && detailTarget.id === playlistId;
+    // 读回确认后，写入前发出的列表和目标详情均已过期。
+    playlistListRequestGate.invalidate();
+    if (isPending) {
+      playlistDetailRequestGate.invalidate();
+      detailTarget = null;
+    }
+    const currentPlaylist = isCurrent ? state.currentPlaylist
+      : isPending ? state.playlists.find((playlist) => playlist.source === "wy" && playlist.id === playlistId) : null;
+    const knownSongs = new Map(
+      [...(isCurrent ? state.currentPlaylistSongs : []), ...additions]
+        .filter((song) => song.source === "wy")
+        .map((song) => [String(song.id), song]),
+    );
+    set({
+      playlists: state.playlists.map((playlist) =>
+        playlist.source === "wy" && playlist.id === playlistId ? { ...playlist, trackCount: trackIds.length } : playlist,
+      ),
+      playlistsLoading: false,
+      playlistsError: null,
+      ...(currentPlaylist ? {
+        currentPlaylist: { ...currentPlaylist, trackCount: trackIds.length },
+        currentPlaylistSongs: trackIds.flatMap((id) => {
+          const song = knownSongs.get(id);
+          return song ? [song] : [];
+        }),
+        error: null,
+      } : {}),
+      ...(isPending ? { loading: false } : {}),
     });
   }
 
@@ -457,69 +491,29 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => {
     if (!isOwnedWyPlaylist(target, account.isLoggedIn ? account.user?.userId : undefined)) {
       throw new Error("只能向当前账号创建的网易云歌单添加歌曲");
     }
-
+    const assertAccount = requirePlaylistAccount();
     // 加歌失败由弹窗展示，详情页用共享 error 决定是否显示曲目。
-    await addPlaylistTracks(playlistId, [String(song.id)]);
-    const key = buildSongKey(song);
-    const { currentPlaylist, currentPlaylistSongs } = get();
-    const shouldUpdateCurrentSongs = currentPlaylist?.source === "wy" && currentPlaylist.id === playlistId;
-    const hasSongInCurrent = currentPlaylistSongs.some((item) => buildSongKey(item) === key);
-
-    set({
-      playlists: get().playlists.map((playlist) =>
-        playlist.id === playlistId && playlist.source === "wy"
-          ? { ...playlist, trackCount: (playlist.trackCount ?? 0) + 1 }
-          : playlist,
-      ),
-      currentPlaylist: currentPlaylist && currentPlaylist.source === "wy" && currentPlaylist.id === playlistId
-        ? { ...currentPlaylist, trackCount: (currentPlaylist.trackCount ?? 0) + 1 }
-        : currentPlaylist,
-      currentPlaylistSongs: shouldUpdateCurrentSongs && !hasSongInCurrent
-        ? [song, ...currentPlaylistSongs]
-        : currentPlaylistSongs,
-      error: null,
-    });
+    const trackIds = await addPlaylistTracks(playlistId, [String(song.id)]);
+    assertAccount();
+    publishWyPlaylistTracks(playlistId, trackIds, [song]);
   },
 
   removeSongFromWyPlaylist: async (playlistId, song) => {
-    try {
-      if (song.source !== "wy") {
-        throw new Error("当前只支持从网易云歌单删除网易云歌曲");
-      }
-
-      const target = get().playlists.find((playlist) => playlist.id === playlistId && playlist.source === "wy");
-      if (!target) {
-        throw new Error("网易云歌单不存在");
-      }
-      const account = useAccountStore.getState();
-      if (!isOwnedWyPlaylist(target, account.isLoggedIn ? account.user?.userId : undefined)) {
-        throw new Error("只能从当前账号创建的网易云歌单删除歌曲");
-      }
-
-      await removePlaylistTracks(playlistId, [String(song.id)]);
-      const key = buildSongKey(song);
-      const { currentPlaylist, currentPlaylistSongs } = get();
-      const shouldUpdateCurrentSongs = currentPlaylist?.source === "wy" && currentPlaylist.id === playlistId;
-
-      set({
-        playlists: get().playlists.map((playlist) =>
-          playlist.id === playlistId && playlist.source === "wy"
-            ? { ...playlist, trackCount: Math.max(0, (playlist.trackCount ?? 0) - 1) }
-            : playlist,
-        ),
-        currentPlaylist: currentPlaylist && currentPlaylist.source === "wy" && currentPlaylist.id === playlistId
-          ? { ...currentPlaylist, trackCount: Math.max(0, (currentPlaylist.trackCount ?? 0) - 1) }
-          : currentPlaylist,
-        currentPlaylistSongs: shouldUpdateCurrentSongs
-          ? currentPlaylistSongs.filter((item) => buildSongKey(item) !== key)
-          : currentPlaylistSongs,
-        error: null,
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "从网易云歌单删除歌曲失败";
-      set({ error: message });
-      throw error;
+    if (song.source !== "wy") {
+      throw new Error("当前只支持从网易云歌单删除网易云歌曲");
     }
+    const target = get().playlists.find((playlist) => playlist.id === playlistId && playlist.source === "wy");
+    if (!target) {
+      throw new Error("网易云歌单不存在");
+    }
+    const account = useAccountStore.getState();
+    if (!isOwnedWyPlaylist(target, account.isLoggedIn ? account.user?.userId : undefined)) {
+      throw new Error("只能从当前账号创建的网易云歌单删除歌曲");
+    }
+    const assertAccount = requirePlaylistAccount();
+    const trackIds = await removePlaylistTracks(playlistId, [String(song.id)]);
+    assertAccount();
+    publishWyPlaylistTracks(playlistId, trackIds);
   },
 
   removeSongFromLocalPlaylist: (playlistId, song, now) => commitLocalPlaylists((current) => removeSongFromLocalPlaylistModel(current, playlistId, song, now)),

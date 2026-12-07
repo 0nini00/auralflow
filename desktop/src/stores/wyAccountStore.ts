@@ -96,13 +96,28 @@ function fetchAndCachePlaylistSongs(id: string, force = false): Promise<MusicInf
     playlistRequestCache.delete(id);
   }
 
+  const followCurrentRequest = (): Promise<MusicInfo[]> => {
+    const current = playlistRequestCache.get(id);
+    if (current) return current;
+    const cached = playlistCache.get(id);
+    if (cached) return Promise.resolve(cached);
+    // 没有可用的新快照时明确失效，不返回旧曲目，也不隐式重试已经失败的新请求。
+    return Promise.reject(new Error("网易云歌单请求已失效，请重新加载"));
+  };
+
   let request: Promise<MusicInfo[]>;
   request = getPlaylistDetail(id)
     .then((songs) => {
-      if (generation === accountGeneration && playlistRequestCache.get(id) === request) {
+      if (generation === accountGeneration) {
+        if (playlistRequestCache.get(id) !== request) return followCurrentRequest();
         playlistCache.set(id, songs);
       }
       return songs;
+    }, (error) => {
+      if (generation === accountGeneration && playlistRequestCache.get(id) !== request) {
+        return followCurrentRequest();
+      }
+      throw error;
     })
     .finally(() => {
       if (playlistRequestCache.get(id) === request) {
@@ -121,6 +136,36 @@ function extractWyTrackIds(songs: MusicInfo[]): string[] {
     if (id) ids.push(id);
   }
   return ids;
+}
+
+function publishPlaylistTracks(
+  playlistId: string,
+  trackIds: string[],
+  additions: MusicInfo[],
+  generation: ReturnType<typeof createAccountGeneration>,
+): void {
+  if (generation !== accountGeneration) return;
+  generation.playlistListRevision += 1;
+  generation.playlistRequestCache.delete(playlistId);
+  const cached = generation.playlistCache.get(playlistId);
+  if (cached) {
+    const knownSongs = new Map<string, MusicInfo>();
+    for (const song of [...cached, ...additions]) {
+      const id = getWyTrackId(song);
+      if (id) knownSongs.set(id, song);
+    }
+    generation.playlistCache.set(playlistId, trackIds.flatMap((id) => {
+      const song = knownSongs.get(id);
+      return song ? [song] : [];
+    }));
+  }
+  useWyAccountStore.setState((state) => ({
+    playlists: state.playlists.map((playlist) => playlist.id === playlistId
+      ? { ...playlist, trackCount: trackIds.length } : playlist),
+    isLoading: false,
+    isLoaded: true,
+    error: "",
+  }));
 }
 
 export const useWyAccountStore = create<WyAccountState>((set, get) => ({
@@ -266,68 +311,26 @@ export const useWyAccountStore = create<WyAccountState>((set, get) => ({
 
   addTracks: async (playlistId, songs) => {
     const generation = accountGeneration;
-    const { playlistCache } = generation;
     const target = get().playlists.find((p) => p.id === playlistId);
     if (target?.subscribed) throw new Error("收藏歌单不支持添加歌曲");
 
     const trackIds = extractWyTrackIds(songs);
     if (trackIds.length === 0) throw new Error("当前只支持添加网易云歌曲到网易云歌单");
 
-    await addPlaylistTracks(playlistId, trackIds);
-    if (generation !== accountGeneration) return;
-
-    // 本地缓存：把新歌前置去重
-    const cached = playlistCache.get(playlistId);
-    if (cached) {
-      const seen = new Set(cached.map((s) => `${s.source}:${s.id}`));
-      const additions = songs.filter((s) => {
-        const id = getWyTrackId(s);
-        return id && !seen.has(`wy:${id}`);
-      });
-      playlistCache.set(playlistId, [...additions, ...cached]);
-    }
-
-    if (target) {
-      set({
-        playlists: get().playlists.map((p) =>
-          p.id === playlistId
-            ? { ...p, trackCount: (p.trackCount ?? 0) + trackIds.length }
-            : p,
-        ),
-      });
-    }
+    const confirmedTrackIds = await addPlaylistTracks(playlistId, trackIds);
+    publishPlaylistTracks(playlistId, confirmedTrackIds, songs, generation);
   },
 
   removeTracks: async (playlistId, songs) => {
     const generation = accountGeneration;
-    const { playlistCache } = generation;
     const target = get().playlists.find((p) => p.id === playlistId);
     if (target?.subscribed) throw new Error("收藏歌单不支持删除歌曲");
 
     const trackIds = extractWyTrackIds(songs);
     if (trackIds.length === 0) throw new Error("缺少网易云歌曲 ID");
 
-    await removePlaylistTracks(playlistId, trackIds);
-    if (generation !== accountGeneration) return;
-
-    const removed = new Set(trackIds);
-    const cached = playlistCache.get(playlistId);
-    if (cached) {
-      playlistCache.set(
-        playlistId,
-        cached.filter((s) => !(s.source === "wy" && removed.has(String(s.id)))),
-      );
-    }
-
-    if (target) {
-      set({
-        playlists: get().playlists.map((p) =>
-          p.id === playlistId
-            ? { ...p, trackCount: Math.max(0, (p.trackCount ?? 0) - trackIds.length) }
-            : p,
-        ),
-      });
-    }
+    const confirmedTrackIds = await removePlaylistTracks(playlistId, trackIds);
+    publishPlaylistTracks(playlistId, confirmedTrackIds, [], generation);
   },
 
   deletePlaylist: async (playlistId) => {

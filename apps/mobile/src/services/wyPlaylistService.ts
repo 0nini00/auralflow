@@ -2,19 +2,21 @@ import { getWyCookie } from "./wyAccountService";
 import { logger } from "./logger";
 import {
   WY_WEB_USER_AGENT,
-  WY_PLAYLIST_TRACKS_PATH,
   WyAuthExpiredError,
   buildNeteasePcCookie,
   buildWyWeapiRequest,
+  buildWyAuthenticatedEapiRequest,
   changeWyPlaylistTracks,
   changeWyPlaylistSubscription,
   deleteWyPlaylistRemote,
   extractWyCsrfToken,
+  parseWyAuthenticatedEapiResponse,
   type MusicInfo,
   type PlaylistInfo,
 } from "@lx/core";
 import { mapWyTrackToMusicInfo } from "./wyMusicMapper";
 import { weapi } from "@/services/weapi";
+import { eapiEncrypt } from "./wyEapi";
 import { fetchWithTimeout } from "@/utils/fetchWithTimeout";
 
 /**
@@ -84,27 +86,20 @@ export async function postWyWeapi<TResponse = JsonRecord>(
     body: request.body,
   });
 
-  return parseWyJsonResponse<TResponse>(response, path, Boolean(csrf));
+  return parseWyJsonResponse<TResponse>(response);
 }
 
 /**
  * 解析网易云响应：先 text 再 try-parse（风控/重定向返回非 JSON 时给出可读错误），
  * code=301 视为登录过期（WyAuthExpiredError），上层可统一引导重新登录。
  */
-async function parseWyJsonResponse<TResponse>(response: Response, path: string, hasCsrf: boolean): Promise<TResponse> {
+async function parseWyJsonResponse<TResponse>(response: Response): Promise<TResponse> {
   const text = await response.text();
   let data: JsonRecord;
   try {
     data = JSON.parse(text) as JsonRecord;
   } catch {
     throw new Error("网易云返回异常响应，请稍后重试（可能触发了风控）");
-  }
-  if (path === WY_PLAYLIST_TRACKS_PATH && (!response.ok || (data.code !== 200 && data.code !== 201))) {
-    logger.warn("[网易云歌单] 曲目写入未获确认", {
-      httpStatus: response.status,
-      code: typeof data.code === "number" ? data.code : null,
-      hasCsrf,
-    });
   }
   if (data.code === 301) {
     throw new WyAuthExpiredError();
@@ -358,23 +353,29 @@ async function manipulatePlaylistTracks(
   op: "add" | "del",
   playlistId: string,
   trackIds: string[],
-): Promise<void> {
+): Promise<string[]> {
   const cookie = await getWyCookie();
   if (!cookie) {
     throw new Error("未登录");
   }
 
-  await changeWyPlaylistTracks(op, playlistId, trackIds, (path, payload, options) =>
-    postWyWeapi(path, payload, cookie, options),
-  );
+  return changeWyPlaylistTracks(op, playlistId, trackIds, async (path, data) => {
+    const request = buildWyAuthenticatedEapiRequest({
+      path, data, cookie, requestId: `${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    }, eapiEncrypt);
+    const response = await fetchWithTimeout(request.url, {
+      method: request.method, headers: request.headers, body: request.body,
+    });
+    return parseWyAuthenticatedEapiResponse(await response.text(), { path, status: response.status });
+  });
 }
 
-export async function addPlaylistTracks(playlistId: string, trackIds: string[]): Promise<void> {
-  await manipulatePlaylistTracks("add", playlistId, trackIds);
+export function addPlaylistTracks(playlistId: string, trackIds: string[]): Promise<string[]> {
+  return manipulatePlaylistTracks("add", playlistId, trackIds);
 }
 
-export async function removePlaylistTracks(playlistId: string, trackIds: string[]): Promise<void> {
-  await manipulatePlaylistTracks("del", playlistId, trackIds);
+export function removePlaylistTracks(playlistId: string, trackIds: string[]): Promise<string[]> {
+  return manipulatePlaylistTracks("del", playlistId, trackIds);
 }
 
 /**

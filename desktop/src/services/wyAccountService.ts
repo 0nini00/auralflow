@@ -17,7 +17,7 @@ import {
   type MusicInfo,
   type WyCloudItem,
 } from "@lx/core";
-import { assertWyOk, fetchWySongDetails, sendWyWeapi } from "@/services/wyRequest";
+import { assertWyOk, fetchWySongDetails, sendWyAuthenticatedEapi, sendWyWeapi } from "@/services/wyRequest";
 import {
   mapWySong,
   resolveWyPlaylistTracks,
@@ -401,12 +401,17 @@ function getSongDetails(ids: number[]) {
 
 // ─── 歌单写操作 ────────────────────────────────────────────────
 
-export async function addPlaylistTracks(playlistId: string, trackIds: string[]): Promise<void> {
-  await changeWyPlaylistTracks("add", playlistId, trackIds, weapiCall);
+async function manipulatePlaylistTracks(op: "add" | "del", playlistId: string, trackIds: string[]): Promise<string[]> {
+  const sessionCookie = await getWyCookie();
+  return changeWyPlaylistTracks(op, playlistId, trackIds, (path, data) => sendWyAuthenticatedEapi(path, data, sessionCookie));
 }
 
-export async function removePlaylistTracks(playlistId: string, trackIds: string[]): Promise<void> {
-  await changeWyPlaylistTracks("del", playlistId, trackIds, weapiCall);
+export function addPlaylistTracks(playlistId: string, trackIds: string[]): Promise<string[]> {
+  return manipulatePlaylistTracks("add", playlistId, trackIds);
+}
+
+export function removePlaylistTracks(playlistId: string, trackIds: string[]): Promise<string[]> {
+  return manipulatePlaylistTracks("del", playlistId, trackIds);
 }
 
 export async function subscribePlaylist(playlistId: string, isSub: boolean): Promise<void> {

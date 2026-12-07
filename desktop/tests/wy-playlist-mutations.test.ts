@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WyAuthExpiredError } from '@lx/core';
-import { deleteWyPlaylist, getUserPlaylists, setWyCookie, subscribePlaylist } from '../src/services/wyAccountService';
+import { addPlaylistTracks, removePlaylistTracks, deleteWyPlaylist, getUserPlaylists, setWyCookie, subscribePlaylist } from '../src/services/wyAccountService';
 
-const api = vi.hoisted(() => ({ fetch: vi.fn(), encrypt: vi.fn() }));
+const api = vi.hoisted(() => ({ fetch: vi.fn(), encrypt: vi.fn(), eapi: vi.fn() }));
 vi.mock('@tauri-apps/plugin-http', () => ({ fetch: api.fetch }));
 vi.mock('@lx/tauri-bridge', () => ({ debugLog: vi.fn() }));
-vi.mock('@/lib/crypto/weapi', () => ({ weapi: api.encrypt, eapi: vi.fn() }));
+vi.mock('@/lib/crypto/weapi', () => ({ weapi: api.encrypt, eapi: api.eapi }));
 
 function respond(body: unknown) {
   api.fetch.mockResolvedValue({ status: 200, text: async () => JSON.stringify(body) });
@@ -14,11 +14,45 @@ beforeEach(() => {
   vi.clearAllMocks();
   setWyCookie('MUSIC_U=test-session; os=android; __csrf=test-token');
   api.encrypt.mockResolvedValue({ params: 'encrypted', encSecKey: 'test-key' });
+  api.eapi.mockReturnValue('eapi-params');
   respond({ code: 200 });
 });
 afterEach(() => setWyCookie(''));
 
 describe('网易云歌单操作真实服务通道', () => {
+  it.each([['添加', addPlaylistTracks, [17, 99]], ['删除', removePlaylistTracks, [99]]] as const)(
+    '%s曲目由客户端接口写入，远端确认后返回真实成员', async (_name, change, ids) => {
+      api.fetch.mockResolvedValueOnce({ status: 200, text: async () => '{"code":200}' })
+        .mockResolvedValueOnce({ status: 200, text: async () => JSON.stringify({
+          code: 200, playlist: { id: 42, trackIds: ids.map((id) => ({ id })) },
+        }) });
+      await expect(change('42', ['17'])).resolves.toEqual(ids.map(String));
+      expect(api.fetch.mock.calls.map(([url]) => url)).toEqual([
+        'https://interface.music.163.com/eapi/playlist/manipulate/tracks',
+        'https://interface.music.163.com/eapi/v6/playlist/detail',
+      ]);
+      expect(api.encrypt).not.toHaveBeenCalled();
+      expect(api.eapi.mock.calls[0][1].header).toMatchObject({ MUSIC_U: 'test-session', __csrf: 'test-token', os: 'android' });
+      expect(api.eapi.mock.calls[1][1].header).toMatchObject({ MUSIC_U: 'test-session', __csrf: 'test-token', os: 'android' });
+    },
+  );
+
+  it('200 不能掩盖服务器未落库，不会宣告添加成功', async () => {
+    api.fetch.mockResolvedValueOnce({ status: 200, text: async () => '{"code":200}' })
+      .mockResolvedValueOnce({ status: 200, text: async () => JSON.stringify({ code: 200, playlist: { id: 42, trackIds: [] } }) });
+    await expect(addPlaylistTracks('42', ['17'])).rejects.toThrow('未确认添加');
+    expect(api.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('写入期间切换账号，读回仍确认原会话的歌单', async () => {
+    api.fetch.mockImplementationOnce(async () => {
+      setWyCookie('MUSIC_U=another-session; __csrf=another-token');
+      return { status: 200, text: async () => '{"code":200}' };
+    }).mockResolvedValueOnce({ status: 200, text: async () => JSON.stringify({ code: 200, playlist: { id: 42, trackIds: [{ id: 17 }] } }) });
+    await expect(addPlaylistTracks('42', ['17'])).resolves.toEqual(['17']);
+    expect(api.eapi.mock.calls[1][1].header.MUSIC_U).toBe('test-session');
+  });
+
   it.each([true, false])('收藏状态 %s 使用对应的服务端路径，不发送网关参数 t', async (subscribe) => {
     await subscribePlaylist('12345', subscribe);
     expect(api.fetch).toHaveBeenCalledTimes(1);

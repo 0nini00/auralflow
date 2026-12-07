@@ -51,7 +51,7 @@ test("歌单分组和详情删除入口使用相同账号归属规则", () => {
   assert.equal(detail.canRemoveSongsFromPlaylistDetail(owned, undefined), false);
 });
 
-function fixture({ userId = "A", read = async () => [owned], write = async () => {}, readSongs = async () => [song] } = {}) {
+function fixture({ userId = "A", read = async () => [owned], write = async () => [], readSongs = async () => [song] } = {}) {
   const { createStore } = mobileRequire("zustand/vanilla");
   const account = createStore(() => ({ isLoggedIn: Boolean(userId), user: userId ? { userId } : null }));
   const calls = [];
@@ -66,8 +66,8 @@ function fixture({ userId = "A", read = async () => [owned], write = async () =>
       getPlaylistDetail: readSongs,
       deleteWyPlaylist: async (...args) => { calls.push(["delete", ...args]); await write(); },
       subscribePlaylist: async (...args) => { calls.push(["subscribe", ...args]); await write(); },
-      addPlaylistTracks: async (...args) => { calls.push(["add", ...args]); await write(); },
-      removePlaylistTracks: async (...args) => { calls.push(["del", ...args]); await write(); },
+      addPlaylistTracks: async (...args) => { calls.push(["add", ...args]); return write(); },
+      removePlaylistTracks: async (...args) => { calls.push(["del", ...args]); return write(); },
     },
   });
   const store = load("src/stores/playlistStore.ts").usePlaylistStore;
@@ -187,12 +187,82 @@ test("本人添加成功后才发布歌曲和计数", async () => {
   h.store.setState({ playlists: [owned], currentPlaylist: owned, currentPlaylistSongs: [] });
   const request = h.store.getState().addSongToWyPlaylist(owned.id, song);
   assert.equal(h.store.getState().playlists[0].trackCount, 23);
-  pending.resolve();
+  pending.resolve([song.id]);
   await request;
   assert.deepEqual(h.calls, [["add", owned.id, [song.id]]]);
-  assert.equal(h.store.getState().playlists[0].trackCount, 24);
+  assert.equal(h.store.getState().playlists[0].trackCount, 1);
   assert.deepEqual(h.store.getState().currentPlaylistSongs, [song]);
 });
+
+for (const action of ["addSongToWyPlaylist", "removeSongFromWyPlaylist"]) {
+  const adding = action === "addSongToWyPlaylist";
+  const first = { ...song, id: "first" }, last = { ...song, id: "last" };
+  const stale = { ...song, id: "stale" };
+  const trackIds = adding ? [last.id, "unknown", song.id, first.id] : [last.id, "unknown", first.id];
+  const expectedSongs = adding ? [last, song, first] : [last, first];
+
+  test(`${action} 以远端全集计数、排序和去除旧歌曲，重复操作不累加`, async () => {
+    const h = fixture({ write: async () => trackIds });
+    h.store.setState({ playlists: [owned], currentPlaylist: owned, currentPlaylistSongs: [first, stale, song, last] });
+    await h.store.getState()[action](owned.id, song);
+    await h.store.getState()[action](owned.id, song);
+    assert.equal(h.store.getState().playlists[0].trackCount, trackIds.length);
+    assert.equal(h.store.getState().currentPlaylist.trackCount, trackIds.length);
+    assert.deepEqual(h.store.getState().currentPlaylistSongs, expectedSongs);
+  });
+
+  for (const outcome of ["success", "failure"]) {
+    test(`${action} 成功后旧详情与整表 ${outcome} 不能覆盖已确认的曲目和计数`, async () => {
+      const lists = deferred(), songs = deferred();
+      const h = fixture({ write: async () => trackIds, read: () => lists.promise, readSongs: () => songs.promise });
+      h.store.setState({ playlists: [owned], currentPlaylist: owned, currentPlaylistSongs: [first, stale, song, last] });
+      const oldList = h.store.getState().fetchPlaylists("A");
+      const oldDetail = h.store.getState().fetchPlaylistDetail(owned.id, "wy", owned);
+      await h.store.getState()[action](owned.id, song);
+      if (outcome === "success") {
+        lists.resolve([owned]); songs.resolve([stale]);
+      } else {
+        lists.reject(new Error("旧整表失败")); songs.reject(new Error("旧详情失败"));
+      }
+      await oldList; await oldDetail;
+      assert.equal(h.store.getState().playlists[0].trackCount, trackIds.length);
+      assert.equal(h.store.getState().currentPlaylist.trackCount, trackIds.length);
+      assert.deepEqual(h.store.getState().currentPlaylistSongs, expectedSongs);
+      assert.equal(h.store.getState().loading, false);
+      assert.equal(h.store.getState().playlistsLoading, false);
+      assert.equal(h.store.getState().error, null);
+      assert.equal(h.store.getState().playlistsError, null);
+    });
+  }
+
+  test(`${action} 等待期间切换账号，成功响应不得污染新账号`, async () => {
+    const pending = deferred();
+    const h = fixture({ write: () => pending.promise });
+    h.store.setState({ playlists: [owned], currentPlaylist: owned, currentPlaylistSongs: [song] });
+    const mutation = h.store.getState()[action](owned.id, song);
+    const rejection = assert.rejects(mutation, /账号已变更/);
+    h.account.setState({ user: { userId: "B" } });
+    const replacement = { ...owned, creator: { userId: "B" }, name: "新账号歌单" };
+    h.store.setState({ playlists: [replacement], currentPlaylist: replacement, error: null });
+    pending.resolve(trackIds); await rejection;
+    assert.deepEqual(h.store.getState().playlists, [replacement]);
+    assert.deepEqual(h.store.getState().currentPlaylist, replacement);
+    assert.deepEqual(h.store.getState().currentPlaylistSongs, [song]);
+    assert.equal(h.store.getState().error, null);
+  });
+
+  test(`${action} 不取消另一歌单的详情请求或改变其曲目`, async () => {
+    const pending = deferred();
+    const h = fixture({ write: async () => trackIds, readSongs: () => pending.promise });
+    h.store.setState({ playlists: [owned, other], currentPlaylist: owned, currentPlaylistSongs: [song] });
+    const detail = h.store.getState().fetchPlaylistDetail(other.id, "wy", other);
+    await h.store.getState()[action](owned.id, song);
+    assert.equal(h.store.getState().loading, true);
+    pending.resolve([last]); await detail;
+    assert.equal(h.store.getState().currentPlaylist.id, other.id);
+    assert.deepEqual(h.store.getState().currentPlaylistSongs, [last]);
+  });
+}
 
 test("添加到另一歌单被拒绝时，弹窗收到错误原文，已打开的详情仍保留曲目和计数", async () => {
   const message = "检测到您的网络环境存在风险，请稍后再试";
