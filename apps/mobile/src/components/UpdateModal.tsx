@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Linking,
   Modal,
   Pressable,
@@ -15,7 +16,6 @@ import { summarizeReleaseNotes } from "@lx/core";
 
 import { Button } from "@/components/ui/Button";
 import {
-  cancelApkDownload,
   downloadApk,
   getApkDownloadPath,
   getSupportedAbis,
@@ -53,7 +53,7 @@ interface UpdateModalProps {
   onClose: () => void;
 }
 
-type InstallPhase = "idle" | "downloading" | "installing" | "handedOff" | "failed";
+type InstallPhase = "idle" | "checking" | "downloading" | "ready" | "installing" | "handedOff" | "failed";
 
 /** 默认显示多少行更新说明（其余靠「展开全部」） */
 const COLLAPSED_NOTE_LINES = 6;
@@ -95,6 +95,29 @@ function formatPublishedAt(value: string | undefined): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
+function waitForForeground(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      subscription.remove();
+      signal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(new Error("更新操作已取消"));
+    };
+    const onActive = () => {
+      cleanup();
+      resolve();
+    };
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") onActive();
+    });
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    else if (AppState.currentState === "active") onActive();
+  });
+}
+
 export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
   const mode = useThemeStore((s) => s.mode);
   const systemTheme = useThemeStore((s) => s.systemTheme);
@@ -109,33 +132,46 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
   const [errorMessage, setErrorMessage] = useState("");
   const [notesExpanded, setNotesExpanded] = useState(false);
   const [activeSource, setActiveSource] = useState<DownloadSource | null>(null);
-  const jobIdRef = useRef<number | null>(null);
-  // 取消标志：downloadApk 在用户主动取消时静默 resolve，没有它就没法把「取消」和「下载成功」分开。
-  const cancelRequestedRef = useRef(false);
+  const attemptRef = useRef<AbortController | null>(null);
+  const cancelAttempt = useCallback(() => {
+    const attempt = attemptRef.current;
+    attemptRef.current = null;
+    attempt?.abort();
+  }, []);
 
   const inAppInstallAvailable = isApkInstallSupported();
-  const busy = phase === "downloading" || phase === "installing";
+  const busy = phase === "checking" || phase === "downloading" || phase === "ready" || phase === "installing";
 
   useEffect(() => {
+    cancelAttempt();
+    setAsset(null);
     if (!visible) return;
     setPhase("idle");
     setProgress(0);
     setDownloadedBytes(0);
     setErrorMessage("");
     setNotesExpanded(false);
+    setActiveSource(null);
     if (!inAppInstallAvailable) {
       setAsset(null);
       return;
     }
     let cancelled = false;
     void (async () => {
-      const picked = pickApkAssetForDevice(info.apkAssets, await getSupportedAbis());
-      if (!cancelled) setAsset(picked);
+      try {
+        const picked = pickApkAssetForDevice(info.apkAssets, await getSupportedAbis());
+        if (!cancelled) setAsset(picked);
+      } catch (error) {
+        if (cancelled) return;
+        setPhase("failed");
+        setErrorMessage(error instanceof Error ? error.message : String(error));
+      }
     })();
     return () => {
       cancelled = true;
+      cancelAttempt();
     };
-  }, [visible, info, inAppInstallAvailable]);
+  }, [visible, info, inAppInstallAvailable, cancelAttempt]);
 
   const notes = useMemo(
     () =>
@@ -157,47 +193,44 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
     .join(" · ");
 
   const handleCancelDownload = () => {
-    // 先立标志再停任务：downloadApk 取消时静默 resolve，这个标志是唯一的「用户取消」信号。
-    cancelRequestedRef.current = true;
-    cancelApkDownload(jobIdRef);
+    cancelAttempt();
     setPhase("idle");
     setProgress(0);
     setDownloadedBytes(0);
+    setActiveSource(null);
+    setErrorMessage("");
   };
 
   const handleClose = () => {
-    if (phase === "downloading") {
-      // 关闭（含 Android 返回键）同样是取消：不置标志就会把这次取消当成「下载成功」。
-      cancelRequestedRef.current = true;
-      cancelApkDownload(jobIdRef);
-    }
+    cancelAttempt();
     onClose();
   };
 
-  /** 用户取消后回到 idle 态（不安装、不换源重试）；返回是否发生了取消 */
-  const abortIfCancelled = () => {
-    if (!cancelRequestedRef.current) return false;
-    setPhase("idle");
-    return true;
-  };
-
   const startInAppInstall = async () => {
-    if (!asset) return;
-    const path = getApkDownloadPath(asset.name);
+    if (!asset || !visible || attemptRef.current) return;
+    // 在权限检查等第一个异步边界前占有本次尝试，双击和旧回调都不能另起操作。
+    const attempt = new AbortController();
+    attemptRef.current = attempt;
+    const isCurrent = () => attemptRef.current === attempt && !attempt.signal.aborted;
+    setPhase("checking");
+    setErrorMessage("");
 
     try {
+      const path = getApkDownloadPath(asset.name);
       const permitted = await hasInstallPermission();
+      if (!isCurrent()) return;
       if (!permitted) {
         // 授权是系统流程，必须跳出 App；这里保留系统弹窗提示用户回来重试。
         await openInstallPermissionSettings();
+        if (!isCurrent()) return;
         setPhase("failed");
         setErrorMessage("需要在系统设置中允许 AuralFlow 安装应用，返回后点「重试」继续。");
         return;
       }
 
-      if (!(await isApkDownloaded(path))) {
-        // 新一轮下载：先清掉上一轮的取消标志，否则会被误当成「这一轮也取消了」。
-        cancelRequestedRef.current = false;
+      const downloaded = await isApkDownloaded(path, asset, attempt.signal);
+      if (!isCurrent()) return;
+      if (!downloaded) {
         setPhase("downloading");
         setProgress(0);
         setDownloadedBytes(0);
@@ -207,37 +240,52 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
         for (let index = 0; index < sources.length; index += 1) {
           const candidate = sources[index];
           // 上一个源失败后、切到下一个源之前：用户可能已经点了「取消下载」。
-          if (abortIfCancelled()) return;
+          if (!isCurrent()) return;
           setActiveSource(candidate.source);
+          setProgress(0);
+          setDownloadedBytes(0);
+          let acceptingProgress = true;
           try {
-            await downloadApk(candidate.url, path, jobIdRef, (p) => {
+            await downloadApk(candidate.url, path, asset, (p) => {
+              if (!isCurrent() || !acceptingProgress) return;
               const total = p.contentLength > 0 ? p.contentLength : totalBytes;
               setDownloadedBytes(p.bytesWritten);
               setProgress(total > 0 ? Math.min(1, p.bytesWritten / total) : 0);
-            });
-            // downloadApk 被取消时是静默 resolve（不抛错），只能靠标志位区分
-            // 「用户取消」与「下载完成」，否则会接着去安装一个并不存在的文件。
-            if (abortIfCancelled()) return;
+            }, attempt.signal);
+            if (!isCurrent()) return;
             break;
           } catch (error) {
-            if (abortIfCancelled()) return;
+            if (!isCurrent()) return;
             // 还有备用源：记下失败源与错误，换源再试；最后一个源也失败则交给外层失败态。
             if (index === sources.length - 1) throw error;
             logger.warn(
               `更新包下载失败，改用下一个下载源重试（失败源：${DOWNLOAD_SOURCE_LABEL[candidate.source]}）`,
               error,
             );
+          } finally {
+            acceptingProgress = false;
           }
         }
       }
 
+      if (!isCurrent()) return;
+      // 后台下载可以完成，但系统安装器只能由仍有效的前台操作唤起。
+      while (AppState.currentState !== "active") {
+        setPhase("ready");
+        await waitForForeground(attempt.signal);
+        if (!isCurrent()) return;
+      }
       setPhase("installing");
       await installApk(path);
+      if (!isCurrent()) return;
       // 安装器已在系统侧接手：不谎称"安装完成"，也不替用户关闭弹窗。
       setPhase("handedOff");
     } catch (error) {
+      if (!isCurrent()) return;
       setPhase("failed");
       setErrorMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (attemptRef.current === attempt) attemptRef.current = null;
     }
   };
 
@@ -251,7 +299,11 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
   };
 
   const primaryLabel =
-    phase === "downloading"
+    phase === "checking"
+      ? "正在检查安装权限…"
+      : phase === "ready"
+      ? "已下载，等待回到前台"
+      : phase === "downloading"
       ? `下载中 ${percent}%`
       : phase === "installing"
         ? "正在打开安装器…"
@@ -263,7 +315,9 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
               ? `下载并安装${totalBytes > 0 ? `（${formatSize(totalBytes)}）` : ""}`
               : "打开发布页";
 
-  const secondaryLabel = phase === "downloading" ? "取消下载" : phase === "handedOff" ? "完成" : "稍后再说";
+  const canCancel = phase === "checking" || phase === "downloading" || phase === "ready";
+  const secondaryLabel = phase === "downloading" ? "取消下载" : phase === "ready" ? "取消安装"
+    : phase === "checking" ? "取消" : phase === "handedOff" ? "完成" : "稍后再说";
 
   return (
     <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={handleClose}>
@@ -410,7 +464,7 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
               </View>
             ) : null}
 
-            {phase === "installing" || phase === "handedOff" ? (
+            {phase === "ready" || phase === "installing" || phase === "handedOff" ? (
               <View
                 style={[
                   styles.notice,
@@ -427,7 +481,9 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
                   <Sparkles size={16} color={palette.primaryInk} />
                 )}
                 <Text style={[styles.noticeText, { color: palette.text }]}>
-                  {phase === "installing"
+                  {phase === "ready"
+                    ? "安装包已下载并校验，回到应用前台后打开系统安装器。"
+                    : phase === "installing"
                     ? "正在打开系统安装器…"
                     : "已交给系统安装器。请按系统提示完成安装；安装完成后 AuralFlow 会重新启动。"}
                 </Text>
@@ -457,8 +513,8 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
                 label={primaryLabel}
                 size="large"
                 variant="primary"
-                loading={phase === "installing"}
-                disabled={phase === "downloading" || phase === "handedOff"}
+                loading={phase === "checking" || phase === "installing"}
+                disabled={busy || phase === "handedOff"}
                 leading={
                   phase === "failed" ? (
                     <RefreshCw size={18} color={palette.primaryInk} />
@@ -473,7 +529,7 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
                 label={secondaryLabel}
                 size="medium"
                 variant="ghost"
-                onPress={phase === "downloading" ? handleCancelDownload : handleClose}
+                onPress={canCancel ? handleCancelDownload : handleClose}
               />
               {phase === "idle" && info.releaseUrl ? (
                 <Pressable

@@ -1,5 +1,6 @@
 import RNFS from "react-native-fs";
 import { NativeModules } from "react-native";
+import { throwIfAborted } from "@/utils/cancellation";
 
 interface DownloadFileNativeModule {
   commitDownload(partialPath: string, finalPath: string): Promise<void>;
@@ -66,8 +67,9 @@ export async function validateDownloadedFile(path: string, bytesWritten?: number
 }
 
 /** 同目录提交：最终文件名只对完成下载并通过校验的内容可见。 */
-export async function commitDownloadedFile(partialPath: string, finalPath: string, bytesWritten?: number): Promise<void> {
+export async function commitDownloadedFile(partialPath: string, finalPath: string, bytesWritten?: number, signal?: AbortSignal): Promise<void> {
   await validateDownloadedFile(partialPath, bytesWritten);
+  throwIfAborted(signal);
   const native = NativeModules.DownloadFileModule as DownloadFileNativeModule | undefined;
   if (!native) throw new Error("下载提交模块不可用，请安装包含 DownloadFileModule 的新版应用");
   await native.commitDownload(partialPath, finalPath);

@@ -31,6 +31,8 @@ export interface ApkAsset {
   fallbackUrl: string;
   /** 字节数 */
   size: number;
+  /** GitHub Release 资产提供的 SHA-256；旧资产可能没有 digest。 */
+  sha256?: string;
 }
 
 const REPO_API = "https://api.github.com/repos/0nini00/auralflow/releases/latest";
@@ -40,6 +42,15 @@ interface GithubAsset {
   name?: unknown;
   browser_download_url?: unknown;
   size?: unknown;
+  digest?: unknown;
+}
+
+function readAssetSha256(digest: unknown): string | undefined {
+  if (digest == null) return undefined;
+  if (typeof digest !== "string" || !/^sha256:[a-f\d]{64}$/i.test(digest)) {
+    throw new Error("检查更新失败：安装包 SHA-256 信息无效");
+  }
+  return digest.slice("sha256:".length).toLowerCase();
 }
 
 /** 从 Release 资产里挑出与设备 ABI 匹配的 APK（abis 按系统偏好顺序） */
@@ -135,11 +146,13 @@ export async function checkForUpdates(): Promise<UpdateInfo> {
   if (!tagName) throw new Error("检查更新失败: GitHub Releases 缺少版本号");
   const rawAssets = Array.isArray(data.assets) ? (data.assets as GithubAsset[]) : [];
   const apkAssets: ApkAsset[] = rawAssets
+    .filter((asset) => typeof asset.name === "string" && asset.name.toLowerCase().endsWith(".apk"))
     .map((asset) => ({
       name: String(asset.name ?? ""),
       url: toMirroredGithubUrl(String(asset.browser_download_url ?? "")),
       fallbackUrl: String(asset.browser_download_url ?? ""),
       size: typeof asset.size === "number" ? asset.size : 0,
+      sha256: readAssetSha256(asset.digest),
     }))
     .filter((asset) => asset.name.toLowerCase().endsWith(".apk") && asset.url);
   const hasUpdate = compareVersions(tagName, CURRENT_VERSION) > 0;
