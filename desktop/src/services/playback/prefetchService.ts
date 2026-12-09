@@ -3,8 +3,11 @@ import { getLyrics, type LyricResponse } from '@/services/lyricsService';
 import { playerEngine } from '@/services/playerEngine';
 import { customSourceAccess } from '@/stores/customSourceStore';
 import { canReuseCustomSourceResult, usesCustomSourceRuntime } from '@/services/customSourceAccess';
+import { isLocalCachedPlaybackUrl } from '@/services/persistentCache';
 import { snapshotCustomSourceAccess } from '@/services/customSourceGate';
 import { useVariantPinStore } from '@/stores/variantPinStore';
+import { buildStreamHeaders } from './streamHeaders';
+import { probeStreamUrl } from './streamProbe';
 import { resolvePlaybackUrl } from './playbackResolver';
 import { waitWithSignal, throwIfAborted } from './cancellation';
 import {
@@ -25,15 +28,37 @@ export interface PrefetchNearbyTracksOptions {
     music: MusicInfo,
     variants?: MusicInfo[],
     preferredQuality?: string,
-    options?: { cacheMedia?: boolean; signal?: AbortSignal },
+    options?: { cacheMedia?: boolean; signal?: AbortSignal; bypassCache?: boolean },
   ) => Promise<PrefetchResolvedUrl | null | undefined>;
   getLyrics?: (music: MusicInfo, variants?: MusicInfo[], signal?: AbortSignal) => Promise<LyricResponse>;
   preloadUrl?: (url: string) => void;
   preloadCoverUrl?: (url: string) => void;
+  /**
+   * 校验预取到的地址是否真的可播；返回 `false` 表示服务端明确拒绝。
+   *
+   * 缺省用 `probeStreamUrl`（1 字节 Range，走 Rust 出站代理 + SSRF 守卫）。
+   * 刻意不用 lx-music 那种「静音 Audio 元素试加载」：那会真的拉一段音频，
+   * 而且本仓库的出站请求必须过 Rust 侧的 SSRF 判定，WebView 直连绕不过它。
+   *
+   * 只有「服务端明确拒绝」才算不可用（`definitive`）；超时 / 抖动 / 5xx
+   * 下不了结论时放行，由播放器的错误回调兵底——与解析期探活同一套语义。
+   */
+  verifyUrl?: (
+    url: string,
+    music: MusicInfo,
+    signal?: AbortSignal,
+  ) => Promise<boolean>;
   now?: () => number;
 }
 
 const PREFETCH_TTL_MS = 10 * 60 * 1000;
+/**
+ * 预取校验的超时：只值一次 1 字节请求，不能把预取窗口拖住。
+ *
+ * 比解析期探活的 5s 短得多：预取是后台任务，结论「下不了」时直接放行
+ * 交给播放器兵底，不值得为它占用出站连接。
+ */
+const PREFETCH_VERIFY_TIMEOUT_MS = 2_000;
 const PREFETCH_OFFSETS = [-1, 1, 2] as const;
 const SHUFFLE_PREFETCH_OFFSETS = [1, 2, -1] as const;
 const prefetchCache = new Map<string, PlaybackPrefetchEntry>();
@@ -153,9 +178,31 @@ function defaultPreloadCover(url: string): void {
   image.src = url;
 }
 
+/**
+ * 预取到的地址是否值得交给前台。
+ *
+ * 本地文件（已落盘的音频 / 本地曲）不需要也不应该校验：它们不走网络，
+ * 探活对 `asset:` / `file://` 无意义，而 `probeStreamUrl` 对非 http(s)
+ * 直接返回 ok。远端地址才做一次廉价探活。
+ *
+ * 只有「服务端明确拒绝」（403/404/410/451）才判不可用：超时 / 抖动 / 5xx
+ * 下不了结论，放行给播放器的错误回调与同曲换源链路兵底——与解析期探活
+ * 同一套语义，避免把网络抖动误判成死链而白丢一个可能可用的地址。
+ */
+async function defaultVerifyUrl(url: string, music: MusicInfo, signal?: AbortSignal): Promise<boolean> {
+  if (!/^https?:\/\//i.test(url) || isLocalCachedPlaybackUrl(url)) return true;
+  try {
+    const result = await probeStreamUrl(url, buildStreamHeaders(music.source), PREFETCH_VERIFY_TIMEOUT_MS, signal);
+    return result.ok || !result.definitive;
+  } catch {
+    // 探活自身抛错（取消 / 出站守卫拒绝）不能反过来说地址不可用。
+    return true;
+  }
+}
+
 async function produceTrack(
   music: MusicInfo,
-  options: Required<Pick<PrefetchNearbyTracksOptions, 'resolvePlaybackUrl' | 'getLyrics' | 'preloadUrl' | 'preloadCoverUrl' | 'now'>>,
+  options: Required<Pick<PrefetchNearbyTracksOptions, 'resolvePlaybackUrl' | 'getLyrics' | 'preloadUrl' | 'preloadCoverUrl' | 'verifyUrl' | 'now'>>,
   signal: AbortSignal,
   publish: (entry?: PlaybackPrefetchEntry) => void,
 ): Promise<void> {
@@ -199,6 +246,38 @@ async function produceTrack(
           customSourceVersion: usesCustomSourceRuntime(resolved.backend) ? access.version : undefined,
           coverUrl: entry.coverUrl,
         };
+        // 预取到的地址先验一次可播性：死链（签名过期 / 被下架）在切歌前就换掉，
+        // 而不是等用户切到它才报错。验不过时绕过缓存重解析一次
+        // （bypassCache 摆脱的正是刚刚失败的那条）。
+        //
+        // 重解析得到的地址**必须再验一次**：bypassCache 只保证不走缓存，
+        // 不保证新地址可用（音源可能仍然只给同一条死链）。只验第一次就把
+        // 重解析的结果交出去，等于把「已知死链」换个姿势送回前台。
+        if (await waitWithSignal(options.verifyUrl(resolved.url, resolved.music ?? music, signal), signal) === false) {
+          if (!isCurrentSelection()) return;
+          const refreshed = await waitWithSignal(
+            options.resolvePlaybackUrl(music, variants, undefined, { cacheMedia: false, bypassCache: true, signal }),
+            signal,
+          );
+          if (!isCurrentSelection()) return;
+          const refreshedUrl = refreshed?.url;
+          const refreshedUsable = !!refreshedUrl
+            && canReuseCustomSourceResult(refreshed.backend, access.operation)
+            && await waitWithSignal(options.verifyUrl(refreshedUrl, refreshed.music ?? music, signal), signal) !== false;
+          if (refreshed && refreshedUsable) {
+            entry = {
+              ...entry,
+              ...buildPlaybackPrefetchEntry(music, refreshed, fetchedAt),
+              customSourceVersion: usesCustomSourceRuntime(refreshed.backend) ? access.version : undefined,
+              coverUrl: entry.coverUrl,
+            };
+          } else {
+            // 重解析也给不出可用地址：不交死链，让消费方走正常解析链。
+            // 必须整体重建而不是只清 url —— entry 上还留着死链的 backend /
+            // candidateId / quality，只清 url 会让消费方拿到一组自相矛盾的元数据。
+            entry = { ...entry, url: undefined, backend: undefined, candidateId: undefined, quality: undefined, fallbacks: undefined };
+          }
+        }
       }
     }
     if (!isCurrentSelection()) return;
@@ -257,6 +336,7 @@ export async function prefetchNearbyTracks({
   getLyrics: loadLyrics = getLyrics,
   preloadUrl = (url) => playerEngine.preload(url),
   preloadCoverUrl = defaultPreloadCover,
+  verifyUrl = defaultVerifyUrl,
   now = () => Date.now(),
 }: PrefetchNearbyTracksOptions): Promise<void> {
   if (fmMode || queue.length === 0) { replaceBackgroundWindow([]); return; }
@@ -266,6 +346,7 @@ export async function prefetchNearbyTracks({
     getLyrics: loadLyrics,
     preloadUrl,
     preloadCoverUrl,
+    verifyUrl,
     now,
   };
 
@@ -288,6 +369,7 @@ export async function prefetchTracks(musicList: MusicInfo[]): Promise<void> {
     getLyrics,
     preloadUrl: (url: string) => playerEngine.preload(url),
     preloadCoverUrl: defaultPreloadCover,
+    verifyUrl: defaultVerifyUrl,
     now: () => Date.now(),
   };
 
