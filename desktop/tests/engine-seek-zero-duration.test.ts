@@ -25,13 +25,20 @@ const engine = async () => (await import("../src/services/playerEngine")).player
 
 beforeEach(() => {
   vi.resetModules();
+  // 必须用 fake timers：rAF 被 stub 成真实 setTimeout，而 afterEach 的
+  // `vi.clearAllTimers()` **只追踪 fake timers**，清不掉已排队的真实 timer。
+  // 真实 16ms 回调若在 `vi.unstubAllGlobals()` 之后才触发，就会撞上
+  // 「requestAnimationFrame is not defined」的未捕获错误（实测 4 条）。
+  // 其余三个 engine 测试（playback-player-engine / local-audio-engine /
+  // listening-playback）都是这么写的，只有本文件漏了。
+  vi.useFakeTimers();
   audios.length = 0;
   vi.stubGlobal("Audio", FakeAudio);
   vi.stubGlobal("AudioContext", undefined);
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 16));
   vi.stubGlobal("cancelAnimationFrame", (handle: ReturnType<typeof setTimeout>) => clearTimeout(handle));
 });
-afterEach(() => { vi.clearAllTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("duration 为 0 时 seek 被忽略：不写 currentTime 也不推状态", async () => {
   const player = await engine();

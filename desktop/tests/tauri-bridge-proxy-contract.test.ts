@@ -1,15 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * 桥对 @tauri-apps/api/core 有自己的 node_modules 副本，测试文件里的
- * vi.mock('@tauri-apps/api/core') 解析不到那一份；按绝对路径 mock 桥实际加载的模块。
- * 路径在 vi.hoisted 里拼出（mock 提升后仍能访问），避免依赖 import 顺序。
+ * 桥与测试解析到的是**同一份** @tauri-apps/api：pnpm 用符号链接把 store 里的包
+ * 链到各 workspace 的 node_modules，按 realpath 归一后只有一份（实测
+ * `packages/tauri-bridge/node_modules` 是指向 `.pnpm/@tauri-apps+api@2.12.5`
+ * 的 symlink）。所以直接按包名 mock 即可，无需绝对路径。
+ *
+ * 历史故障：此前按 `packages/tauri-bridge/node_modules/@tauri-apps/api/core.js`
+ * 的绝对路径 mock。vitest 的 `vi.mock` 按**路径字符串**匹配，而 pnpm 用**硬链接**
+ * 落盘——两个不同路径指向同一个 inode（实测 ino 相同、内容逐字节相同），于是被
+ * 当成两个模块，mock 落空、真实 `core.js` 被执行，它内部读 `window.__TAURI_INTERNALS__`
+ * 而本仓库 `environment: "node"` 没有 `window` → 5 条用例全部
+ * `ReferenceError: window is not defined`。
+ *
+ * 不用 jsdom 环境：本文件测的是桥的 IPC 契约（命令名与参数），不需要 DOM；给 window
+ * 存在假象只会把「mock 是否生效」这个问题永久藏起来。
+ *
+ * （注意：本注释里**不能**出现 vitest 的环境指令字面量——vitest 会扫描文件头部的
+ * docblock 并把它当指令执行，实测注释里写上就会把本文件静默切到 jsdom、
+ * `typeof window === "object"`，从而把「mock 是否生效」彻底藏住。）
  */
-const { bridgeCorePath, mocks } = vi.hoisted(() => {
-  const path = new URL('../packages/tauri-bridge/node_modules/@tauri-apps/api/core.js', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-  return { bridgeCorePath: path, mocks: { invoke: vi.fn(async () => null) } };
-});
-vi.mock(bridgeCorePath, () => ({ invoke: mocks.invoke }));
+const { mocks } = vi.hoisted(() => ({ mocks: { invoke: vi.fn(async () => null) } }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
 
 import {
   cancelProxyHttpRequest,
