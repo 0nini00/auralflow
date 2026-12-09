@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPlaybackCacheQualityOrder,
+  buildPlaybackQualityTiers,
   classifyPlaybackQuality,
   DEFAULT_PLAYBACK_QUALITY,
+  getPlaybackQualityFallbacks,
   getPlaybackQualityRank,
   normalizePlaybackQuality,
   normalizeSourceQualityLabel,
@@ -118,5 +121,64 @@ describe("别名扩充没有破坏阶梯序关系", () => {
       { name: "c", quality: "128k" },
     ];
     expect(pickHighestQuality(items, (item) => item.quality)?.name).toBe("b");
+  });
+});
+
+describe("buildPlaybackCacheQualityOrder 缓存档位口径", () => {
+  /**
+   * 不变量：查询口径必须覆盖写入口径。
+   *
+   * 写入用的是「竞速实际拿到的音质」，而首轮竞速的候选是「不低于选定音质」的
+   * 全部档位。查询若只往低看（getPlaybackQualityFallbacks），实际音质高于选定
+   * 档位时缓存键就落在查询范围之外——文件在磁盘上却每次重新解析。
+   */
+  it("覆盖首轮竞速可能写下的全部档位", () => {
+    for (const floor of PLAYBACK_QUALITY_LADDER) {
+      const written = new Set(buildPlaybackQualityTiers(floor).flat());
+      const queried = new Set(buildPlaybackCacheQualityOrder(floor));
+      for (const quality of written) {
+        expect(queried.has(quality), `floor=${floor} 写入 ${quality} 但查询不到`).toBe(true);
+      }
+    }
+  });
+
+  it("包含不低于选定音质的全部档位（首轮竞速口径）", () => {
+    expect(buildPlaybackCacheQualityOrder("flac")).toEqual([
+      "flac24bit",
+      "flac",
+      "320k",
+      "192k",
+      "128k",
+    ]);
+    expect(buildPlaybackCacheQualityOrder("320k")).toEqual([
+      "flac24bit",
+      "flac",
+      "320k",
+      "192k",
+      "128k",
+    ]);
+  });
+
+  it("仍从高到低排序（越高越优先，与竞速择优方向一致）", () => {
+    for (const floor of PLAYBACK_QUALITY_LADDER) {
+      const order = buildPlaybackCacheQualityOrder(floor);
+      const ranks = order.map(getPlaybackQualityRank);
+      expect(ranks).toEqual([...ranks].sort((a, b) => b - a));
+    }
+  });
+
+  it("无重复且覆盖整条阶梯", () => {
+    for (const floor of PLAYBACK_QUALITY_LADDER) {
+      const order = buildPlaybackCacheQualityOrder(floor);
+      expect(new Set(order).size).toBe(order.length);
+      expect(order.length).toBe(PLAYBACK_QUALITY_LADDER.length);
+    }
+  });
+
+  it("flac 档不再漏掉 24bit 落键（历史 bug 的回归锚点）", () => {
+    // 用户选 flac，首轮竞速 flac24bit 胜出（网关回 br=3229 归一化为 flac24bit）。
+    // 旧口径 getPlaybackQualityFallbacks('flac') 只有 [flac,320k,192k,128k]，永远 miss。
+    expect(getPlaybackQualityFallbacks("flac")).not.toContain("flac24bit");
+    expect(buildPlaybackCacheQualityOrder("flac")).toContain("flac24bit");
   });
 });

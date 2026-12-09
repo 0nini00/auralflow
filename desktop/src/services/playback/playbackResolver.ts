@@ -1,6 +1,6 @@
 import { createCancellationScope, throwIfAborted, waitWithSignal } from './cancellation';
 import type { MusicInfo } from '@lx/core';
-import { buildPlaybackQualityTiers, DEFAULT_QUALITY_UPGRADE_WINDOW_MS, getPlaybackQualityFallbacks, getPlaybackQualityRank, normalizePlaybackQuality, PLAYBACK_RESOLVE_TOTAL_BUDGET_MS, raceForBestQuality, withBudget } from '@lx/core';
+import { buildPlaybackCacheQualityOrder, buildPlaybackQualityTiers, DEFAULT_QUALITY_UPGRADE_WINDOW_MS, getPlaybackQualityFallbacks, getPlaybackQualityRank, normalizePlaybackQuality, PLAYBACK_RESOLVE_TOTAL_BUDGET_MS, raceForBestQuality, withBudget } from '@lx/core';
 import { CUSTOM_SOURCE_PROBE_RESERVE_MS, PRIMARY_BUDGET_MS } from '@lx/core';
 import { debugLog } from '@lx/tauri-bridge';
 import { ensureSettingsLoaded } from '@/stores/settingsStore';
@@ -217,10 +217,22 @@ async function resolvePlaybackUrlUncapped(
   const qualityTiers = options.exactQuality
     ? [[normalizePlaybackQuality(qualityFloor)]]
     : buildPlaybackQualityTiers(qualityFloor);
-  // 扁平降级链仅用于缓存查询与官方直连兜底,这两处不分轮次。
+  // 扁平降级链用于官方直连兜底与隐藏兜底，这两处不分轮次。
   const qualityPreference = options.exactQuality
     ? [normalizePlaybackQuality(qualityFloor)]
     : getPlaybackQualityFallbacks(qualityFloor);
+  // 缓存查询单独一份档位表：必须覆盖「本次解析可能写下的全部档位」。
+  //
+  // 写入用的是竞速实际拿到的音质（resolved.quality），而首轮竞速的候选是
+  // 「不低于选定音质」的全部档位。实际音质高于用户选定档位时（用户选 flac、
+  // 音源给 flac24bit；网关回 br=3229 归一化为 flac24bit；脚本回 hires），
+  // 落键在 qualityPreference 之外，磁盘上的整曲与持久化 URL 永远查不到——
+  // 每次重播都重走网络解析，网络侧一失败就是「明明缓存过却播不了」。
+  //
+  // exactQuality（下载）保持单档：命中更高档会产出一个标错音质的文件。
+  const cacheQualityOrder = options.exactQuality
+    ? [normalizePlaybackQuality(qualityFloor)]
+    : buildPlaybackCacheQualityOrder(qualityFloor);
   debugLog(`[resolve] 开始解析 ${music.source}/${music.name} id=${music.id} 音质轮次=${qualityTiers.map((tier) => tier.join('+')).join(' > ')}`);
 
   // 隐藏兜底分两段：搜索可以提前并行（纯 HTTP、无副作用），取链必须等到常规链路
@@ -264,7 +276,7 @@ async function resolvePlaybackUrlUncapped(
       throwIfAborted(options.signal);
       let local: PlaybackResolvedUrl | null = null;
       try {
-        local = await findCachedPlaybackMedia(candidate, qualityPreference, operation);
+        local = await findCachedPlaybackMedia(candidate, cacheQualityOrder, operation);
       } catch (error) {
         debugLog(`[resolve] 本地音频缓存查询失败，按未命中处理: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -279,7 +291,7 @@ async function resolvePlaybackUrlUncapped(
 
   if (!options.bypassCache) {
     try {
-      const cached = await getCachedPlaybackUrl(music, qualityPreference, cacheVariants);
+      const cached = await getCachedPlaybackUrl(music, cacheQualityOrder, cacheVariants);
       // 持久化条目存的可能是会过期的远端地址、也可能是指向已被淘汰的本地文件的死链；
       // 这里再过一次媒体缓存：远端地址在音频已落盘时升级为本地文件，
       // 本地条目不可用时抛 StalePlaybackCacheError，由下面作废该条目并改为重新解析。

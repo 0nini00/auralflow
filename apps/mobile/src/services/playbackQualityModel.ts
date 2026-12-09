@@ -1,5 +1,6 @@
 import {
   DEFAULT_PLAYBACK_QUALITY,
+  buildPlaybackCacheQualityOrder,
   buildPlaybackQualityTiers,
   getPlaybackQualityFallbacks,
   getPlaybackQualityRank,
@@ -15,6 +16,7 @@ import {
  */
 export {
   DEFAULT_PLAYBACK_QUALITY,
+  buildPlaybackCacheQualityOrder,
   buildPlaybackQualityTiers,
   getPlaybackQualityFallbacks,
   getPlaybackQualityRank,

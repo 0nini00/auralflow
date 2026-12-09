@@ -36,7 +36,7 @@ import {
   getCustomSourcePlaybackQualities,
 } from "@lx/core";
 import { getNextQueueNavigationState, getPreviousQueueNavigationState } from "@/services/queueNavigationModel";
-import { buildPlaybackQualityTiers, getPlaybackQualityFallbacks, normalizePlaybackQuality, normalizeSourceQualityLabel, resolveEffectivePlaybackQuality, type PlaybackQuality } from "@/services/playbackQualityModel";
+import { buildPlaybackCacheQualityOrder, buildPlaybackQualityTiers, getPlaybackQualityFallbacks, normalizePlaybackQuality, normalizeSourceQualityLabel, resolveEffectivePlaybackQuality, type PlaybackQuality } from "@/services/playbackQualityModel";
 import {
   DEFAULT_QUALITY_UPGRADE_WINDOW_MS,
   DEFAULT_SOURCE_STAGGER_MS,
@@ -524,6 +524,14 @@ async function resolveSongUrl(
   const qualityCandidates = getPlaybackQualityFallbacks(quality);
   // 分轮次表：首轮为「不低于选定音质」的全部档位，之后逐档下调。
   const qualityTiers = buildPlaybackQualityTiers(quality);
+  // 缓存查询单独一份档位表：必须覆盖「本次解析可能写下的全部档位」。
+  //
+  // 写入用的是竞速实际拿到的音质（resolvedQuality），而首轮竞速的候选是
+  // 「不低于选定音质」的全部档位。实际音质高于用户选定档位时（用户选 flac、
+  // 音源给 flac24bit；网关回 br=3229 归一化为 flac24bit；脚本回 hires），
+  // 落键在 qualityCandidates 之外，磁盘上的整曲与持久化 URL 永远查不到——
+  // 每次重播都重走网络解析，网络侧一失败就是「明明缓存过却播不了」。
+  const cacheQualityOrder = buildPlaybackCacheQualityOrder(quality);
   // 候选播放链：pin 首选 → 主条目 → 搜索变体（匹配度原序，去重）。
   const playbackCandidates = buildPlaybackCandidates(song);
 
@@ -533,7 +541,7 @@ async function resolveSongUrl(
   // （黑盒死代理「TCP 连上不返回数据、ExoPlayer 无错误无限缓冲」主要发生在新解析，
   // 探活继续挡在那一步）。
   if (!qualityOverride) {
-    const prefetched = getCachedPrefetch(playbackCandidates, qualityCandidates);
+    const prefetched = getCachedPrefetch(playbackCandidates, cacheQualityOrder);
     if (prefetched && !attempt?.excludedUrls.has(prefetched.entry.url) && !attempt?.excludedCandidateIds.has(prefetched.entry.candidateId ?? "")) {
       return { url: prefetched.entry.url, headers: prefetched.entry.headers, song: prefetched.song, candidateId: prefetched.entry.candidateId };
     }
@@ -560,7 +568,7 @@ async function resolveSongUrl(
     // 与持久化 URL 缓存的变体与降级语义一致，避免降级播放后下次播放查不到本地文件。
     for (const candidate of playbackCandidates) {
       if (!CACHEABLE_AUDIO_SOURCES.has(candidate.source)) continue;
-      for (const qualityCandidate of qualityCandidates) {
+      for (const qualityCandidate of cacheQualityOrder) {
         throwIfAborted(signal);
         const cachedAudioPath = await getCachedAudioFile(candidate, qualityCandidate);
         throwIfAborted(signal);
@@ -584,7 +592,7 @@ async function resolveSongUrl(
     // - 已知取舍：黑盒死代理（TCP 连上不返回数据）不触发 PlaybackError，重播该缓存
     //   条目会停在缓冲。该场景主要来自新解析（下方实际解析路径的探活继续挡住），
     //   缓存条目多为曾播通过的链接，风险可接受。
-    const persisted = await getCachedPlaybackUrl(song, qualityCandidates, playbackCandidates);
+    const persisted = await getCachedPlaybackUrl(song, cacheQualityOrder, playbackCandidates);
     throwIfAborted(signal);
     if (persisted && !attempt?.excludedUrls.has(persisted.url)) {
       // legacy 条目可能没写 music：回退主条目

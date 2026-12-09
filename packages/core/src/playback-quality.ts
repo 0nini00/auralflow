@@ -132,10 +132,35 @@ export function buildPlaybackQualityTiers(floor: unknown): PlaybackQuality[][] {
   return tiers;
 }
 
-/** 扁平化的降级链，从选定音质逐级降到最低，用于缓存查询等不需要分轮的场景。 */
+/** 扁平化的降级链，从选定音质逐级降到最低，用于官方直连兜底等不需要分轮的场景。 */
 export function getPlaybackQualityFallbacks(floor: unknown): PlaybackQuality[] {
   const rank = getPlaybackQualityRank(floor);
   return PLAYBACK_QUALITY_LADDER.slice(0, rank + 1).reverse();
+}
+
+/**
+ * 缓存查询的档位顺序：从高到低覆盖**本次解析可能写下的全部档位**。
+ *
+ * 为什么不能用 `getPlaybackQualityFallbacks`：写入侧用的是「竞速实际拿到的音质」
+ * （`resolved.quality`），而首轮竞速的候选是「不低于选定音质」的全部档位
+ * （见 `buildPlaybackQualityTiers`）。于是实际音质**高于**用户选定档位时，
+ * 缓存键落在查询范围之外——文件就在磁盘上、URL 也在，却每次都重新走网络解析，
+ * 网络侧一失败就是「明明缓存过却播不了」。
+ *
+ * 例：用户选 flac，首轮竞速 flac24bit 胜出（网关回 br=3229 归一化为 flac24bit，
+ * 或脚本回 `hires`）→ 落键 `flac24bit`，而 `getPlaybackQualityFallbacks('flac')`
+ * 只有 `[flac, 320k, 192k, 128k]`，永远查不到。
+ *
+ * 顺序 = 首轮竞速档位（从高到低）+ 逐档下调（去掉重复的 floor），因此仍然
+ * 「越高越优先」，与竞速择优的方向一致。
+ *
+ * `exactQuality`（下载）**不得**使用本函数：下载要的是所选那一档，命中更高档会
+ * 产出一个标错音质的文件。调用方自行收敛为单档。
+ */
+export function buildPlaybackCacheQualityOrder(floor: unknown): PlaybackQuality[] {
+  const above = getQualitiesAtOrAbove(floor);
+  const below = getPlaybackQualityFallbacks(floor).slice(1);
+  return [...above, ...below];
 }
 
 /** 在候选里挑等级最高的一个，用于「优先高音质」裁决。 */
