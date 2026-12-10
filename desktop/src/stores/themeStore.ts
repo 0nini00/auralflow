@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { BRAND } from "@lx/core";
+import { broadcastAppearance } from "./appearanceSync";
 
 export type Theme = "light" | "dark" | "auto";
 export type EffectiveTheme = "light" | "dark";
@@ -202,7 +203,14 @@ function buildAccentInk(accent: string, effectiveTheme: EffectiveTheme): string 
 }
 
 /** 强调色派生的全部变量（含强调色填充上的文字色）。hex 预览与正式写入共用这一段。 */
-const applyAccentColor = (color: string, effectiveTheme: EffectiveTheme) => {
+/**
+ * 把强调色及其派生变量写进 documentElement。
+ *
+ * 导出给副窗口（歌词窗 / 迷你窗）用：收到主窗口的外观广播后调它重写自己的 CSS 变量。
+ * 不导出就只能让副窗口自己再实现一遍派生逻辑（secondary / hover / focus / strong /
+ * on-accent 五个变量），那会形成第二真相源，两边算出来的值会漂。
+ */
+export const applyAccentColor = (color: string, effectiveTheme: EffectiveTheme) => {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   const normalizedAccent = normalizeHexColor(color);
@@ -372,6 +380,10 @@ export const useThemeStore = create<ThemeStore>()(
           const effectiveTheme: EffectiveTheme = next.theme === "auto" ? getSystemTheme() : next.theme;
           set({ ...next, effectiveTheme });
           applyAppearance(next, effectiveTheme);
+          // 强调色存在 localStorage（persist），不在 Rust 设置里，settings-changed 事件
+          // 带不了它；而每个 WebView 的 localStorage 独立。不广播的话歌词窗的
+          // --af-accent-primary 不会跟着变，表现为「必须关闭再打开才更新」。
+          broadcastAppearance({ accentColor: next.accentColor, effectiveTheme });
         },
 
         resetAppearance: () => {
@@ -380,6 +392,8 @@ export const useThemeStore = create<ThemeStore>()(
 
         previewAccentColor: (color) => {
           applyAccentColor(color, get().effectiveTheme);
+          // 实时预览（拖色盘）也要广播，否则歌词窗不会跟着预览变色。
+          broadcastAppearance({ accentColor: color, effectiveTheme: get().effectiveTheme });
         },
       };
     },

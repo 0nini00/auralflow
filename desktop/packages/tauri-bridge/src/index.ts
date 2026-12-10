@@ -36,8 +36,23 @@ export interface RustAppSettings {
   lyricFontWeight: number;
   lyricManualOffsetMs: number;
   lyricActiveColor: string;
+  /**
+   * 当前行颜色是否跟随软件强调色。
+   *
+   * `null` = 设置文件里还没有这个字段（存量用户），由前端按旧默认色推断：
+   * `lyricActiveColor` 仍是 `#ffffff` ⇒ 跟随；已被改成别的值 ⇒ 自定义。
+   */
+  lyricActiveColorFollowsAccent: boolean | null;
   lyricNextColor: string;
   lyricShadowColor: string;
+  /** 文字描边开关（8 方向 text-shadow）。默认关，与现有光晕叠加。 */
+  lyricStrokeEnabled: boolean;
+  /** 下一行字号相对当前行的比例（0.4 ~ 1.0）。默认 0.78。 */
+  lyricNextLineScale: number;
+  /** 逐字卡拉OK 里未唱部分的颜色。 */
+  lyricUnplayedColor: string;
+  /** 翻译行字重（与当前行字重分开配）。 */
+  lyricTranslationFontWeight: number;
   lyricTextOpacity: number;
   lyricBackgroundOpacity: number;
   lyricTextPositionX: number;

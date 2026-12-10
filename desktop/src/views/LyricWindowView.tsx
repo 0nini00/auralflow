@@ -16,6 +16,8 @@ import {
   normalizeLyricAnimationIntensity,
 } from "@/services/lyrics/animationIntensity";
 import { dispatchLyricAction, setupSecondaryPlayerSync } from "@/stores/playerSync";
+import { subscribeAppearance } from "@/stores/appearanceSync";
+import { applyAccentColor } from "@/stores/themeStore";
 import { updateSettings, useLoadedSettings, useSettingsStore } from "@/stores/settingsStore";
 import { logger } from "@/services/logger";
 import {
@@ -39,6 +41,18 @@ const STAGE_VERTICAL_PADDING = 4;
  */
 export function LyricWindowView() {
   useEffect(() => setupSecondaryPlayerSync(), []);
+
+  /**
+   * 订阅主窗口的外观变更，把强调色重写进本窗口的 CSS 变量。
+   *
+   * 强调色存在 themeStore 的 persist（localStorage）里，而每个 WebView 的 localStorage
+   * 独立——主窗口改强调色时本窗口的 --af-accent-primary 不会跟着变，表现为
+   * 「跟随强调色」的歌词颜色必须关闭再打开才更新（重开时 applyInitialAppearance
+   * 才重新读盘）。这里只改 CSS 变量，不改 React 状态：颜色由 CSS 消费，无需重渲染。
+   */
+  useEffect(() => subscribeAppearance(({ accentColor, effectiveTheme }) => {
+    applyAccentColor(accentColor, effectiveTheme);
+  }), []);
 
   const loaded = useSettingsStore((s) => s.settings !== null);
   const loadError = useSettingsStore((s) => s.loadError);
@@ -72,9 +86,29 @@ function LoadedLyricWindowView() {
   const align = useLoadedSettings((s) => s.lyricAlign);
   const lineGap = useLoadedSettings((s) => s.lyricLineGap);
   const fontWeight = useLoadedSettings((s) => s.lyricFontWeight);
-  const activeColor = useLoadedSettings((s) => s.lyricActiveColor);
+  const activeColorSetting = useLoadedSettings((s) => s.lyricActiveColor);
+  const followsAccentSetting = useLoadedSettings((s) => s.lyricActiveColorFollowsAccent);
+  /**
+   * 当前行（已唱部分）颜色：要么跟随软件强调色，要么用自定义色。
+   *
+   * 强调色由 themeStore 写在 documentElement 的 --af-accent-primary 上，歌词窗也走
+   * main.tsx 的 applyInitialAppearance()，所以这个变量在本窗口可用。
+   *
+   * `followsAccentSetting === null` 是存量用户的迁移路径（设置文件里还没有这个字段）：
+   * 颜色仍是旧默认值 `#ffffff` ⇒ 视为「跟随」；已被改成别的值 ⇒ 尊重用户的选择。
+   * 不能直接当 true——否则把颜色改成非默认值的用户会被静默改回强调色。
+   *
+   * 只影响当前行：下一行与未唱部分保持各自的设置值，不跟强调色。
+   */
+  const customColor = typeof activeColorSetting === "string" ? activeColorSetting.trim() : "";
+  const followsAccent = followsAccentSetting ?? (customColor === "" || customColor.toLowerCase() === "#ffffff");
+  const activeColor = followsAccent ? "var(--af-accent-primary, #ffffff)" : (customColor || "#ffffff");
   const nextColor = useLoadedSettings((s) => s.lyricNextColor);
   const shadowColor = useLoadedSettings((s) => s.lyricShadowColor);
+  const strokeEnabled = useLoadedSettings((s) => s.lyricStrokeEnabled);
+  const nextLineScale = useLoadedSettings((s) => s.lyricNextLineScale);
+  const unplayedColor = useLoadedSettings((s) => s.lyricUnplayedColor);
+  const translationFontWeight = useLoadedSettings((s) => s.lyricTranslationFontWeight);
   const textOpacity = useLoadedSettings((s) => s.lyricTextOpacity);
   const backgroundOpacity = useLoadedSettings((s) => s.lyricBackgroundOpacity);
   const textPositionX = useLoadedSettings((s) => s.lyricTextPositionX);
@@ -191,19 +225,23 @@ function LoadedLyricWindowView() {
     const container = scrollRef.current;
     if (!container) return;
     const slots = container.querySelectorAll<HTMLElement>(".af-lyric-line-slot");
-    // 量当前行所在 slot：第一个 slot 通常是上一行（0.62 倍字号），系统性低估行高。
+    // 量当前行所在 slot：第一个 slot 可能是上一行（字号更小），系统性低估行高。
     const sample = Array.from(slots).find((slot) => slot.dataset.lyricIndex === String(currentIndex)) ?? slots[0];
     if (!sample) return;
     const measured = sample.offsetHeight;
     if (!measured) return;
     // 行高同时喂给首尾留白与滚动位移，量一次就要和渲染共用，否则当前行会偏半格
     setLineHeight((current) => (current === measured ? current : measured));
+    // 锁定态下工具栏被 `display: none` 隐藏（见 .af-lyric-locked .af-lyric-drag-band），
+    // offsetHeight 读到 0，窗口高度自然少一块——之前没考虑 locked，锁定后仍按「有工具栏」
+    // 算高，歌词区多出 36px 就多显示一行（两行变三行）。
     const band = document.querySelector<HTMLElement>(".af-lyric-drag-band");
     const bandHeight = band?.offsetHeight ?? 0;
     const desired =
       Math.ceil(visibleLines * measured + (visibleLines - 1) * lineGap + bandHeight + STAGE_VERTICAL_PADDING);
     void setLyricWindowHeight(desired).catch(() => undefined);
-  }, [currentIndex, visibleLines, lineGap, fontSize, showTranslation, showRomanization, showRuby, fontWeight, displayLines.length]);
+    // locked 必须在依赖里：切换锁定会改变 bandHeight，不重算窗口就一直保持错的高度。
+  }, [currentIndex, visibleLines, lineGap, fontSize, showTranslation, showRomanization, showRuby, fontWeight, displayLines.length, locked]);
 
   useEffect(() => {
     const window = getCurrentWindow();
@@ -270,7 +308,12 @@ function LoadedLyricWindowView() {
     <div
       className={`af-lyric-shell ${hoverHide ? "af-lyric-hover-hide" : ""} ${locked ? "af-lyric-locked" : ""}`}
       style={{
-        "--af-lyric-panel-opacity": Math.min(backgroundOpacity, 0.28),
+        // 工具栏容器底色：之前与「整窗背景」共用 --af-lyric-panel-opacity，而那个变量
+        // 被 Math.min(..., 0.28) 硬封顶（当时怕深色底把透明窗变成一块黑板），结果
+        // backgroundOpacity=0.55 也被砍到 0.28——深灰底在浅色背景上几乎看不见，按钮
+        // 像浮在空中。整窗本身是 transparent，那个变量其实只服务于工具栏，已删除。
+        // 工具栏需要足够底色才能把白色图标与背景隔开，所以这里不封顶、只保证下限。
+        "--af-lyric-toolbar-opacity": Math.max(0.55, Math.min(backgroundOpacity, 0.92)),
         "--af-lyric-animation-intensity": animationScale,
         "--af-lyric-fade-offset": `${6 * animationScale}px`,
       } as CSSProperties}
@@ -302,10 +345,13 @@ function LoadedLyricWindowView() {
                   lineProgress={currentLineProgress}
                   align={align}
                   activeColor={activeColor}
+                  unplayedColor={unplayedColor}
                   enableAnimation={enableAnimation}
                   fontSize={fontSize}
                   fontWeight={fontWeight}
                   shadowColor={shadowColor}
+                  strokeEnabled={strokeEnabled}
+                  translationFontWeight={translationFontWeight}
                 />
               ) : (
                 <LyricLineText
@@ -319,8 +365,11 @@ function LoadedLyricWindowView() {
                   nextColor={nextColor}
                   enableAnimation={enableAnimation}
                   fontSize={fontSize}
+                  nextLineScale={nextLineScale}
                   fontWeight={fontWeight}
                   shadowColor={shadowColor}
+                  strokeEnabled={strokeEnabled}
+                  translationFontWeight={translationFontWeight}
                 />
               )}
             </div>
@@ -337,7 +386,7 @@ function LoadedLyricWindowView() {
                 onClick={() => dispatchLyricAction("prev")}
                 title="上一首"
               >
-                <SkipBack size={14} />
+                <SkipBack size={16} />
               </button>
               <button
                 type="button"
@@ -353,7 +402,7 @@ function LoadedLyricWindowView() {
                 onClick={() => dispatchLyricAction("next")}
                 title="下一首"
               >
-                <SkipForward size={14} />
+                <SkipForward size={16} />
               </button>
             </div>
 
@@ -365,7 +414,7 @@ function LoadedLyricWindowView() {
                 title="减小字号"
                 disabled={fontSize <= 16}
               >
-                <Minus size={12} />
+                <Minus size={16} />
               </button>
               <button
                 type="button"
@@ -374,7 +423,7 @@ function LoadedLyricWindowView() {
                 title="增大字号"
                 disabled={fontSize >= 52}
               >
-                <Plus size={12} />
+                <Plus size={16} />
               </button>
               <button
                 type="button"
@@ -382,7 +431,7 @@ function LoadedLyricWindowView() {
                 onClick={togglePinned}
                 title={pinned ? "取消始终显示在其他窗口上方" : "始终显示在其他窗口上方"}
               >
-                {pinned ? <Pin size={12} /> : <PinOff size={12} />}
+                {pinned ? <Pin size={16} /> : <PinOff size={16} />}
               </button>
               <button
                 type="button"
@@ -390,7 +439,7 @@ function LoadedLyricWindowView() {
                 onClick={toggleLocked}
                 title={locked ? "解锁窗口" : "锁定窗口"}
               >
-                {locked ? <Lock size={12} /> : <Unlock size={12} />}
+                {locked ? <Lock size={16} /> : <Unlock size={16} />}
               </button>
               <button
                 type="button"
@@ -398,7 +447,7 @@ function LoadedLyricWindowView() {
                 onClick={handleClose}
                 title="关闭桌面歌词"
               >
-                <X size={14} />
+                <X size={16} />
               </button>
             </div>
           </div>
@@ -475,9 +524,9 @@ function LoadedLyricWindowView() {
           width: fit-content;
           display: flex;
           align-items: center;
-          gap: 3px;
-          padding: 3px 6px;
-          background: rgba(10, 12, 16, var(--af-lyric-panel-opacity, 0.24));
+          gap: 4px;
+          padding: 4px 8px;
+          background: rgba(10, 12, 16, var(--af-lyric-toolbar-opacity, 0.62));
           border: 1px solid rgba(255, 255, 255, 0.12);
           border-radius: 8px;
           backdrop-filter: blur(16px) saturate(120%);
@@ -491,48 +540,62 @@ function LoadedLyricWindowView() {
         .af-lyric-tools {
           display: flex;
           align-items: center;
-          gap: 3px;
+          gap: 4px;
         }
+        /*
+         * 按钮本身**不给底色**：外层胶囊已经有深色底 + 模糊，再给每个按钮一层
+         * rgba(255,255,255,0.12) 会变成 8 个小方块挤在一起，视觉噪音很重。
+         * 改成 lx-music 那种「一条底 + 裸图标」，hover 才提亮。
+         *
+         * 尺寸 22 → 28：22px 命中区对指针设备偏小（Windows 建议 ≥32px 命中区，
+         * 28px + 4px 间距已是整条 36px 高，再大会抢歌词的注意力）。
+         *
+         * 强调色全部去掉：原先播放键常驻 accent、置顶/锁定激活态 accent、
+         * 关闭键 hover 变红——三个强调色同时抢注意力。改为全部白，
+         * 只靠「激活态更亮」表达状态。
+         */
         .af-lyric-tool {
-          width: 22px;
-          height: 22px;
+          width: 28px;
+          height: 28px;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           border: none;
-          background: rgba(255,255,255,0.12);
-          color: rgba(255,255,255,0.85);
+          background: transparent;
+          color: rgba(255, 255, 255, 0.78);
           border-radius: var(--af-radius-sm);
           cursor: pointer;
           transition: background 0.15s, color 0.15s;
         }
         .af-lyric-tool:hover:not(:disabled) {
-          background: rgba(255,255,255,0.18);
+          background: rgba(255, 255, 255, 0.1);
           color: #fff;
         }
         .af-lyric-tool:disabled {
-          opacity: 0.5;
+          opacity: 0.35;
           cursor: default;
         }
+        /* 激活态（置顶 / 锁定）：不换色，只提亮 + 淡底，避免与播放键抢注意力 */
         .af-lyric-tool-active {
-          background: rgba(var(--af-accent-primary-rgb), 0.6);
+          background: rgba(255, 255, 255, 0.14);
           color: #fff;
         }
         .af-lyric-tool-active:hover {
-          background: rgba(var(--af-accent-primary-rgb), 0.85);
+          background: rgba(255, 255, 255, 0.2);
         }
+        /* 播放键：不再常驻强调色，尺寸与其他按钮一致 */
         .af-lyric-tool-primary {
-          width: 26px;
-          height: 26px;
-          background: rgba(var(--af-accent-primary-rgb), 0.85);
+          width: 28px;
+          height: 28px;
           color: #fff;
         }
         .af-lyric-tool-primary:hover {
-          background: rgba(var(--af-accent-primary-rgb), 1);
+          background: rgba(255, 255, 255, 0.1);
         }
+        /* 关闭键：hover 提示危险，但不用饱和红——与整条工具栏的白色调一致 */
         .af-lyric-tool-danger:hover {
-          background: rgba(239, 68, 68, 0.85);
-          color: #fff;
+          background: rgba(239, 68, 68, 0.22);
+          color: #fca5a5;
         }
         .af-lyric-stage {
           flex: 1;
@@ -570,6 +633,10 @@ function LoadedLyricWindowView() {
           text-overflow: ellipsis;
           white-space: nowrap;
           letter-spacing: 0;
+          /* 行切换时字号平滑过渡，而不是突变。font-size 可过渡（与 lx 的
+             transition-property: font-size 一致），当前行与下一行比例不同时
+             突变会显得生硬。 */
+          transition: font-size 0.3s ease;
         }
         .af-lyric-line-main {
           display: inline-block;
@@ -588,8 +655,8 @@ function LoadedLyricWindowView() {
             90deg,
             var(--af-lyric-active-color) 0%,
             var(--af-lyric-active-color) var(--af-lyric-line-progress),
-            rgba(255, 255, 255, 0.48) var(--af-lyric-line-progress),
-            rgba(255, 255, 255, 0.48) 100%
+            var(--af-lyric-unplayed-color, rgba(255, 255, 255, 0.48)) var(--af-lyric-line-progress),
+            var(--af-lyric-unplayed-color, rgba(255, 255, 255, 0.48)) 100%
           );
           background-clip: text;
           -webkit-background-clip: text;
@@ -599,9 +666,9 @@ function LoadedLyricWindowView() {
           background-image: none;
         }
         .af-lyric-karaoke-word {
-          color: rgba(255, 255, 255, 0.48);
+          color: var(--af-lyric-unplayed-color, rgba(255, 255, 255, 0.48));
           /* 覆盖行级 -webkit-text-fill-color: transparent 的继承，否则未唱词不可见 */
-          -webkit-text-fill-color: rgba(255, 255, 255, 0.48);
+          -webkit-text-fill-color: var(--af-lyric-unplayed-color, rgba(255, 255, 255, 0.48));
         }
         .af-lyric-karaoke-word-sung {
           color: var(--af-lyric-active-color);
@@ -616,8 +683,8 @@ function LoadedLyricWindowView() {
             90deg,
             var(--af-lyric-active-color) 0%,
             var(--af-lyric-active-color) var(--af-lyric-word-progress),
-            rgba(255, 255, 255, 0.48) var(--af-lyric-word-progress),
-            rgba(255, 255, 255, 0.48) 100%
+            var(--af-lyric-unplayed-color, rgba(255, 255, 255, 0.48)) var(--af-lyric-word-progress),
+            var(--af-lyric-unplayed-color, rgba(255, 255, 255, 0.48)) 100%
           );
           background-clip: text;
           -webkit-background-clip: text;
@@ -635,7 +702,8 @@ function LoadedLyricWindowView() {
           display: block;
           margin-top: 4px;
           font-size: 0.52em;
-          font-weight: 500;
+          /* 字重与当前行分开配（默认 500，比正文轻一档） */
+          font-weight: var(--af-lyric-translation-weight, 500);
           opacity: 0.72;
         }
         .af-lyric-unlock-bar {
@@ -685,8 +753,12 @@ interface LyricLineTextProps {
   nextColor: string;
   enableAnimation: boolean;
   fontSize: number;
+  /** 下一行字号相对当前行的比例（0.4 ~ 1.0） */
+  nextLineScale: number;
   fontWeight: number;
   shadowColor: string;
+  strokeEnabled: boolean;
+  translationFontWeight: number;
 }
 
 function LyricLineText({
@@ -700,16 +772,16 @@ function LyricLineText({
   nextColor,
   enableAnimation,
   fontSize,
+  nextLineScale,
   fontWeight,
   shadowColor,
+  strokeEnabled,
+  translationFontWeight,
 }: LyricLineTextProps) {
   const isCurrent = line.role === "current";
   const isEmpty = line.role === "empty";
-  const size = isCurrent || isEmpty ? fontSize : Math.round(fontSize * 0.62);
-  // 轻阴影即可；重描边/重光晕会让当前行看起来像套了框
-  const textShadow = isCurrent
-    ? `0 1px 8px ${shadowColor}`
-    : `0 1px 4px ${shadowColor}`;
+  // 比例来自设置（默认 0.78）；空行占位用当前行字号，否则窗口高度会随空行缩水
+  const size = isCurrent || isEmpty ? fontSize : Math.round(fontSize * nextLineScale);
   const lineProgress = `${Math.round(lineProgressValue * 1000) / 10}%`;
 
   return (
@@ -728,7 +800,8 @@ function LyricLineText({
         fontSize: `${size}px`,
         fontWeight: isCurrent ? fontWeight : 500,
         textAlign: align as "left" | "center" | "right",
-        textShadow,
+        textShadow: buildLineShadow(shadowColor, isCurrent, strokeEnabled),
+        "--af-lyric-translation-weight": translationFontWeight,
       } as CSSProperties}
     >
       <span className="af-lyric-line-main"><LyricText text={line.text} ruby={sourceLine?.ruby} showRuby={showRuby} /></span>
@@ -751,15 +824,59 @@ interface KaraokeLineProps {
   progress: number;
   align: string;
   activeColor: string;
+  /** 未唱部分的颜色（此前是 CSS 里写死的 rgba(255,255,255,0.48)） */
+  unplayedColor: string;
   enableAnimation: boolean;
   fontSize: number;
   fontWeight: number;
   shadowColor: string;
+  strokeEnabled: boolean;
+  translationFontWeight: number;
 }
 
 /** word.start 可能是绝对时间，也可能相对行首，按行起始时间归一（与 playbackSync 判定一致） */
 function getWordAbsoluteStart(lineStart: number, wordStart: number) {
   return wordStart >= lineStart ? wordStart : lineStart + wordStart;
+}
+
+/**
+ * 文字描边：8 方向 text-shadow，半径用 em（跟随字号缩放）。
+ *
+ * 为什么需要它：桌面歌词浮在任意背景上（视频、壁纸、亮色窗口），只有光晕时白字会
+ * 直接糊进背景。描边保证任何背景下都可读。
+ *
+ * 为什么是 8 个方向而不是 lx 的 32 个：lx 试出 32 层（8 方向 × 4 半径）才能把字形
+ * 完全包住，但 32 层 text-shadow 在每帧重绘的逐字行上开销明显。这里取 8 方向 1 半径
+ * ——实测已足够托住笔画，且开销是 1/4。
+ *
+ * 注意与逐字渐变的关系：当前行用的是 `-webkit-text-fill-color: transparent` +
+ * `background-clip: text`，此时 text-shadow 画在**文字背后**，仍然可见（shadow
+ * 不受 text-fill-color 影响），所以不需要 lx 那种独立 `.shadow` 层。
+ */
+function buildStrokeShadow(color: string): string {
+  const r = "0.04em";
+  const rs = "0.03em";
+  return [
+    `${r} ${r} 0 ${color}`,
+    `${r} -${rs} 0 ${color}`,
+    `-${r} -${rs} 0 ${color}`,
+    `-${r} ${r} 0 ${color}`,
+    `${r} 0 0 ${color}`,
+    `-${r} 0 0 ${color}`,
+    `0 ${r} 0 ${color}`,
+    `0 -${rs} 0 ${color}`,
+  ].join(", ");
+}
+
+/**
+ * 行的 text-shadow：光晕（现有默认）+ 可选描边。
+ *
+ * 光晕保持原样：当前行 `0 1px 8px`、其余行 `0 1px 4px`——当初刻意用柔光晕而不是
+ * 重描边（「重描边会让当前行看起来像套了框」），所以描边做成开关且默认关。
+ */
+function buildLineShadow(color: string, isCurrent: boolean, strokeEnabled: boolean): string {
+  const glow = `0 1px ${isCurrent ? 8 : 4}px ${color}`;
+  return strokeEnabled ? `${buildStrokeShadow(color)}, ${glow}` : glow;
 }
 
 /** 当前行的逐字卡拉OK 渲染：外层结构复用 LyricLineText 的当前行样式 */
@@ -772,10 +889,13 @@ const KaraokeLine = memo(function KaraokeLine({
   progress,
   align,
   activeColor,
+  unplayedColor,
   enableAnimation,
   fontSize,
   fontWeight,
   shadowColor,
+  strokeEnabled,
+  translationFontWeight,
 }: KaraokeLineProps) {
   const karaokeWords = (line.words ?? []).filter((word) => word.text.trim().length > 0);
   const lineStart = line.time ?? 0;
@@ -795,10 +915,12 @@ const KaraokeLine = memo(function KaraokeLine({
         "--af-lyric-line-progress": lineProgress,
         color: activeColor,
         "--af-ruby-color": activeColor,
+        "--af-lyric-unplayed-color": unplayedColor,
         fontSize: `${fontSize}px`,
         fontWeight,
         textAlign: align as "left" | "center" | "right",
-        textShadow: `0 1px 8px ${shadowColor}`,
+        textShadow: buildLineShadow(shadowColor, true, strokeEnabled),
+        "--af-lyric-translation-weight": translationFontWeight,
       } as CSSProperties}
     >
       {karaokeWords.length > 0 ? (

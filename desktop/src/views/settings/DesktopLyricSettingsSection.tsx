@@ -35,8 +35,13 @@ const LYRIC_STYLE_KEYS = [
   "lyricLineGap",
   "lyricFontWeight",
   "lyricActiveColor",
+  "lyricActiveColorFollowsAccent",
   "lyricNextColor",
   "lyricShadowColor",
+  "lyricStrokeEnabled",
+  "lyricNextLineScale",
+  "lyricUnplayedColor",
+  "lyricTranslationFontWeight",
   "lyricTextOpacity",
   "lyricBackgroundOpacity",
   "lyricTextPositionX",
@@ -62,8 +67,31 @@ export function DesktopLyricSettingsSection() {
   const lineGap = useLoadedSettings((s) => s.lyricLineGap);
   const fontWeight = useLoadedSettings((s) => s.lyricFontWeight);
   const activeColor = useLoadedSettings((s) => s.lyricActiveColor);
+  const followsAccentSetting = useLoadedSettings((s) => s.lyricActiveColorFollowsAccent);
+  /**
+   * 当前行是否跟随软件强调色。
+   *
+   * `null` = 设置文件里还没有这个字段（存量用户），按旧默认色推断：颜色仍是
+   * `#ffffff` ⇒ 跟随；已被改成别的值 ⇒ 尊重用户的选择。推断逻辑与歌词窗
+   * LyricWindowView 保持一致，两边必须算出同一个结论。
+   */
+  const customActiveColor = typeof activeColor === "string" ? activeColor.trim() : "";
+  const followsAccent = followsAccentSetting
+    ?? (customActiveColor === "" || customActiveColor.toLowerCase() === "#ffffff");
+  /**
+   * 当前行颜色选择器的展示值。
+   *
+   * 原生 <input type="color"> 只接受 #rrggbb，给它空串会报 warning 并回退成
+   * #000000，看起来像「颜色坏了」。所以用占位色：能解析成 #rrggbb 就用它，
+   * 否则用中性灰——仅影响选择器的显示，不写回设置。
+   */
+  const activeColorPickerValue = /^#[0-9a-f]{6}$/i.test(customActiveColor) ? customActiveColor : "#808080";
   const nextColor = useLoadedSettings((s) => s.lyricNextColor);
   const shadowColor = useLoadedSettings((s) => s.lyricShadowColor);
+  const strokeEnabled = useLoadedSettings((s) => s.lyricStrokeEnabled);
+  const nextLineScale = useLoadedSettings((s) => s.lyricNextLineScale);
+  const unplayedColor = useLoadedSettings((s) => s.lyricUnplayedColor);
+  const translationFontWeight = useLoadedSettings((s) => s.lyricTranslationFontWeight);
   const textOpacity = useLoadedSettings((s) => s.lyricTextOpacity);
   const backgroundOpacity = useLoadedSettings((s) => s.lyricBackgroundOpacity);
   const textPositionX = useLoadedSettings((s) => s.lyricTextPositionX);
@@ -141,8 +169,29 @@ export function DesktopLyricSettingsSection() {
   const handleManualOffsetChange = (nextValue: number) =>
     patchLyricSetting({ lyricManualOffsetMs: Math.max(-2000, Math.min(2000, Math.round(nextValue))) });
 
-  const handleColorChange = (key: "lyricActiveColor" | "lyricNextColor" | "lyricShadowColor", value: string) =>
+  const handleColorChange = (key: "lyricActiveColor" | "lyricNextColor" | "lyricShadowColor" | "lyricUnplayedColor", value: string) =>
     patchLyricSetting({ [key]: value });
+
+  const handleStrokeEnabledChange = (next: boolean) => patchLyricSetting({ lyricStrokeEnabled: next });
+
+  /**
+   * 切换「跟随强调色 / 自定义」。
+   *
+   * 只写开关，不动 lyricActiveColor：切回「自定义」时用户上次选的颜色还在，
+   * 两个模式可以来回切而不丢设置。
+   */
+  const handleFollowsAccentChange = (next: boolean) =>
+    patchLyricSetting({ lyricActiveColorFollowsAccent: next });
+
+  /** 在取色器里选色：同时关掉「跟随」，否则选的颜色不会生效。 */
+  const handleActiveColorPick = (value: string) =>
+    patchLyricSetting({ lyricActiveColor: value, lyricActiveColorFollowsAccent: false });
+
+  const handleNextLineScaleChange = (nextValue: number) =>
+    patchLyricSetting({ lyricNextLineScale: Math.max(0.4, Math.min(1, Math.round(nextValue * 100) / 100)) });
+
+  const handleTranslationFontWeightChange = (next: number) =>
+    patchLyricSetting({ lyricTranslationFontWeight: next });
 
   const handleBackgroundOpacityChange = (nextValue: number) =>
     patchLyricSetting({ lyricBackgroundOpacity: Math.max(0.15, Math.min(0.95, nextValue)) });
@@ -512,6 +561,57 @@ export function DesktopLyricSettingsSection() {
               </button>
             </div>
           </SettingRow>
+          <SettingRow label="翻译行字重" hint="翻译 / 罗马音的粗细，与正文分开">
+            <div className="af-segment">
+              <button
+                type="button"
+                className={`af-segment-btn ${translationFontWeight === 400 ? "af-active" : ""}`}
+                onClick={() => handleTranslationFontWeightChange(400)}
+              >
+                细
+              </button>
+              <button
+                type="button"
+                className={`af-segment-btn ${translationFontWeight === 500 ? "af-active" : ""}`}
+                onClick={() => handleTranslationFontWeightChange(500)}
+              >
+                常规
+              </button>
+              <button
+                type="button"
+                className={`af-segment-btn ${translationFontWeight === 700 ? "af-active" : ""}`}
+                onClick={() => handleTranslationFontWeightChange(700)}
+              >
+                加粗
+              </button>
+            </div>
+          </SettingRow>
+          <SettingRow label="下一行大小" hint="下一行字号相对当前行的比例；越大层次越均匀">
+            <div className="af-sfx-eq-row af-lyric-setting-row">
+              <input
+                id={`${controlId}-next-line-scale`}
+                type="range"
+                min={0.4}
+                max={1}
+                step={0.02}
+                value={nextLineScale}
+                aria-valuetext={`${Math.round(nextLineScale * 100)}%`}
+                onChange={(e) => handleNextLineScaleChange(parseFloat(e.target.value))}
+                className="af-sfx-range"
+              />
+              <span className="af-sfx-eq-value">{Math.round(nextLineScale * 100)}%</span>
+            </div>
+          </SettingRow>
+          <SettingRow label="文字描边" hint="给歌词加一圈描边，在视频 / 亮色背景上也看得清">
+            <input
+              type="checkbox"
+              className="af-switch"
+              role="switch"
+              aria-label="文字描边"
+              checked={strokeEnabled}
+              onChange={(e) => { void handleStrokeEnabledChange(e.target.checked); }}
+            />
+          </SettingRow>
         </div>
       </div>
       )}
@@ -519,13 +619,31 @@ export function DesktopLyricSettingsSection() {
       {renderLyricSettingsTab("color") && (
       <div className="af-lyric-settings-card">
         <div className="af-lyric-settings-title">颜色与背景</div>
-        <div className="af-lyric-color-grid">
+        {/*
+          「跟随强调色」开关独占一行，不放进下面的颜色 grid：
+          SettingRow 是 flex 布局（label + control 横向），而 af-lyric-color-control 是
+          grid 卡片，两者宽度与高度都不同——混在一个 grid 里第一行会明显比其他行高，
+          且 grid 只有 3 列、5 个元素会在第二行留空洞。
+        */}
+        <SettingRow label="当前行跟随强调色" hint="关闭后可自己选当前行颜色；跟随强调色时取色器不可用">
+          <input
+            type="checkbox"
+            className="af-switch"
+            role="switch"
+            aria-label="当前行跟随强调色"
+            checked={followsAccent}
+            onChange={(e) => { void handleFollowsAccentChange(e.target.checked); }}
+          />
+        </SettingRow>
+        <div className="af-lyric-color-grid af-lyric-color-grid-2col">
           <label className="af-lyric-color-control">
             <span>当前行</span>
             <input
               type="color"
-              value={activeColor}
-              onChange={(e) => handleColorChange("lyricActiveColor", e.target.value)}
+              value={activeColorPickerValue}
+              disabled={followsAccent}
+              title={followsAccent ? "当前跟随软件强调色；关闭上方开关后可自选" : undefined}
+              onChange={(e) => handleActiveColorPick(e.target.value)}
             />
           </label>
           <label className="af-lyric-color-control">
@@ -542,6 +660,23 @@ export function DesktopLyricSettingsSection() {
               type="color"
               value={shadowColor}
               onChange={(e) => handleColorChange("lyricShadowColor", e.target.value)}
+            />
+          </label>
+          {/*
+            未唱色带透明度：默认 rgba(255,255,255,0.48)。原生 <input type="color">
+            只接受 #rrggbb、不能带 alpha，所以用文本框直接收 CSS 颜色值。
+            刻意不加 af-lyric-color-control：那个类把 input 写死 width: 38px
+            （给色块用的），文本框在里面只有 38px 宽、根本写不下一个 rgba()。
+          */}
+          <label className="af-lyric-color-control af-lyric-color-control-text">
+            <span>未唱</span>
+            <input
+              type="text"
+              value={unplayedColor}
+              spellCheck={false}
+              aria-label="未唱部分颜色（CSS 颜色值）"
+              placeholder="rgba(255, 255, 255, 0.48)"
+              onChange={(e) => handleColorChange("lyricUnplayedColor", e.target.value)}
             />
           </label>
         </div>

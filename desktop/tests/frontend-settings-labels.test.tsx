@@ -142,7 +142,10 @@ it("歌词滑块多实例关联稳定，切换页签不产生重复ID", async ()
   await selectTab("排版");
   expect(sections.map(section => labelledInput("字号", section).id)).toEqual(originalIds);
   const rangeIds = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="range"]'), input => input.id);
-  expect(new Set(rangeIds).size).toBe(14);
+  // 14 → 16：新增「下一行大小」滑块（lyricNextLineScale）。本用例同时挂载**两个**
+  // DesktopLyricSettingsSection 实例，所以一个滑块会计 2 次。这个断言是故意钉住
+  // 滑块总数的——多实例下 ID 重复或某个滑块漏掉 id 都会在这里变形。
+  expect(new Set(rangeIds).size).toBe(16);
 });
 
 it("桌面歌词基础开关均具备与可见行标题一致的名称", async () => {

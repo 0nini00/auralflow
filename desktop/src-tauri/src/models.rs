@@ -10,6 +10,27 @@ fn default_lyric_animation_intensity() -> String {
     "normal".to_string()
 }
 
+/// 下一行字号相对当前行的比例。
+///
+/// 历史值 0.62 在多行显示时跳动明显（一行大一行小），提到 0.78 让层次更均匀。
+/// 存 f64 而不是比例字符串：设置页给的是滑块，不需要枚举校验。
+fn default_lyric_next_line_scale() -> f64 {
+    0.78
+}
+
+/// 未唱部分（逐字卡拉OK里还没唱到的字）的颜色。
+///
+/// 此前是 CSS 里写死的 `rgba(255,255,255,0.48)`，用户改不了；提成设置项后
+/// 与 activeColor / nextColor 一致可配。
+fn default_lyric_unplayed_color() -> String {
+    "rgba(255, 255, 255, 0.48)".to_string()
+}
+
+/// 翻译行字重。默认 500：比正文轻一档，与之前写死的值一致。
+fn default_lyric_translation_font_weight() -> u32 {
+    500
+}
+
 // ============================================================
 // 配置模型
 // ============================================================
@@ -62,12 +83,39 @@ pub struct AppSettings {
     pub lyric_font_weight: u32,
     /// 桌面歌词窗口：手动歌词偏移校准（毫秒），正=提前显示，负=延后
     pub lyric_manual_offset_ms: i32,
+    /// 桌面歌词窗口：当前行颜色是否跟随软件强调色
+    ///
+    /// 显式开关而非靠「空串 = 跟随」隐式表达：用户需要一眼看出当前是哪种模式，
+    /// 也需要能在两种模式间来回切而不丢已选的颜色（自定义色始终存在 lyric_active_color 里）。
+    ///
+    /// `None` = 设置文件里还没有这个字段（存量用户），此时由前端迁移推断：
+    /// `lyric_active_color` 仍是旧默认值 `#ffffff` ⇒ 跟随强调色；已被改成别的值
+    /// ⇒ 尊重用户的选择。这个推断不能写在 serde default 里——default 看不到另一个字段的值。
+    #[serde(default)]
+    pub lyric_active_color_follows_accent: Option<bool>,
     /// 桌面歌词窗口：当前行颜色
+    ///
+    /// 仅在「自定义」模式下生效。跟随时本字段仍会被写入选中的颜色，切回「跟随」不会丢它。
     pub lyric_active_color: String,
     /// 桌面歌词窗口：下一行颜色
     pub lyric_next_color: String,
     /// 桌面歌词窗口：文字阴影颜色
     pub lyric_shadow_color: String,
+    /// 桌面歌词窗口：是否给文字加描边（8 方向 text-shadow），保证复杂背景上可读
+    ///
+    /// 默认关闭：现有默认是柔光晕（`0 1px 8px`），当初刻意不加重描边（「重描边会让
+    /// 当前行看起来像套了框」）。描边与光晕可叠加，开关只控制描边那一层。
+    #[serde(default)]
+    pub lyric_stroke_enabled: bool,
+    /// 桌面歌词窗口：下一行字号相对当前行的比例（0.4 ~ 1.0）
+    #[serde(default = "default_lyric_next_line_scale")]
+    pub lyric_next_line_scale: f64,
+    /// 桌面歌词窗口：逐字卡拉OK里未唱部分的颜色
+    #[serde(default = "default_lyric_unplayed_color")]
+    pub lyric_unplayed_color: String,
+    /// 桌面歌词窗口：翻译行字重（与当前行字重分开配）
+    #[serde(default = "default_lyric_translation_font_weight")]
+    pub lyric_translation_font_weight: u32,
     /// 桌面歌词窗口：文字透明度
     pub lyric_text_opacity: f64,
     /// 桌面歌词窗口：背景透明度
@@ -170,9 +218,17 @@ impl Default for AppSettings {
             lyric_line_gap: 8,
             lyric_font_weight: 700,
             lyric_manual_offset_ms: 0,
+            // None = 让前端按旧默认色推断（存量用户没有这个字段）。不能写死 true：
+            // 已把颜色改成非默认值的用户会被静默改回强调色。
+            lyric_active_color_follows_accent: None,
+            // 跟随强调色时本字段不生效；保留旧默认值，切回「自定义」时有颜色可用。
             lyric_active_color: "#ffffff".to_string(),
             lyric_next_color: "#d1d5db".to_string(),
             lyric_shadow_color: "#000000".to_string(),
+            lyric_stroke_enabled: false,
+            lyric_next_line_scale: default_lyric_next_line_scale(),
+            lyric_unplayed_color: default_lyric_unplayed_color(),
+            lyric_translation_font_weight: default_lyric_translation_font_weight(),
             lyric_text_opacity: 0.95,
             lyric_background_opacity: 0.55,
             lyric_text_position_x: 0.0,
