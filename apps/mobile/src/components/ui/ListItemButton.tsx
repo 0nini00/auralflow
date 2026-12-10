@@ -17,6 +17,13 @@ export interface ListItemButtonProps extends Omit<PressableProps, "style" | "chi
   title: string;
   subtitle?: string;
   subtitleColor?: string;
+  /**
+   * 副标题最多几行。默认 2（通用列表项允许折行）。
+   *
+   * 设为 1 时与 `SettingsRow` 的 `description` 行为一致——两者常出现在同一个分组里
+   * （如「我的音乐」的账号卡 + 音乐云盘项），行数不一致会让同一组卡片高度参差。
+   */
+  subtitleNumberOfLines?: number;
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
   destructive?: boolean;
@@ -28,6 +35,7 @@ export function ListItemButton({
   title,
   subtitle,
   subtitleColor,
+  subtitleNumberOfLines = 2,
   leading,
   trailing,
   destructive = false,
@@ -63,7 +71,7 @@ export function ListItemButton({
       {leading ? <View style={styles.leading}>{leading}</View> : null}
       <View style={styles.content}>
         <Text style={[styles.title, { color: titleColor }]} numberOfLines={1}>{title}</Text>
-        {subtitle ? <Text style={[styles.subtitle, { color: subtitleColor ?? palette.textMuted }]} numberOfLines={2}>{subtitle}</Text> : null}
+        {subtitle ? <Text style={[styles.subtitle, { color: subtitleColor ?? palette.textMuted }]} numberOfLines={subtitleNumberOfLines}>{subtitle}</Text> : null}
       </View>
       {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
     </Pressable>

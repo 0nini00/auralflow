@@ -62,6 +62,9 @@ export function AccountInfo({
       <ListItemButton
         title="登录网易云账号"
         subtitle="登录后可同步歌单、收藏等数据"
+        // 单行：与同分组的「音乐云盘」（SettingsRow，description 也是 numberOfLines=1）
+        // 保持一致。两行会把卡片撑高，与下面那张卡片高度参差。
+        subtitleNumberOfLines={1}
         leading={<View style={[styles.loginIcon, { backgroundColor: palette.surfaceStrong }]}><UserRound size={24} color={palette.primaryInk} /></View>}
         trailing={<ChevronRight size={24} color={palette.primaryInk} />}
         onPress={onAccountPress ?? onLoginPress}
