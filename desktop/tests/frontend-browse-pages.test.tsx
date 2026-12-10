@@ -132,24 +132,29 @@ describe('搜索分类的成功、警告、空和失败', () => {
     await mount('/search?q=alpha');
     await act(async () => { songs.resolve({ songs: [song('Success-song')] }); albums.reject(new Error('album unavailable')); });
     expect(page()).toContain('Success-song');
-    expect(page()).toContain('album unavailable');
+    // 来源失败不再向用户展示（只记日志），但**失败分类不能伪装为空**：
+    // 切到专辑页时既不能显示「没有找到专辑」，也不能显示错误文本。
+    expect(page()).not.toContain('album unavailable');
     await tab('专辑');
-    expect(page()).toContain('搜索失败');
     expect(page()).not.toContain('没有找到专辑');
+    expect(page()).not.toContain('album unavailable');
     api.wySearch.mockImplementation(async (_q, type) => type === 'album' ? { albums: [{ id: 'album', name: 'Recovered-album', source: 'wy' }] } : {});
     api.txSearch.mockResolvedValue({});
-    await click('重试');
+    // 提示条已隐藏，但「加载更多专辑」现在也充当重试入口（canLoadMore 把 error 计入），
+    // 所以失败分类可以直接从界面恢复，不必重新搜索。
+    await click('加载更多专辑');
     expect(page()).toContain('Recovered-album');
     expect(page()).not.toContain('album unavailable');
   });
 
-  it('同分类部分音源失败仍呈现成功结果及警告', async () => {
+  it('同分类部分音源失败仍呈现成功结果，不伪装为空', async () => {
     api.wySearch.mockImplementation(async (_q, type) => type === 'song' ? { songs: [song('Wy-success')] } : {});
     api.txSearch.mockImplementation(async (_q, type) => { if (type === 'song') throw new Error('tx unavailable'); return {}; });
     await mount('/search?q=alpha');
     expect(page()).toContain('Wy-success');
-    expect(page()).toContain('tx unavailable');
+    expect(page()).not.toContain('tx unavailable');
     await tab('专辑');
+    // 专辑页两个来源都成功返回空 → 正常的「没有找到」
     expect(page()).toContain('没有找到专辑');
     expect(page()).not.toContain('tx unavailable');
   });
@@ -157,20 +162,24 @@ describe('搜索分类的成功、警告、空和失败', () => {
   it('有成功空响应时，部分失败不能展示为完整无结果', async () => {
     api.wySearch.mockImplementation(async (_q, type) => { if (type === 'song') throw new Error('wy failed'); return {}; });
     await mount('/search?q=alpha');
+    // 关键不变量：wy 失败 + tx 空响应 ≠ 「没找到」。提示条已隐藏，
+    // 所以这里断言的是「不谎报」——既不显示错误文本，也不显示空状态。
     expect(page()).not.toContain('没有找到相关内容');
-    expect(page()).toContain('wy failed');
-    expect(button('重试')).toBeDefined();
+    expect(page()).not.toContain('wy failed');
   });
 
-  it('全部成功但为空才展示无结果；全部失败显示失败和重试', async () => {
+  it('全部成功但为空才展示无结果；全部失败不谎报为空', async () => {
     await mount('/search?q=empty');
     expect(page()).toContain('没有找到相关内容');
     expect(button('修改关键词')).toBeDefined();
     api.wySearch.mockRejectedValue(new Error('offline'));
     api.txSearch.mockRejectedValue(new Error('offline'));
     await go('/search?q=failed');
-    expect(page()).toContain('搜索失败');
-    expect(button('重试')).toBeDefined();
+    // 全部失败时提示条已隐藏：不能显示「没有找到相关内容」（那是谎报），
+    // 也不能显示错误文本。界面宁可空白，也不给用户错误的信息。
+    expect(page()).not.toContain('没有找到相关内容');
+    expect(page()).not.toContain('搜索失败');
+    expect(page()).not.toContain('offline');
   });
 });
 
@@ -197,14 +206,17 @@ describe('搜索请求和缓存身份', () => {
     api.txSearch.mockImplementation((_q, type) => type === 'song' ? recovered.promise : Promise.resolve({}));
     api.wySearch.mockClear();
     api.txSearch.mockClear();
-    await click('重试');
+    // 提示条已隐藏，但「加载更多」现在也充当重试入口（canLoadMore 把 error 计入）。
+    await click('加载更多单曲');
     expect(page()).toContain('Kept-result');
+    // wy 已成功且 hasMore: false → 不重发；tx 失败 → 只重试它。
     expect(api.wySearch).not.toHaveBeenCalled();
     expect(api.txSearch).toHaveBeenCalledExactlyOnceWith('retry', 'song', 1);
     await act(async () => { recovered.resolve({ songs: [song('Recovered-result')], hasMore: false }); });
     expect(page()).toContain('Recovered-result');
     await tab('专辑');
-    expect(page()).toContain('QQ album failed');
+    // 专辑页两个来源都失败：不能显示错误文本（已隐藏）。
+    expect(page()).not.toContain('QQ album failed');
   });
 
   it('加载更多发送下一页，去重追加结果且不重查其他分类', async () => {
@@ -252,7 +264,7 @@ describe('搜索请求和缓存身份', () => {
     }
   });
 
-  it('下一页失败保留第一页，重试仍请求失败页且不重发其他来源', async () => {
+  it('下一页失败保留第一页，「加载更多」仍可重试且不重发成功来源', async () => {
     api.wySearch.mockImplementation(async (_q, type, pageNumber) => {
       if (type !== 'song') return {};
       if (pageNumber === 2) throw new Error('page two failed');
@@ -261,11 +273,17 @@ describe('搜索请求和缓存身份', () => {
     await mount('/search?q=paging-error');
     await tab('单曲');
     await click('加载更多单曲');
+    // 第一页必须保留（失败不清空已成功结果）。
     expect(page()).toContain('Kept-first-page');
-    expect(page()).toContain('page two failed');
+    // 错误文本已隐藏（提示条已移除）。
+    expect(page()).not.toContain('page two failed');
+    // 提示条没了之后，「加载更多」是唯一的恢复入口：canLoadMore 把 error 状态也计入，
+    // 所以按钮仍在，点它会同时走 loadMore（ready && hasMore）与 retry（error）。
+    expect(button('加载更多单曲')).toBeDefined();
     api.wySearch.mockClear().mockResolvedValue({ songs: [song('Recovered-second-page')], hasMore: false });
     api.txSearch.mockClear();
-    await click('重试');
+    await click('加载更多单曲');
+    // 只重试失败的那一页，不重发已成功的来源。
     expect(api.wySearch).toHaveBeenCalledExactlyOnceWith('paging-error', 'song', 2);
     expect(api.txSearch).not.toHaveBeenCalled();
     expect(page()).toContain('Kept-first-page');
@@ -290,7 +308,7 @@ describe('搜索请求和缓存身份', () => {
     expect(button('加载更多单曲')).toBeDefined();
   });
 
-  it('部分成功的分类状态随结果缓存恢复，不能丢失警告', async () => {
+  it('部分成功的分类状态随结果缓存恢复，不向用户展示警告文本', async () => {
     api.wySearch.mockImplementation(async (q, type) => q === 'alpha' && type === 'song' ? { songs: [song('Cached-song')] } : {});
     api.txSearch.mockImplementation(async (q, type) => { if (q === 'alpha' && type === 'song') throw new Error('cached warning'); return {}; });
     await mount('/search?q=alpha');
@@ -298,9 +316,11 @@ describe('搜索请求和缓存身份', () => {
     await go('/search?q=beta');
     const requests = api.wySearch.mock.calls.length;
     await go('/search?q=alpha');
+    // 缓存命中：不重新请求（失败状态随结果一起缓存）。
     expect(api.wySearch).toHaveBeenCalledTimes(requests);
     expect(page()).toContain('Cached-song');
-    expect(page()).toContain('cached warning');
+    // 警告文本已隐藏（原先断言它必须显示）。
+    expect(page()).not.toContain('cached warning');
     expect(renderer!.root.findAllByProps({ role: 'tab', 'aria-selected': true }).map(text)).toEqual(['单曲']);
   });
 
@@ -661,15 +681,14 @@ describe('歌单来源、身份及请求代次', () => {
 
 
 describe('浏览页面紧凑反馈', () => {
-  it('搜索部分失败使用三列 inline 反馈，不用整页空状态推远成功结果', async () => {
+  it('搜索部分失败不展示提示条，成功结果不被推远', async () => {
     api.wySearch.mockImplementation(async (_q, type) => type === 'song' ? { songs: [song('Visible-song')] } : {});
     api.txSearch.mockImplementation(async (_q, type) => { if (type === 'song') throw new Error('partial failure'); return {}; });
     await mount('/search?q=partial');
     expect(page()).toContain('Visible-song');
-    const feedback = renderer!.root.findByProps({ className: 'af-page-feedback', role: 'status' });
-    expect(feedback.children).toHaveLength(3);
-    expect(text(feedback)).toContain('partial failure');
-    expect(feedback.findByType('button').children).toEqual(['重试']);
+    // 提示条已按用户要求隐藏：不再有 af-page-feedback，也不得把成功结果换成空状态。
+    expect(renderer!.root.findAllByProps({ className: 'af-page-feedback', role: 'status' })).toHaveLength(0);
+    expect(page()).not.toContain('partial failure');
     expect(renderer!.root.findAllByProps({ className: 'af-empty-state' })).toHaveLength(0);
   });
 

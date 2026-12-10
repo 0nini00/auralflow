@@ -10,6 +10,7 @@ import { SongAddMenuButton } from "@/components/SongAddMenuButton";
 import { VariantPickerButton } from "@/components/VariantPickerButton";
 import { DownloadQualityButton } from "@/components/DownloadQualityButton";
 import { formatDuration } from "@/lib/utils";
+import { logger } from "@/services/logger";
 import { formatPlaylistSearchMeta } from "@/services/neteasePlaylistUtils";
 import { RESULT_COVER_CSS_SIZE, coverSrc } from "@/utils/imageReferrerPolicy";
 import { buildImportedPlaylistMarker, extractImportedPlaylistMarkers } from "@/utils/shared";
@@ -533,12 +534,55 @@ export function SearchView() {
   const loading = selectedStates.some((state) => state.status === "loading" || state.status === "idle");
   const categoryErrors = selectedStates.flatMap((state) => state.error ? [state.error] : []);
   const categoryFailed = selectedStates.length > 0 && selectedStates.every((state) => state.page === 0 && state.status === "error");
+  /**
+   * 搜索来源失败**不向用户展示**，只记日志（用户明确要求）。
+   *
+   * 为什么隐藏：聚合搜索同时查多个来源（网易云 / QQ / 内置网关 / 自定义源），
+   * 单一来源不可用时原始错误包含内部错误码与整页 HTML（如 Cloudflare 的
+   * `<!DOCTYPE html>...Just a moment...`），对用户没有信息量。外部网关
+   * （gdstudio）偶尔会 521 / 被人机验证拦，频繁弹错会干扰正常使用。
+   *
+   * 与审计结论的关系：docs/plans/audit-2026-12-04.md 把「静默吞错」列为缺陷类，
+   * 批评的是**谎报成功**（如「云端没有文件」实际是 401）。这里不同：失败状态仍
+   * 留在 `snapshot.states` 里（status === 'error'），只是不渲染提示条；日志保留
+   * 完整原因供排查。**不要把这个决定当成遗漏的 bug 改回弹错**。
+   */
+  useEffect(() => {
+    if (categoryErrors.length === 0) return;
+    const sources = selectedStates.filter((state) => state.error).map((state) => state.source.id);
+    logger.warn(`[search] ${sources.length} 个来源搜索失败（已隐藏提示）：${sources.join(",")}｜${categoryErrors.join("；")}`);
+    // categoryErrors 每次渲染都是新数组，只在错误集合真的变化时记一条。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categoryErrors.join("|")]);
   const retrySearch = () => { void searchSessionRef.current?.retry(activeSearchType); };
   const moreType = activeSearchType ?? "song";
   const moreLabel = activeResultFilter === "overview" ? "单曲" : activeResultFilterLabel;
   const moreStates = snapshot.states.filter((state) => state.source.category === moreType);
   const moreLoading = moreStates.some((state) => state.status === "loading");
-  const canLoadMore = moreStates.some((state) => state.status === "ready" && state.hasMore);
+  /**
+   * 「加载更多」按钮在失败页也要可用。
+   *
+   * 来源失败提示条已按用户要求隐藏，重试入口随之没了；而 `canLoadMore` 只认
+   * `status === 'ready'`，所以某页失败后按钮直接消失——用户既看不到错误，
+   * 也没有任何途径恢复，只能刷新页面。
+   *
+   * 这里把 `error` 状态也计入：按钮仍在，点了会同时走 loadMore（已成功且还有下一页的
+   * 来源）与 retry（失败的来源）。两者在 core 里按 status 互斥地筛选来源，
+   * 所以不会重发已成功的请求。
+   */
+  const canLoadMore = moreStates.some(
+    (state) => (state.status === "ready" && state.hasMore) || state.status === "error",
+  );
+  /**
+   * 加载更多 / 重试失败的来源。
+   *
+   * `loadMore` 只跑 `ready && hasMore`，`retry` 只跑 `error`——两者筛选条件互斥，
+   * 一起调才能覆盖「一部分成功待翻页 + 一部分失败待重试」的混合状态。
+   */
+  const loadMoreOrRetry = () => {
+    void searchSessionRef.current?.loadMore(moreType);
+    void searchSessionRef.current?.retry(moreType);
+  };
   const showOverview = activeResultFilter === "overview";
   const showArtistResults = activeResultFilter === "artist";
   const showAlbumResults = activeResultFilter === "album";
@@ -728,7 +772,12 @@ export function SearchView() {
         </div>
       )}
 
-      {categoryErrors.length > 0 && (
+      {/*
+        来源失败提示条已按用户要求隐藏（原因见 categoryErrors 上方的注释）。
+        保留条件渲染外壳但恒为 false：保留代码位置便于将来需要时恢复，
+        不直接删掉整块——那会让「重试」入口也一并消失。
+      */}
+      {false && categoryErrors.length > 0 && (
         <div className="af-page-feedback" role="status">
           <strong>{categoryFailed ? `${activeResultFilterLabel}搜索失败` : "部分搜索结果加载失败"}</strong>
           <span>{categoryErrors.join("；")}</span>
@@ -736,6 +785,13 @@ export function SearchView() {
         </div>
       )}
 
+      {/*
+        空状态必须保留 `categoryErrors.length === 0` 这个条件。
+        测试「有成功空响应时，部分失败不能展示为完整无结果」锁的就是它：
+        wy 失败 + tx 返回空时，结果数为 0 但并非真的「没找到」——此时若显示
+        「没有找到相关内容」就是把失败伪装成空结果（审计报告列为缺陷类）。
+        提示条已隐藏，这种情况下宁可什么都不显示，也不谎报。
+      */}
       {!loading && searched && categoryErrors.length === 0 && visibleResultCount === 0 && (
         <div className="af-empty-state">
           <p>{activeResultFilter === "overview" ? "没有找到相关内容" : `没有找到${activeResultFilterLabel}`}</p>
@@ -947,7 +1003,7 @@ export function SearchView() {
             type="button"
             className="af-btn-secondary"
             disabled={moreLoading}
-            onClick={() => { void searchSessionRef.current?.loadMore(moreType); }}
+            onClick={loadMoreOrRetry}
           >
             {moreLoading ? `正在加载${moreLabel}` : `加载更多${moreLabel}`}
           </button>
