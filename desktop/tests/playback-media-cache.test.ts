@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MusicInfo } from '@lx/core';
 import type { PlaybackBackendId, PlaybackResolvedUrl } from '../src/services/playback/types';
-const bridge = vi.hoisted(() => ({ lookup: vi.fn(), audio: vi.fn(), image: vi.fn(), remove: vi.fn() }));
-vi.mock('@lx/tauri-bridge', () => ({ lookupCachedMedia: bridge.lookup, cacheRemoteAudio: bridge.audio, cacheRemoteImage: bridge.image, removeCachedMedia: bridge.remove }));
+const bridge = vi.hoisted(() => ({ first: vi.fn(), lookup: vi.fn(), audio: vi.fn(), image: vi.fn(), remove: vi.fn() }));
+vi.mock('@lx/tauri-bridge', () => ({
+  lookupFirstCachedAudio: bridge.first, lookupCachedMedia: bridge.lookup,
+  cacheRemoteAudio: bridge.audio, cacheRemoteImage: bridge.image, removeCachedMedia: bridge.remove,
+  libraryLoad: async () => null, librarySave: async () => {},
+}));
 vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc: (path: string) => `asset://${path}` }));
 import { cacheResolvedPlaybackMedia, findCachedPlaybackMedia, removeCachedAudioForMusic, StalePlaybackCacheError } from '../src/services/mediaCache';
 const music = { id: '1', source: 'wy', name: '歌曲', singer: '歌手' } as MusicInfo;
@@ -28,6 +32,13 @@ function deferred<T>() {
 beforeEach(() => {
   vi.resetAllMocks();
   bridge.lookup.mockResolvedValue(null);
+  bridge.first.mockImplementation(async (keys: string[]) => {
+    for (const [index, key] of keys.entries()) {
+      const hit = await bridge.lookup('audio', key);
+      if (hit) return [index, hit];
+    }
+    return null;
+  });
   bridge.audio.mockResolvedValue('audio-file');
   bridge.image.mockResolvedValue('cover-file');
   bridge.remove.mockResolvedValue(true);
@@ -125,6 +136,24 @@ describe('本地磁盘缓存命中的判定', () => {
 describe('解析前先找已落盘音频', () => {
   const longSong = { ...music, interval: 240 } as MusicInfo;
   const localPath = 'C:/cache/wy-1-audio-builtinProvider-320k.mp3';
+
+  it('五档全部未命中只跨一次桥，保持后端和旧键顺序', async () => {
+    const { token } = operation();
+    bridge.first.mockResolvedValue(null);
+    await findCachedPlaybackMedia(longSong, ['flac24bit', 'flac', '320k', '192k', '128k'], token);
+    expect(bridge.first).toHaveBeenCalledTimes(1);
+    const keys = bridge.first.mock.calls[0][0];
+    expect(keys).toHaveLength(25);
+    expect(keys.slice(0, 5)).toEqual(['builtinNetease-', 'builtinProvider-', 'customSource-', 'hiddenSource-', ''].map(id => 'wy-1-audio-' + id + 'flac24bit'));
+    expect(bridge.lookup).not.toHaveBeenCalled();
+  });
+
+  it('命中后不再跨桥查询同一个音频文件', async () => {
+    bridge.first.mockResolvedValue([0, { path: localPath, bytes: 9_600_000 }]);
+    const result = await findCachedPlaybackMedia(longSong, ['320k']);
+    expect(result?.url).toBe('asset://' + localPath);
+    expect(bridge.lookup.mock.calls.filter(([kind]) => kind === 'audio')).toHaveLength(0);
+  });
 
   it('URL 缓存过期也不影响：直接返回磁盘上的整曲', async () => {
     bridge.lookup.mockImplementation(async (_kind: string, key: string) =>

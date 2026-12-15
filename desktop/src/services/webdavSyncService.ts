@@ -1,3 +1,4 @@
+import { readWebdavSnapshot, webdavWriteHeaders, checkWebdavPrecondition, retryWebdavMerge, type WebdavSnapshot } from "@lx/core";
 import { ensureSettingsLoaded } from "@/stores/settingsStore";
 import { buildUserApisSyncFile, parseDesktopUserApiInfo, parseUserApisSyncFile, type UserApiSyncSource, CloudDataStaleError, CloudSyncRefusalError, CloudUploadConflictError, historyEntryKey, isNumericPlaylistId, isUsablePlayedAt, isWebdavLocalPlaylistRef, selectHistoryForSync, type CustomSourceItem, type HistoryEntry, type MusicInfo } from "@lx/core";
 import { outboundRequest, type OutboundResponse } from "@/services/outboundHttp";
@@ -25,15 +26,7 @@ const UPLOAD_CONFLICT_TOLERANCE_MS = 1000;
  * fail-closed 拒绝。`force` 跳过整个守卫（与下载方向、与移动端一致）：用户已明确确认
  * 覆盖时才传它——否则「云端时间无法解析」会让用户永远传不上去。
  */
-async function assertUploadNotConflicting(
-  cfg: WebdavConfig,
-  kind: "sources" | "playlists",
-  path: string,
-  options?: { force?: boolean },
-  operation?: CustomSourceOperation,
-): Promise<void> {
-  if (options?.force) return;
-  const remoteText = await readWebdavText(cfg, path, operation);
+function assertUploadNotConflicting(kind: "sources" | "playlists", remoteText: string | null): void {
   if (remoteText == null) return; // 远端没有文件：首次上传
   const localMeta = readLocalMeta(kind);
   if (localMeta == null) return; // 本地从未同步过：首次同步
@@ -217,11 +210,7 @@ function readStoredCloudPlaylistRefs(): RemotePlaylistItem[] {
 }
 
 function writeStoredCloudPlaylistRefs(refs: RemotePlaylistItem[]): void {
-  try {
-    localStorage.setItem(CLOUD_PLAYLIST_REFS_KEY, JSON.stringify(refs));
-  } catch (err) {
-    void err;
-  }
+  localStorage.setItem(CLOUD_PLAYLIST_REFS_KEY, JSON.stringify(refs));
 }
 
 /**
@@ -380,15 +369,14 @@ async function webdavRequest(
   return response;
 }
 
-async function readWebdavText(cfg: WebdavConfig, path: string, operation?: CustomSourceOperation): Promise<string | null> {
-  const resp = await webdavRequest(cfg, path, { method: "GET" }, operation);
-  if (resp.status === 404 || resp.status === 409) return null;
-  if (!resp.ok) {
-    throw new Error(`下载失败: HTTP ${resp.status} ${resp.statusText}`);
-  }
-  const text = await resp.text();
+async function readSnapshot(cfg: WebdavConfig, path: string, operation?: CustomSourceOperation): Promise<WebdavSnapshot> {
+  const snapshot = await readWebdavSnapshot(await webdavRequest(cfg, path, { method: "GET" }, operation));
   operation?.assertActive();
-  return text.trim() ? text : null;
+  return snapshot;
+}
+
+async function readWebdavText(cfg: WebdavConfig, path: string, operation?: CustomSourceOperation): Promise<string | null> {
+  return (await readSnapshot(cfg, path, operation)).text;
 }
 
 async function remotePathExists(cfg: WebdavConfig, path: string, operation?: CustomSourceOperation): Promise<boolean> {
@@ -658,7 +646,8 @@ export async function uploadSourcesSync(options?: { force?: boolean }): Promise<
     await ensureRemoteDirectory(cfg, REMOTE_ROOT_PATH, operation);
 
     const path = userApisPath();
-    await assertUploadNotConflicting(cfg, "sources", path, options, operation);
+    const remote = options?.force ? undefined : await readSnapshot(cfg, path, operation);
+    if (remote) assertUploadNotConflicting("sources", remote.text);
     operation.assertActive();
 
     const sources = useCustomSourceStore.getState().sources;
@@ -668,10 +657,11 @@ export async function uploadSourcesSync(options?: { force?: boolean }): Promise<
     operation.assertActive();
     const resp = await webdavRequest(cfg, path, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: await webdavWriteHeaders(remote, () => readSnapshot(cfg, path, operation)),
       body: JSON.stringify(body, null, 2),
     }, operation);
     operation.assertActive();
+    checkWebdavPrecondition(resp.status);
     if (!resp.ok) {
       throw new Error(formatWriteFailure("上传音源", resp.status, resp.statusText));
     }
@@ -739,106 +729,107 @@ async function awaitPlaylistData(): Promise<void> {
   }
 }
 
-export async function uploadPlaylistsSync(options?: { force?: boolean }): Promise<void> {
-  return withSyncLock("上传歌单", async () => {
-    await awaitPlaylistData();
-    const cfg = await getConfig();
-    if (!cfg) throw new Error("请先在设置中填写 WebDAV 地址");
+async function playlistConfig(): Promise<WebdavConfig> {
+  await awaitPlaylistData();
+  const cfg = await getConfig();
+  if (!cfg) throw new Error("请先在设置中填写 WebDAV 地址");
+  return cfg;
+}
 
-    await ensureRemoteDirectory(cfg, REMOTE_ROOT_PATH);
+async function putPlaylists(cfg: WebdavConfig, remote?: WebdavSnapshot): Promise<void> {
+  await ensureRemoteDirectory(cfg, REMOTE_ROOT_PATH);
+  const body = buildPlaylistsSyncFile();
 
-    await assertUploadNotConflicting(cfg, "playlists", playlistsPath(), options);
-
-    const body = buildPlaylistsSyncFile();
-
-    const resp = await webdavRequest(cfg, playlistsPath(), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body, null, 2),
-    });
-    if (!resp.ok) {
-      throw new Error(formatWriteFailure("上传歌单", resp.status, resp.statusText));
-    }
-    // 本地标记必须在 PUT 成功后再写：若上传失败而 meta 已推进，
-    // 下次下载会被 assertCloudNotStale 误判为“云端较旧”而拦截（与移动端修复一致）。
-    writeLocalMeta("playlists", {
-      lastModified: body.lastModified,
-      itemCount:
-        (body.data?.loveList?.length ?? 0) +
-        (body.data?.userList?.length ?? 0) +
-        (body.playHistory?.length ?? 0),
-    });
+  const resp = await webdavRequest(cfg, playlistsPath(), {
+    method: "PUT",
+    headers: await webdavWriteHeaders(remote, () => readSnapshot(cfg, playlistsPath())),
+    body: JSON.stringify(body, null, 2),
+  });
+  checkWebdavPrecondition(resp.status);
+  if (!resp.ok) {
+    throw new Error(formatWriteFailure("上传歌单", resp.status, resp.statusText));
+  }
+  // 本地标记必须在 PUT 成功后再写：若上传失败而 meta 已推进，
+  // 下次下载会被 assertCloudNotStale 误判为“云端较旧”而拦截（与移动端修复一致）。
+  writeLocalMeta("playlists", {
+    lastModified: body.lastModified,
+    itemCount:
+      (body.data?.loveList?.length ?? 0) +
+      (body.data?.userList?.length ?? 0) +
+      (body.playHistory?.length ?? 0),
   });
 }
 
-export async function downloadPlaylistsSync(options?: { force?: boolean; allowMissing?: boolean }): Promise<void> {
+export function uploadPlaylistsSync(options?: { force?: boolean }): Promise<void> {
+  return withSyncLock("上传歌单", async () => {
+    const cfg = await playlistConfig();
+    const remote = options?.force ? undefined : await readSnapshot(cfg, playlistsPath());
+    if (remote) assertUploadNotConflicting("playlists", remote.text);
+    await putPlaylists(cfg, remote);
+  });
+}
+
+function mergePlaylists(text: string, options: { force?: boolean; automatic?: boolean; skipBackup?: boolean }): void {
+  const favorites = useFavoritesStore.getState().favorites;
+  const playlists = usePlaylistStore.getState().playlists;
+  const historyEntries = useHistoryStore.getState().entries;
+  const totalLocal = favorites.length + playlists.length + historyEntries.length;
+
+  try {
+    assertCloudNotStale("playlists", text, totalLocal, options.force);
+  } catch (error) {
+    // 自动合并保留双方独有记录，设备时钟有偏差时仍需吸收远端新增项。
+    if (!options.automatic || !(error instanceof CloudDataStaleError)) throw error;
+  }
+
+  const parsed = parsePlaylistsSyncFile(text);
+  if (!options.skipBackup) writeLocalBackup("playlists", { favorites, playlists, historyEntries });
+  // 云端歌单引用以本次云端文件实际包含的集合为准收敛本地存储：
+  // 移动端的语义是“从当前 store 生成引用，删了就没有”——云端文件里不存在的引用
+  // 必须从本地删除，否则桌面端上传时会把已删除的歌单复活回云端。
+  // cloudRefs 为 null 表示云端文件没有 userList 字段（旧格式），无从判断哪些引用
+  // 已被删除，保持本地引用原样（归并去重，不新增也不删除）。
+  if (parsed.cloudRefs != null) {
+    writeStoredCloudPlaylistRefs(parsed.cloudRefs);
+  }
+  // 合并而非覆盖：本地与远端收藏/歌单/历史并集,保留双端数据不丢失。
+  useFavoritesStore.getState().mergeAll(parsed.favorites);
+  usePlaylistStore.getState().mergeAll(parsed.playlists);
+  useHistoryStore.getState().mergeAll(parsed.historyEntries);
+
+  if (options.automatic) return; // 自动同步以最后一次 PUT 成功为准。
+  const remoteLm = extractRemoteLastModified(text) ?? Date.now();
+  writeLocalMeta("playlists", {
+    lastModified: remoteLm,
+    itemCount: parsed.favorites.length + parsed.playlists.length + parsed.historyEntries.length,
+  });
+}
+
+export function downloadPlaylistsSync(options?: { force?: boolean; allowMissing?: boolean }): Promise<void> {
   return withSyncLock("下载歌单", async () => {
-    await awaitPlaylistData();
-    const cfg = await getConfig();
-    if (!cfg) throw new Error("请先在设置中填写 WebDAV 地址");
-
-    const text = await readSyncFileWithLegacyFallback(cfg, playlistsPath);
-    if (!text) {
-      // 自动同步场景：云端尚未写入过歌单文件属正常状态，直接跳过下载交由上传创建
-      if (options?.allowMissing) return;
-      throw new Error("云端没有歌单文件");
-    }
-
-    const favorites = useFavoritesStore.getState().favorites;
-    const playlists = usePlaylistStore.getState().playlists;
-    const historyEntries = useHistoryStore.getState().entries;
-    const totalLocal = favorites.length + playlists.length + historyEntries.length;
-
-    assertCloudNotStale("playlists", text, totalLocal, options?.force);
-
-    writeLocalBackup("playlists", { favorites, playlists, historyEntries });
-
-    const parsed = parsePlaylistsSyncFile(text);
-    // 云端歌单引用以本次云端文件实际包含的集合为准收敛本地存储：
-    // 移动端的语义是“从当前 store 生成引用，删了就没有”——云端文件里不存在的引用
-    // 必须从本地删除，否则桌面端上传时会把已删除的歌单复活回云端。
-    // cloudRefs 为 null 表示云端文件没有 userList 字段（旧格式），无从判断哪些引用
-    // 已被删除，保持本地引用原样（归并去重，不新增也不删除）。
-    if (parsed.cloudRefs != null) {
-      writeStoredCloudPlaylistRefs(parsed.cloudRefs);
-    }
-    // 合并而非覆盖：本地与远端收藏/歌单/历史并集,保留双端数据不丢失。
-    useFavoritesStore.getState().mergeAll(parsed.favorites);
-    usePlaylistStore.getState().mergeAll(parsed.playlists);
-    useHistoryStore.getState().mergeAll(parsed.historyEntries);
-
-    const remoteLm = extractRemoteLastModified(text) ?? Date.now();
-    writeLocalMeta("playlists", {
-      lastModified: remoteLm,
-      itemCount: parsed.favorites.length + parsed.playlists.length + parsed.historyEntries.length,
-    });
+    const text = await readSyncFileWithLegacyFallback(await playlistConfig(), playlistsPath);
+    if (text) return mergePlaylists(text, { force: options?.force });
+    if (!options?.allowMissing) throw new Error("云端没有歌单文件");
   });
 }
 
 let autoPlaylistsSyncPromise: Promise<void> | null = null;
 
-/**
- * 启动时安全自动同步歌单与播放历史：
- * 1. 先合并下载云端数据（云端较旧时跳过，以本地为准）；
- * 2. 再把合并后的本地全集上传收敛，保证双端最终一致。
- * 单飞防并发重入，且完成后必须重置 —— 首次失败（如启动时离线）后网络恢复仍可重试。
- */
 export function autoSyncPlaylistsOnce(): Promise<void> {
   if (autoPlaylistsSyncPromise) return autoPlaylistsSyncPromise;
-  autoPlaylistsSyncPromise = (async () => {
-    try {
-      try {
-        await downloadPlaylistsSync({ allowMissing: true });
-      } catch (error) {
-        // 只有「云端可证明较旧（本地更新）」这一种拒绝可以安全跳过下载、继续上传本地结果收敛。
-        // 其余拒绝（无法判定云端新旧、云端结构不符等）必须抛出——吞掉并上传本地视图会删掉云端独有数据。
-        if (!(error instanceof CloudDataStaleError)) throw error;
+  autoPlaylistsSyncPromise = withSyncLock("自动同步歌单", async () => {
+    const cfg = await playlistConfig();
+    let backedUp = false;
+    await retryWebdavMerge(async () => {
+      const remote = await readSnapshot(cfg, playlistsPath());
+      const text = remote.text ?? await readWebdavText(cfg, playlistsPath(LEGACY_REMOTE_ROOT_PATH));
+      if (text) {
+        mergePlaylists(text, { automatic: true, skipBackup: backedUp });
+        backedUp = true;
       }
-      await uploadPlaylistsSync();
-    } finally {
-      autoPlaylistsSyncPromise = null;
-    }
-  })();
+      await putPlaylists(cfg, remote);
+    });
+  }).finally(() => { autoPlaylistsSyncPromise = null; });
   return autoPlaylistsSyncPromise;
 }
 

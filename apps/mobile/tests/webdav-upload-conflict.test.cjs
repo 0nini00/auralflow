@@ -4,7 +4,7 @@ const { createLoader, mobileRequire } = require("./helpers/loadTs.cjs");
 
 // 上传方向冲突检测：上传前现读云端，云端 lastModified 比本地同步标记新（超出容忍窗）
 // 时手动上传被拒绝并引导强制上传；云端时间无法解析时 fail-closed 拒绝；force=true 跳过守卫。
-// 自动同步（先合并下载）的上传不做检查——它上传的就是刚与云端合并过的并集。
+// 自动同步按本轮下载版本提交，旧的本地标记不影响已经合并的结果。
 
 const CONFIG_KEY = "auralflow.mobile.webdavConfig";
 const META_PREFIX = "auralflow.mobile.webdavMeta:";
@@ -130,7 +130,7 @@ test("音源上传同样受冲突保护", async () => {
   assert.equal(h.uploads.length, 0);
 });
 
-test("自动同步上传合并后的并集，不做冲突检查", async () => {
+test("自动同步合并最新云端后可提交，不受旧的本地标记影响", async () => {
   const h = setup({ remote: remotePlaylists(CLOUD_NEWER) });
   await h.service.autoSyncPlaylistsOnce();
   assert.equal(h.uploads.length, 1, "先合并下载再上传必须成功");

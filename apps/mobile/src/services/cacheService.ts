@@ -301,6 +301,15 @@ export async function getCachedAudioFile(music: MusicInfo, quality: string): Pro
   }
 }
 
+/** 只允许更新应用的整曲缓存，普通本地音乐与下载文件保持用户原有修改时间。 */
+export async function touchPlayedAudioCache(url: string): Promise<void> {
+  const prefix = `file://${AUDIO_CACHE_DIR}/`;
+  if (!url.startsWith(prefix) || !/^[a-zA-Z0-9_-]+\.audio$/.test(url.slice(prefix.length))) return;
+  // RNFS 的类型声明为 void，Android 实际透传 File.setLastModified 的布尔结果。
+  const updated: unknown = await RNFS.touch(url.slice("file://".length), new Date());
+  if (updated === false) throw new Error("文件系统拒绝更新音频缓存访问时间");
+}
+
 /** 完整音频才可命中；下载中内容保持在独立临时路径。 */
 export async function cacheAudioFile(
   url: string,
@@ -479,50 +488,29 @@ async function collectAllCacheFiles(now: number): Promise<CachedFileEntry[]> {
           mtime: entry.mtime ? new Date(entry.mtime).getTime() : now,
         });
       }
-    } catch {
-      // 单个目录失败不阻断整体
+    } catch (error) {
+      logger.warn("[Cache] 容量回收跳过无法读取的目录", dir, error);
     }
   }
   return files;
 }
 
-/**
- * 容量上限 LRU 清理：总缓存超过 MAX_CACHE_SIZE 时，按最旧优先删除直到低于上限。
- * 并发安全（同一时刻仅执行一次）。
- */
-function getProtectedPlaybackCachePaths(): Set<string> {
-  const protectedPaths = new Set<string>();
-  try {
-    const { currentUrl } = usePlayerStore.getState();
-    if (currentUrl && currentUrl.startsWith("file://")) {
-      protectedPaths.add(currentUrl.slice("file://".length));
-    }
-  } catch (error) {
-    // store 不可用（极早期启动/热重载窗口）时宁可少保护，不阻断驱逐流程
-    logger.warn("[Cache] 读取当前播放路径失败（不保护任何路径）:", error);
-  }
-  return protectedPaths;
+function currentPlaybackPath(): string | null {
+  const { currentUrl } = usePlayerStore.getState();
+  return currentUrl?.startsWith("file://") ? currentUrl.slice("file://".length) : null;
 }
 
+/** 回收期间仍可能切歌，每次删除前再次核对播放器正在使用的文件。 */
 export async function enforceCacheSizeLimit(now = Date.now()): Promise<void> {
   if (enforceInFlight) return enforceInFlight;
   enforceInFlight = (async () => {
     try {
       const files = await collectAllCacheFiles(now);
-      // 正在播放的文件（mtime 是下载完成时间而非访问时间：若将其视为 LRU 最旧项淘汰，
-      // 会把 TrackPlayer 正在播的本地缓存删掉）。先把它们排除出“可回收”候选，
-      // 避免 selectFilesToEvict 因选中它而漏掉其它本可回收的文件。
-      const protectedPaths = getProtectedPlaybackCachePaths();
-      const evictable = protectedPaths.size > 0
-        ? files.filter((file) => !protectedPaths.has(file.path))
-        : files;
-      const toEvict = selectFilesToEvict(evictable, MAX_CACHE_SIZE);
-      if (toEvict.length === 0) return;
+      const toEvict = selectFilesToEvict(files, MAX_CACHE_SIZE, currentPlaybackPath());
       for (const path of toEvict) {
-        await RNFS.unlink(path).catch(() => undefined);
+        if (path === currentPlaybackPath()) continue;
+        await RNFS.unlink(path).catch(error => logger.warn("[Cache] 删除缓存文件失败", error));
       }
-      // 兜底说明：被保护的文件不计入“可回收”总量，只剩它在播时目录可能仍略超上限，
-      // 属 best-effort——只要正在播的文件在，就不为达标而删除它。
     } catch (error) {
       // 容量回收是 best-effort：失败不阻断播放，下轮下载完成时再试
       logger.warn("[Cache] 容量回收失败（忽略，待下次重试）:", error);
@@ -623,6 +611,7 @@ export async function autoCleanCache(): Promise<void> {
 
     for (const file of allFiles) {
       if (currentFreeSpace > 1024 * 1024 * 1024 && deletedSize > initialSize / 2) break;
+      if (file.path === currentPlaybackPath()) continue;
       if (!isPartialDownload(file.path) && now - new Date(file.mtime || 0).getTime() > SEVEN_DAYS) {
         deletedSize += file.size;
         await RNFS.unlink(file.path);

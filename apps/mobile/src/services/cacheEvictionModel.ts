@@ -1,6 +1,6 @@
 /**
  * 缓存容量上限的 LRU 淘汰纯逻辑（无 RN 依赖，便于单测）。
- * cacheService 里的缓存按文件 mtime 近似访问时间，容量超过上限时淘汰最旧文件。
+ * 音频在确认播放推进后刷新 mtime，其它文件仍按写入时间参与排序。
  */
 
 export interface CachedFileEntry {
@@ -19,6 +19,7 @@ export interface CachedFileEntry {
 export function selectFilesToEvict(
   files: readonly CachedFileEntry[],
   maxBytes: number,
+  playingPath: string | null = null,
 ): string[] {
   const total = files.reduce((sum, file) => sum + file.size, 0);
   if (total <= maxBytes || files.length === 0) return [];
@@ -29,6 +30,8 @@ export function selectFilesToEvict(
 
   for (const file of sorted) {
     if (remaining <= maxBytes) break;
+    // 播放中仍占用容量，只有该文件本身就超过上限时才允许超额。
+    if (file.path === playingPath) continue;
     evict.push(file.path);
     remaining -= file.size;
   }

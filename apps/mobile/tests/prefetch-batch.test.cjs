@@ -8,7 +8,7 @@ const { createLoader, deferred, mobileRequire } = require("./helpers/loadTs.cjs"
 
 const song = (id) => ({ id, source: "tx", name: id, singer: "Test", interval: 100 });
 
-function setup() {
+function setup(getCachedAudioFile = async () => null) {
   const requests = [];
   const core = { ...createLoader({})("../../packages/core/src/index.ts"), isPreviewDuration: () => false };
   const native = {};
@@ -40,7 +40,7 @@ function setup() {
     "./streamProbe": { probeStreamUrl: async () => ({ ok: true }) },
     "@/services/crossSourceFallbackService": {},
     "@/stores/playbackSettingsStore": { usePlaybackSettingsStore: { getState: () => ({ defaultQuality: "320k" }) } },
-    "./cacheService": { CACHEABLE_AUDIO_SOURCES: new Set(["tx"]), getCachedLyrics: async () => [], cacheCover: async () => {}, cacheLyrics: async () => {}, getCachedAudioFile: async () => null, cacheAudioFile: async () => {}, deleteCachedAudioForMusic: async () => {}, isLocalFilePlayable: async () => false },
+    "./cacheService": { CACHEABLE_AUDIO_SOURCES: new Set(["tx"]), getCachedLyrics: async () => [], cacheCover: async () => {}, cacheLyrics: async () => {}, getCachedAudioFile, cacheAudioFile: async () => {}, deleteCachedAudioForMusic: async () => {}, isLocalFilePlayable: async () => false },
     "./txMetaService": { hydrateTxTrackMeta: async music => music },
     "./hiddenFallbackService": { startHiddenSearch: async () => [], resolveHiddenFromGroups: async () => null, resolveHiddenFallback: async () => null },
   });
@@ -50,6 +50,35 @@ function setup() {
 }
 
 const settle = async (rounds = 40) => { for (let i = 0; i < rounds; i++) await Promise.resolve(); };
+
+test("同曲缓存并发查询，按档位优先级而非响应先后选文件", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const requests = [];
+  const top = deferred();
+  const h = setup(async (_song, quality) => {
+    requests.push(quality);
+    return quality === "flac24bit" ? top.promise : "file:///" + quality;
+  });
+  const playing = h.service.playQueue([song("A")]);
+  await settle();
+  assert.deepEqual(requests, ["flac24bit", "flac", "320k", "192k", "128k"]);
+  top.resolve("file:///best");
+  await playing;
+  assert.equal(h.store.getState().currentUrl, "file:///best");
+  assert.equal(h.requests.length, 0);
+});
+
+test("切歌后旧的文件查询不能覆盖新播放请求", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const old = deferred();
+  const h = setup(async track => track.id === "A" ? old.promise : "file:///new");
+  const first = h.service.playQueue([song("A")]);
+  await settle();
+  await h.service.playQueue([song("B")]);
+  old.resolve("file:///old");
+  await first;
+  assert.equal(h.store.getState().currentUrl, "file:///new");
+});
 
 test("FM 批内多首邻近预读共享存活窗口：批内前一首不被后一首入口释放", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });

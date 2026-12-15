@@ -144,6 +144,22 @@ pub async fn list_cached_audio(app: AppHandle) -> Result<Vec<CachedAudioFile>, S
 #[cfg(test)]
 mod offline_listing_tests {
     use super::*;
+
+    #[test]
+    fn lookup_first_respects_order_and_rejects_stubs() {
+        let dir = std::env::temp_dir().join(format!("af-batch-{}", unique_temp_suffix()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let keys = ["missing", "stub", "first", "later"].map(String::from);
+        std::fs::write(dir.join("stub.mp3"), [0u8; 1]).unwrap();
+        std::fs::write(dir.join("first.mp3"), [0u8; 10]).unwrap();
+        std::fs::write(dir.join("later.mp3"), [0u8; 1]).unwrap();
+        let hit = inspect_first_audio(&dir, &keys, &["mp3"], 5).unwrap().unwrap();
+        assert_eq!(hit.0, 2);
+        assert_eq!(hit.1.bytes, 10);
+        assert!(!dir.join("stub.mp3").exists());
+        assert!(dir.join("later.mp3").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn lists_only_complete_audio_files_without_touching_or_removing_them() {
         let dir = std::env::temp_dir().join(format!("auralflow-offline-{}", unique_temp_suffix()));
@@ -780,6 +796,35 @@ pub fn lookup_cached_media(
     let (cache_dir, allowed, min_bytes) = media_kind_config(&app, &kind)?;
     let key = sanitized_cache_key(&cache_key)?;
     inspect_cached_file(&cache_dir, &key, allowed, min_bytes)
+}
+
+fn inspect_first_audio(
+    dir: &Path,
+    keys: &[String],
+    allowed: &[&str],
+    min_bytes: u64,
+) -> Result<Option<(usize, CachedMedia)>, String> {
+    for (index, key) in keys.iter().enumerate() {
+        let key = sanitized_cache_key(key)?;
+        if let Some(hit) = inspect_cached_file(dir, &key, allowed, min_bytes)? {
+            return Ok(Some((index, hit)));
+        }
+    }
+    Ok(None)
+}
+
+/// 顺序由播放策略决定。只刷新首个命中的访问时间。
+#[tauri::command]
+pub async fn lookup_first_cached_audio(
+    app: AppHandle,
+    cache_keys: Vec<String>,
+) -> Result<Option<(usize, CachedMedia)>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, allowed, min_bytes) = media_kind_config(&app, "audio")?;
+        inspect_first_audio(&dir, &cache_keys, allowed, min_bytes)
+    })
+    .await
+    .map_err(|err| format!("批量查询缓存失败: {}", err))?
 }
 
 /// 按 key 删除单条媒体缓存，返回是否真的删掉了文件。

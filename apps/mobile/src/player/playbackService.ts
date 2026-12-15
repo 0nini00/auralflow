@@ -3,7 +3,7 @@ import TrackPlayer, { Event, State, type EventPayloadByEvent } from "react-nativ
 import { buildSongKey } from "@lx/core";
 import {
   playNext,
-  playPrevious, recoverCurrentSongPlayback, prefetchUpcomingSongNearEnd, resumePlayback,
+  playPrevious, recoverCurrentSongPlayback, resumePlayback,
 } from "../services/playerService";
 import { cancelPendingPlayback } from "@/services/switchStepSession";
 import { getCurrentPlaybackRequestId, isCurrentPlaybackRequest } from "@/services/playbackRequest";
@@ -18,6 +18,7 @@ import {
 } from "@/services/playbackFailurePolicy";
 import { usePlaybackSettingsStore } from "@/stores/playbackSettingsStore";
 import { setupPlayerListeners } from "@/player/playerListeners";
+import { createPlaybackStallMonitor } from "./playbackStallMonitor";
 import { shouldAttributePlaybackErrorToCurrentSong, SILENCE_GAP_TRACK_ID, usePlayerStore } from "@/stores/playerStore";
 
 declare const module: { exports: any };
@@ -275,7 +276,22 @@ export default async function playbackService(data: { serviceId: string }): Prom
     });
   }
 
+  async function handleNativeFailure(requestId: number, error: Error): Promise<void> {
+    if (activeService !== session || !isCurrentPlaybackRequest(requestId)) return;
+    if (!shouldAttributePlaybackErrorToCurrentSong() || !usePlayerStore.getState().currentSong) return;
+    syncExternalIntent();
+    if (handledNativeRequest === requestId || terminalRequest === requestId) return;
+    handledNativeRequest = requestId;
+    if (recovery && owns(recovery)) {
+      recovery.nativeError = error;
+      return;
+    }
+    await runRecovery(operation => recoverFailure(operation, error, true));
+  }
+
   setupPlayerListeners();
+  const stalls = createPlaybackStallMonitor(handleNativeFailure, report);
+  subscriptions.push(stalls);
   logger.info("后台播放服务已就绪", session.id);
   // RNTP 原生 HeadlessJsTaskService 已持有服务级 WakeLock，不叠加共享的临时锁。
   // transport 由 store 同步认领意图并收口未完成的装载；正常续播不重建原生队列。
@@ -310,14 +326,19 @@ export default async function playbackService(data: { serviceId: string }): Prom
     if (track?.id !== SILENCE_GAP_TRACK_ID) return;
     const song = usePlayerStore.getState().currentSong;
     if (lastTrack && song && lastTrack.id !== `${song.source}-${song.id}`) return;
+    stalls.reset();
     await advanceAfterTrackFinished();
   });
   listen(Event.PlaybackQueueEnded, async () => {
     if (usePlayerStore.getState().onSilenceGap === false) return;
     await advanceAfterTrackFinished();
   });
-  listen(Event.PlaybackProgressUpdated, ({ position, duration }) => {
-    if (!usePlayerStore.getState().onSilenceGap) prefetchUpcomingSongNearEnd(position, duration);
+  // 曲末预读已由 setupPlayerListeners 注册，后台只负责检测停滞。
+  listen(Event.PlaybackProgressUpdated, ({ position }) => stalls.observe(position));
+  listen(Event.PlaybackState, ({ state }) => stalls.stateChanged(state));
+  listen(Event.PlaybackPlayWhenReadyChanged, ({ playWhenReady }) => {
+    if (playWhenReady) stalls.observe(usePlayerStore.getState().position);
+    else stalls.reset();
   });
   listen(Event.PlaybackError, async ({ message }) => {
     if (!shouldAttributePlaybackErrorToCurrentSong() || !usePlayerStore.getState().currentSong) return;
@@ -326,15 +347,9 @@ export default async function playbackService(data: { serviceId: string }): Prom
     if (handledNativeRequest === requestId || terminalRequest === requestId) return;
     // PlaybackError 没有轨道或意图 ID；读取当前原生状态，排除新曲已起播后的旧事件。
     const nativeState = await TrackPlayer.getPlaybackState();
-    if (activeService !== session || !isCurrentPlaybackRequest(requestId) || nativeState.state !== State.Error) return;
-    if (handledNativeRequest === requestId || terminalRequest === requestId) return;
-    handledNativeRequest = requestId;
+    if (nativeState.state !== State.Error) return;
     const error = new Error(typeof message === "string" && message ? message : "播放失败");
-    if (recovery && owns(recovery)) {
-      recovery.nativeError = error;
-      return;
-    }
-    await runRecovery(operation => recoverFailure(operation, error, true));
+    await handleNativeFailure(requestId, error);
   });
   // Promise 与原生 MusicService 同寿命，错误恢复结束不得终结 Headless 任务。
   return completion;

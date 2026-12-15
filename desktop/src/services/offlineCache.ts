@@ -18,23 +18,20 @@ export function createOfflineCacheLibrary() {
     }
     return raw as Record<string, AudioMetadata>;
   }
-  function changeIndex(update: (index: Record<string, AudioMetadata>) => Record<string, AudioMetadata>) {
-    const result = writes.catch(() => undefined).then(async () => {
-      const current = await readIndex();
-      const next = update(current);
-      if (next !== current) await librarySave('audioIndex', next);
-    });
+  function enqueueWrite(action: () => Promise<void>) {
+    const result = writes.catch(() => undefined).then(action);
     writes = result;
     return result;
   }
   return {
     record(key: string, song: MusicInfo, quality: string): Promise<void> {
       const normalized = key.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
-      return changeIndex(index => {
+      return enqueueWrite(async () => {
+        const index = await readIndex();
         const next = { name: song.name, singer: song.singer, albumName: song.albumName ?? '', quality };
         const current = index[normalized];
-        if (current && current.name === next.name && current.singer === next.singer && current.albumName === next.albumName && current.quality === quality) return index;
-        return { ...index, [normalized]: next };
+        if (current && current.name === next.name && current.singer === next.singer && current.albumName === next.albumName && current.quality === quality) return;
+        await librarySave('audioIndex', { ...index, [normalized]: next });
       });
     },
     async list(): Promise<OfflineAudioEntry[]> {
@@ -64,11 +61,22 @@ export function createOfflineCacheLibrary() {
       const { usePlayerStore } = await import('@/stores/playerStore');
       await usePlayerStore.getState().playQueue(songs, index);
     },
-    async remove(entries: OfflineAudioEntry[]): Promise<void> {
-      for (const entry of entries) {
-        await removeCachedMedia('audio', entry.key);
-        await changeIndex(index => { const next = { ...index }; delete next[entry.key]; return next; });
-      }
+    remove(entries: OfflineAudioEntry[]): Promise<void> {
+      return enqueueWrite(async () => {
+        if (!entries.length) return;
+        const index = { ...await readIndex() };
+        const failures: string[] = [];
+        for (const entry of entries) {
+          try {
+            await removeCachedMedia('audio', entry.key);
+            delete index[entry.key];
+          } catch (error) {
+            failures.push(entry.name + '：' + String(error));
+          }
+        }
+        if (failures.length < entries.length) await librarySave('audioIndex', index);
+        if (failures.length) throw new Error(failures.join('、'));
+      });
     },
   };
 }

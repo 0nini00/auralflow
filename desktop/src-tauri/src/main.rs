@@ -295,6 +295,7 @@ pub fn run() {
             commands::cache_remote_audio,
             commands::cache_remote_image,
             commands::lookup_cached_media,
+            commands::lookup_first_cached_audio,
             commands::get_media_cache_stats,
             commands::list_cached_audio,
             commands::clear_media_cache,

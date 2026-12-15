@@ -378,6 +378,10 @@ export async function lookupCachedMedia(
   return invoke<CachedMedia | null>("lookup_cached_media", { kind, cacheKey });
 }
 
+export function lookupFirstCachedAudio(cacheKeys: string[]): Promise<[number, CachedMedia] | null> {
+  return invoke("lookup_first_cached_audio", { cacheKeys });
+}
+
 /** 按 key 删除单条媒体缓存；返回是否真的删掉了文件 */
 export async function removeCachedMedia(
   kind: "audio" | "cover",

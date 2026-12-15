@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createLoader, deferred, mobileRequire } = require("./helpers/loadTs.cjs");
-const events = ["RemotePlay", "RemotePause", "RemoteStop", "RemoteNext", "RemotePrevious", "RemoteSeek", "RemoteDuck", "PlaybackActiveTrackChanged", "PlaybackQueueEnded", "PlaybackProgressUpdated", "PlaybackError"];
+const events = ["RemotePlay", "RemotePause", "RemoteStop", "RemoteNext", "RemotePrevious", "RemoteSeek", "RemoteDuck", "PlaybackActiveTrackChanged", "PlaybackQueueEnded", "PlaybackProgressUpdated", "PlaybackState", "PlaybackPlayWhenReadyChanged", "PlaybackError"];
 const DESTROYED = "auralflow-playback-service-destroyed";
 
 function setup(config = {}) {
@@ -45,7 +45,7 @@ function setup(config = {}) {
     resumePlayback() { playerService.cancelPendingPlayback(); return native.play(); },
   };
   const load = createLoader({
-    "react-native-track-player": { __esModule: true, default: native, State: { Error: "error" }, Event: Object.fromEntries(events.map(event => [event, event])) },
+    "react-native-track-player": { __esModule: true, default: native, State: { Error: "error", Playing: "playing", Buffering: "buffering", Loading: "loading", Paused: "paused" }, Event: Object.fromEntries(events.map(event => [event, event])) },
     "react-native": { DeviceEventEmitter: { addListener }, Platform: { OS: "android" } },
     "@/services/audioInterruptionPolicy": { getAudioInterruptionAction: () => ({ type: "none" }) },
     "@/services/queueNavigationModel": { getNextQueueNavigationState: () => ({ nextIndex: state.currentIndex + 1 < state.queue.length ? state.currentIndex + 1 : null }) },
@@ -122,6 +122,130 @@ function start(t, config) {
 }
 const count = (h, method) => h.calls.filter(call => call === method).length;
 const flush = () => new Promise(setImmediate);
+
+async function stalledTrack(t, state = "buffering", config) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const h = start(t, config);
+  Object.assign(h.state, { position: 12, currentUrl: "https://fixture.invalid/A", onSilenceGap: false });
+  h.native.getPlaybackState = async () => ({ state });
+  h.native.getProgress = async () => ({ position: h.state.position });
+  h.tick = async ms => { t.mock.timers.tick(ms); await flush(); };
+  await h.emit("PlaybackState", { state });
+  return h;
+}
+
+test("缓冲无进度满12秒触发一次同曲恢复，重复缓冲事件不推迟判定", options, async t => {
+  const h = await stalledTrack(t);
+  await h.tick(11_999);
+  assert.equal(count(h, "recoverCurrentSongPlayback"), 0);
+  await h.emit("PlaybackState", { state: "buffering" });
+  await h.tick(1);
+  assert.equal(count(h, "recoverCurrentSongPlayback"), 1);
+  await h.tick(30_000);
+  assert.equal(count(h, "recoverCurrentSongPlayback"), 1);
+  assert.equal(count(h, "playNext"), 0);
+});
+
+test("播放位置持续前进时不换源，重复上报相同位置不能掩盖停滞", options, async t => {
+  const h = await stalledTrack(t, "playing");
+  for (const position of [18, 24, 30, 36]) {
+    await h.tick(6_000);
+    h.state.position = position;
+    await h.emit("PlaybackProgressUpdated", { position, duration: 200 });
+  }
+  await h.tick(8_000);
+  await h.emit("PlaybackProgressUpdated", { position: 36, duration: 200 });
+  assert.equal(count(h, "recoverCurrentSongPlayback"), 0);
+  await h.tick(4_000);
+  assert.equal(count(h, "recoverCurrentSongPlayback"), 1);
+});
+
+test("缓冲检查时原生进度已推进，忽略旧进度并继续观察", options, async t => {
+  const h = await stalledTrack(t, "playing");
+  h.native.getProgress = async () => ({ position: 19 });
+  await h.tick(12_000);
+  assert.equal(count(h, "recoverCurrentSongPlayback"), 0);
+  await h.tick(12_000);
+  assert.equal(count(h, "recoverCurrentSongPlayback"), 1);
+});
+
+test("缓冲时拖动进度，即使落点相同也从新位置重新观察", options, async t => {
+  const h = await stalledTrack(t);
+  await h.tick(11_000);
+  h.request.notePlaybackSeek();
+  await h.tick(1_000);
+  assert.equal(count(h, "recoverCurrentSongPlayback"), 0);
+  await h.tick(12_000);
+  assert.equal(count(h, "recoverCurrentSongPlayback"), 1);
+});
+
+test("缓冲中关闭播放意图释放计时，恢复播放后可再次检测", options, async t => {
+  const h = await stalledTrack(t);
+  const reads = t.mock.method(h.native, "getProgress");
+  await h.emit("PlaybackPlayWhenReadyChanged", { playWhenReady: false });
+  await h.tick(12_000);
+  assert.equal(reads.mock.callCount(), 0);
+  await h.emit("PlaybackPlayWhenReadyChanged", { playWhenReady: true });
+  await h.tick(12_000);
+  assert.equal(count(h, "recoverCurrentSongPlayback"), 1);
+});
+
+test("缓冲时服务销毁清除计时器，不再读取原生进度", options, async t => {
+  const h = await stalledTrack(t);
+  const reads = t.mock.method(h.native, "getProgress");
+  await h.emit(DESTROYED, { serviceId: "one" });
+  await h.tick(30_000);
+  assert.equal(reads.mock.callCount(), 0);
+});
+
+test("缓冲换源失败尊重已关闭的自动跳过", options, async t => {
+  const h = await stalledTrack(t, "loading", { autoSkip: false });
+  h.behavior.retry = async () => { throw new Error("无可用候选"); };
+  await h.tick(12_000);
+  assert.equal(count(h, "stop"), 1);
+  assert.equal(count(h, "playNext"), 0);
+  assert.match(h.state.error, /无可用候选.*自动跳过已关闭/);
+});
+
+for (const [name, cancel] of [
+  ["原生暂停", h => h.emit("PlaybackState", { state: "paused" })],
+  ["关闭播放意图", h => { h.native.getPlayWhenReady = async () => false; }],
+  ["进入静音占位轨", h => { h.state.onSilenceGap = true; }],
+  ["新播放请求", h => h.request.beginPlaybackRequest()],
+  ["通知栏换歌", h => h.emit("RemoteNext")],
+]) {
+  test("缓冲期间" + name + "取消旧恢复", options, async t => {
+    const h = await stalledTrack(t);
+    await h.tick(11_000);
+    await cancel(h);
+    await h.tick(30_000);
+    assert.equal(count(h, "invalidateResolvedPlayback"), 0);
+  });
+}
+
+test("缓冲复核中收到播放进度时旧结果失效", options, async t => {
+  const h = await stalledTrack(t);
+  const gate = deferred();
+  h.native.getProgress = () => gate.promise;
+  await h.tick(12_000);
+  h.state.position = 14;
+  await h.emit("PlaybackProgressUpdated", { position: 14, duration: 200 });
+  gate.resolve({ position: 12 });
+  await flush();
+  assert.equal(count(h, "recoverCurrentSongPlayback"), 0);
+});
+
+test("缓冲超时与原生报错并发只恢复一次", options, async t => {
+  const h = await stalledTrack(t);
+  const gate = deferred();
+  h.native.getProgress = () => gate.promise;
+  await h.tick(12_000);
+  h.native.getPlaybackState = async () => ({ state: "error" });
+  await h.emit("PlaybackError", { message: "原生连接失败" });
+  gate.resolve({ position: 12 });
+  await flush();
+  assert.equal(count(h, "recoverCurrentSongPlayback"), 1);
+});
 
 test("自然曲末解析失败后开启设置会继续下一首", options, async (t) => {
   const h = start(t);

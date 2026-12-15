@@ -27,6 +27,39 @@ it('播放检查本地存在，只提交本地实体，不携带网关或远程�
   await expect(library.play(entries,0)).rejects.toThrow('不存在');
   expect(deps.play).toHaveBeenCalledTimes(1);
 });
+it('批量删除只读写一次索引，部分失败仍保留未删除项目并报告错误', async () => {
+  const library = createOfflineCacheLibrary();
+  const entries = Array.from({ length: 100 }, (_, i) => ({
+    ...file, key: 'k' + i, name: 'song', singer: 'artist', albumName: '', quality: '320k',
+  }));
+  deps.load.mockResolvedValue(Object.fromEntries(entries.map(entry => [entry.key, entry])));
+  deps.remove.mockImplementation(async (_kind, key) => {
+    if (key === 'k50') throw new Error('locked');
+    return true;
+  });
+  await expect(library.remove(entries)).rejects.toThrow('locked');
+  expect(deps.remove).toHaveBeenCalledTimes(100);
+  expect(deps.load).toHaveBeenCalledTimes(1);
+  expect(deps.save).toHaveBeenCalledTimes(1);
+  expect(deps.save).toHaveBeenCalledWith('audioIndex', { k50: entries[50] });
+});
+it('批量删除过程中重新下载的同名文件保留新索引', async () => {
+  const library = createOfflineCacheLibrary();
+  const [entry] = await library.list();
+  let release!: () => void;
+  let started!: () => void;
+  const second = new Promise<void>(resolve => { started = resolve; });
+  deps.remove.mockResolvedValueOnce(true).mockImplementationOnce(() => {
+    started();
+    return new Promise<void>(resolve => { release = resolve; });
+  });
+  const removing = library.remove([entry, { ...entry, key: 'second' }]);
+  await second;
+  const writing = library.record(file.key, { id:'1', source:'wy', name:'New', singer:'Artist', albumName:'' }, '320k');
+  release();
+  await Promise.all([removing, writing]);
+  expect((await library.list())[0].name).toBe('New');
+});
 it('删除失败向界面拒绝，不先删除索引', async () => {
   const library=createOfflineCacheLibrary();
   await library.record(file.key,{id:'1',source:'wy',name:'Song',singer:'Artist',albumName:''},'320k');

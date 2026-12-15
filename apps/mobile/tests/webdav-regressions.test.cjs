@@ -41,7 +41,7 @@ function response(status, body = "") {
   return { status, ok: status >= 200 && status < 300, statusText: `fixture-${status}`, text: async () => body };
 }
 
-async function fixture({ remote = remoteFile(), read, write } = {}) {
+async function fixture({ remote = remoteFile(), read, write, put } = {}) {
   const initialLocal = [localPlaylist("shared", [song("common", "本地新标题"), song("local-song")]), localPlaylist("local-only", [song("local-only-song")])];
   const initialFavorites = [song("common", "本地新标题"), song("local-favorite")];
   const memory = new Map([
@@ -110,6 +110,8 @@ async function fixture({ remote = remoteFile(), read, write } = {}) {
         }
         if (init.method === "PROPFIND") return response(207);
         if (init.method === "PUT") {
+          const result = put?.(init);
+          if (result && !result.ok) return result;
           uploads.push(JSON.parse(init.body));
           return response(201);
         }
@@ -169,6 +171,47 @@ for (const [label, timestamp] of [["较旧", REMOTE_TIME], ["较新", 300000], [
     assert.deepEqual(ids(uploaded.data.userList.find(item => item.id === "202").list), ["cloud-only-song"]);
   });
 }
+
+test("自动同步遇到并发写入时重读合并，保留另一台设备新增的收藏", async () => {
+  const remote = remoteFile();
+  const versions = [];
+  const f = await fixture({
+    read: () => {
+      const version = versions.length ? '"b"' : '"a"';
+      return { ...response(200, JSON.stringify(remote)), headers: new Headers({ ETag: version }) };
+    },
+    put: init => {
+      versions.push(init.headers["If-Match"]);
+      if (versions.length === 1) {
+        remote.data.loveList.push(song("desktop-new"));
+        return response(412);
+      }
+    },
+  });
+  await f.service.autoSyncPlaylistsOnce();
+  assert.deepEqual(versions, ['"a"', '"b"']);
+  assert.deepEqual(ids(f.uploads[0].data.loveList), ["common", "desktop-new", "local-favorite", "remote-favorite"]);
+});
+
+test("无强 ETag 时再次读取，发现其他设备新增收藏后重新合并", async () => {
+  const remote = remoteFile();
+  const f = await fixture({ read: () => {
+    const snapshot = JSON.stringify(remote);
+    if (remote.data.loveList.length === 2) remote.data.loveList.push(song("desktop-new"));
+    return { ...response(200, snapshot), headers: new Headers({ ETag: 'W/"a"' }) };
+  } });
+  await f.service.autoSyncPlaylistsOnce();
+  assert.ok(ids(f.uploads[0].data.loveList).includes("desktop-new"));
+  assert.equal(f.uploads.length, 1);
+});
+
+test("新目录文件为空时可迁移旧目录内容，校验仍以写入目标为准", async () => {
+  const f = await fixture({ read: path =>
+    response(200, path.startsWith("/AuralFlow/") ? "" : JSON.stringify(remoteFile())) });
+  await f.service.autoSyncPlaylistsOnce();
+  assert.equal(f.uploads.length, 1);
+  assert.ok(ids(f.uploads[0].data.loveList).includes("remote-favorite"));
+});
 
 test("默认下载模式也合并旧云端，不要求 force", async () => {
   const f = await fixture();

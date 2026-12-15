@@ -4,7 +4,7 @@ import { notePlaybackHealthy } from "@/services/playbackFailurePolicy";
 import { claimPreviewRejection, setupPlayerStateListeners, usePlayerStore } from "@/stores/playerStore";
 import { logger } from "@/services/logger";
 import { notePlaybackCandidateHealthy, prefetchUpcomingSongNearEnd, recoverCurrentSongPlayback } from "../services/playerService";
-import { getCurrentPlaybackRequestId, isCurrentPlaybackRequest } from "@/services/playbackRequest";
+import { getCurrentPlaybackRequestId, getPlaybackSeekRevision, isCurrentPlaybackRequest } from "@/services/playbackRequest";
 
 /**
  * 判定「该曲确实可播」的播放位置阈值（秒）：越过它才归还自动跳过额度。
@@ -14,6 +14,31 @@ import { getCurrentPlaybackRequestId, isCurrentPlaybackRequest } from "@/service
 const PLAYBACK_HEALTHY_POSITION_SECONDS = 5;
 
 let playerListenersSetup = false;
+
+// RNTP 在续播、拖动后首次上报的位置可能很大。只认同一请求内、没有 seek 的实际推进。
+let cachePlayback: { requestId: number; url: string; seekRevision: number; position: number; recorded: boolean } | null = null;
+
+function recordCachePlayback(position: number): void {
+  const { currentUrl, isPlaying, loading } = usePlayerStore.getState();
+  if (!currentUrl?.startsWith("file://") || !isPlaying || loading || !Number.isFinite(position)) return;
+  const requestId = getCurrentPlaybackRequestId();
+  const seekRevision = getPlaybackSeekRevision();
+  if (cachePlayback?.requestId !== requestId || cachePlayback.url !== currentUrl) {
+    cachePlayback = { requestId, url: currentUrl, seekRevision, position, recorded: false };
+    return;
+  }
+  if (cachePlayback.recorded) return;
+  if (seekRevision !== cachePlayback.seekRevision || position <= cachePlayback.position) {
+    cachePlayback.seekRevision = seekRevision;
+    cachePlayback.position = position;
+    return;
+  }
+  // 在异步操作前认领，避免 250ms 进度事件重复触发原生写入。
+  cachePlayback.recorded = true;
+  void import("@/services/cacheService")
+    .then(({ touchPlayedAudioCache }) => touchPlayedAudioCache(currentUrl))
+    .catch(error => logger.warn("更新音频缓存访问时间失败", error));
+}
 
 /**
  * 注册前台（UI 上下文）的播放器事件监听。应用启动与后台播放服务就绪时各调用一次，幂等。
@@ -47,6 +72,7 @@ export function setupPlayerListeners(): void {
     const key = buildSongKey(song);
     if (!isPreviewDuration({ actualDurationSeconds: duration, expectedDurationSeconds: song.interval })) {
       // 先排除试听，再把已持续解码的候选记为健康。
+      recordCachePlayback(position);
       notePlaybackCandidateHealthy(key, position);
       if (position >= PLAYBACK_HEALTHY_POSITION_SECONDS) {
         notePlaybackHealthy(key);

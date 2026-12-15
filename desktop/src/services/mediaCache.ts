@@ -1,7 +1,7 @@
 import type { MusicInfo } from '@lx/core';
-import { COVER_TIER_IMMERSIVE, estimateStreamDurationSeconds, isPreviewStream, resizeCoverUrl } from '@lx/core';
+import { PLAYBACK_QUALITY_LADDER, COVER_TIER_IMMERSIVE, estimateStreamDurationSeconds, isPreviewStream, resizeCoverUrl } from '@lx/core';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { cacheRemoteAudio, cacheRemoteImage, lookupCachedMedia, removeCachedMedia, type CachedMedia } from '@lx/tauri-bridge';
+import { cacheRemoteAudio, cacheRemoteImage, lookupCachedMedia, lookupFirstCachedAudio, removeCachedMedia, type CachedMedia } from '@lx/tauri-bridge';
 import { logger } from '@/services/logger';
 import { isLocalCachedPlaybackUrl } from '@/services/persistentCache';
 import { canReuseCustomSourceResult, requireCustomSourceOperation, type CustomSourceOperation } from '@/services/customSourceAccess';
@@ -188,6 +188,7 @@ export async function lookupCachedCoverPath(music: MusicInfo): Promise<string | 
 }
 
 export interface CacheResolvedMediaOptions {
+  hit?: CachedMedia;
   /**
    * 用指定的缓存 key 代替「backend + quality」拼出来的新 key。
    *
@@ -223,13 +224,13 @@ async function cachePlaybackAudio(
   const remoteUrl =
     isHttpUrl(resolved.url) && !isLocalCachedPlaybackUrl(resolved.url) ? resolved.url : null;
 
-  let cached: CachedMedia | null = null;
-  try {
-    // 命中旧命名（v0.6.8 前不带 backend）时，options.cacheKey 就是那个旧 key：
-    // 只读命中，不迁移、不复制；没给时按当前分区 key 查。
-    cached = await lookupCachedMedia('audio', cacheKey);
-  } catch {
-    // 查缓存失败就按未命中处理
+  let cached = options?.hit ?? null;
+  if (!cached) {
+    try {
+      cached = await lookupCachedMedia('audio', cacheKey);
+    } catch (error) {
+      logger.warn('[cache] 查询音频缓存失败', error);
+    }
   }
   // 查询是异步的，失效后既不能返回本地文件，也不能发起新的原生下载。
   operation?.assertActive();
@@ -306,7 +307,6 @@ export async function cacheResolvedPlaybackMedia(
 
 /** 音质阶梯（与 @lx/core PlaybackQuality 一致），按曲失效时需遍历各档缓存 key。 */
 const AUDIO_CACHE_BACKENDS: readonly PlaybackBackendId[] = ['builtinNetease', 'builtinProvider', 'customSource', 'hiddenSource'];
-const AUDIO_CACHE_QUALITIES = ["128k", "192k", "320k", "flac", "flac24bit"] as const;
 
 /** 本地文件不是任何后端解析出来的，来源名单独标记，便于日志与排障。 */
 const LOCAL_AUDIO_RESOLVER_NAME = '本地缓存';
@@ -352,47 +352,28 @@ export async function findCachedPlaybackMedia(
     }],
   });
 
-  for (const quality of qualityPreference) {
-    for (const backend of AUDIO_CACHE_BACKENDS) {
-      // 自定义源被关闭/换代后不再复用其脚本落盘的音频，与 URL 缓存策略一致。
-      if (!canReuseCustomSourceResult(backend, operation)) continue;
+  const candidates = qualityPreference.flatMap(quality => [
+    ...AUDIO_CACHE_BACKENDS.filter(backend => canReuseCustomSourceResult(backend, operation))
+      .map(backend => ({ quality, backend, key: buildAudioCacheKey(music, backend, quality), legacy: false })),
+    { quality, backend: legacyBackendOf(music.source), key: buildLegacyAudioCacheKey(music, quality), legacy: true },
+  ]);
 
-      let cached: CachedMedia | null = null;
-      try {
-        cached = await lookupCachedMedia('audio', buildAudioCacheKey(music, backend, quality));
-      } catch {
-        continue;
-      }
-      if (!cached) continue;
-
-      try {
-        return await cacheResolvedPlaybackMedia(music, buildLocalResolution(quality, backend), operation);
-      } catch (error) {
-        // 落盘的是 30s 试听残包：cachePlaybackAudio 已删掉它，继续看下一档。
-        if (error instanceof StalePlaybackCacheError) continue;
-        // 生命周期失效等错误同样只跳过本地缓存，交给正常解析链决定。
-        continue;
-      }
-    }
-
-    // 旧命名兜底。刻意放在该音质的全部分区之后、且只读：
-    // 不迁移、不复制、不改名——命中就直接播这个文件，下一次写缓存仍走新 key。
-    // 旧 key 没有 backend 信息，归属按曲目来源猜（只看日志）；本地文件播放不执行脚本，
-    // 因此也不受「自定义源是否开启」影响，但文件本身仍要过试听残包判定。
-    const legacyKey = buildLegacyAudioCacheKey(music, quality);
+  // 仅当命中残包时才需要从下一项继续查询。
+  while (candidates.length) {
     try {
-      const legacy = await lookupCachedMedia('audio', legacyKey);
-      if (legacy) {
-        return await cacheResolvedPlaybackMedia(
-          music,
-          buildLocalResolution(quality, legacyBackendOf(music.source)),
-          operation,
-          { cacheKey: legacyKey, previewQuality: cachedFileQualityHint(legacy.path) },
-        );
-      }
-    } catch {
-      // 旧文件是试听残包（cachePlaybackAudio 已按 legacyKey 删掉）或查询异常，
-      // 两种结局相同：按未命中处理，继续降档。
+      const result = await lookupFirstCachedAudio(candidates.map(item => item.key));
+      if (!result) return null;
+      const [index, hit] = result;
+      const { quality, backend, key, legacy } = candidates[index];
+      candidates.splice(0, index + 1);
+      if (!canReuseCustomSourceResult(backend, operation)) continue;
+      return await cacheResolvedPlaybackMedia(music, buildLocalResolution(quality, backend), operation, {
+        hit, cacheKey: key, previewQuality: legacy ? cachedFileQualityHint(hit.path) : undefined,
+      });
+    } catch (error) {
+      if (error instanceof StalePlaybackCacheError) continue;
+      logger.warn('[cache] 查询本地音频失败', error);
+      return null;
     }
   }
   return null;
@@ -410,10 +391,10 @@ export async function findCachedPlaybackMedia(
  */
 export async function removeCachedAudioForMusic(music: MusicInfo): Promise<void> {
   await Promise.all([
-    ...AUDIO_CACHE_BACKENDS.flatMap((backend) => AUDIO_CACHE_QUALITIES.map((quality) =>
+    ...AUDIO_CACHE_BACKENDS.flatMap((backend) => PLAYBACK_QUALITY_LADDER.map((quality) =>
       removeCachedMedia("audio", buildMediaCacheKey(music, `audio-${backend}-${quality}`)).catch(() => false),
     )),
-    ...AUDIO_CACHE_QUALITIES.map((quality) =>
+    ...PLAYBACK_QUALITY_LADDER.map((quality) =>
       removeCachedMedia("audio", buildLegacyAudioCacheKey(music, quality)).catch(() => false),
     ),
   ]);
