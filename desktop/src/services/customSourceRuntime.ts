@@ -10,6 +10,7 @@ import {
   buildCustomSourceDeepTestInitFailure,
   buildCustomSourceMusicUrlRequest,
   checkCustomSourceRemoteUpdate,
+  customSourceInitErrorPrefix,
   normalizeCustomSourceInitSources,
   normalizeCustomSourceUpdateAlert,
   planCustomSourceDeepTest,
@@ -355,7 +356,7 @@ function createRuntime(api: CustomSourceItem, parentOperation: CustomSourceOpera
   const updateAlertWaiters = new Set<(alert: CustomSourceUpdateAlert | undefined) => void>();
   const init = new Promise<CustomSourceRuntimeInitResult>((resolve, reject) => {
     finishInit = resolve;
-    failInit = error => reject(Object.assign(new Error(`自定义音源 ${api.name} (${api.id}) 初始化失败: ${error.message}`), { cause: error, name: error.name }));
+    failInit = error => reject(Object.assign(new Error(customSourceInitErrorPrefix(api) + error.message), { cause: error, name: error.name }));
   });
 
   const dispose = () => {
@@ -432,12 +433,13 @@ function createRuntime(api: CustomSourceItem, parentOperation: CustomSourceOpera
     env: 'desktop',
   };
 
-  // WebView 里没有 DOM 隔离，注入无原型对象承载 window / globalThis：
-  // window.constructor 为 undefined，切断经属性链拿到 Function 构造器的逃逸路径。
+  // 部分 LX 脚本从 globalThis 查找标准对象。只提供所需的内置对象，不转发宿主窗口属性。
   const fakeWindow = Object.create(null) as { lx: typeof lx };
   fakeWindow.lx = lx;
-  const fakeGlobalThis = Object.create(null) as { lx: typeof lx };
-  fakeGlobalThis.lx = lx;
+  const fakeGlobalThis = Object.assign(Object.create(null), {
+    lx, String, Object, Date, Error, Promise, JSON, encodeURIComponent,
+    Uint8Array, Uint32Array, Int8Array, DataView,
+  });
 
   try {
     // 非沙箱：自定义音源脚本在本 WebView 内以完全权限执行，与用户主动安装的浏览器扩展

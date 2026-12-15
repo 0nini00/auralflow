@@ -4,6 +4,8 @@ import RNFS from "react-native-fs";
 import { createSerialTaskQueue } from "@/utils/serialTaskQueue";
 import {
   CUSTOM_SOURCE_REMOTE_CHECK_MIN_INTERVAL_MS,
+  buildCustomSourceTestPatch,
+  buildCustomSourceUpdateFailurePatch,
   buildCustomSourceUpdatePatch,
   createCustomSourceId,
   normalizeCustomSourceForStore,
@@ -11,6 +13,7 @@ import {
   patchCustomSource,
   stripCustomSourceTransientState,
   type CustomSourceItem,
+  type CustomSourcePatch,
   type CustomSourceUpdateAlert,
 } from "@lx/core";
 import {
@@ -126,21 +129,19 @@ export const useCustomSourceStore = create<CustomSourceStore>()((set, get) => {
     });
     if (!source) return;
 
-    let patch: Partial<CustomSourceItem>;
+    let patch: CustomSourcePatch;
     try {
       if (deep) {
         const result = await testCustomSourceDeep(source);
-        patch = { sources: result.sources, testStatus: result.ok ? "ok" : "failed",
-          testMessage: result.message, ...buildCustomSourceUpdatePatch(result.updateAlert) };
+        patch = current => buildCustomSourceTestPatch(current, result);
       } else {
         const result = await checkCustomSourceUpdate(source);
-        patch = { sources: result.sources, testStatus: "ok", testMessage: "初始化正常",
-          ...buildCustomSourceUpdatePatch(result.updateAlert) };
+        patch = { sources: result.sources, ...buildCustomSourceUpdatePatch(result.updateAlert) };
       }
     } catch (error) {
       patch = deep
         ? { testStatus: "failed", testMessage: formatError(error) }
-        : { updateStatus: "failed", updateMessage: formatError(error), updateCheckedAt: Date.now() };
+        : buildCustomSourceUpdateFailurePatch(formatError(error));
     }
 
     const isCurrentSource = (sources: CustomSourceItem[]) => sources.some((item) => item.id === id && item.script === source.script);
@@ -150,9 +151,10 @@ export const useCustomSourceStore = create<CustomSourceStore>()((set, get) => {
       // 检测态不落盘；写盘失败也要退出检测态，同时将失败交回 UI/同步调用方。
       await withSources(async () => {
         if (!isCurrentSource(get().sources)) return;
-        set({ sources: patchCustomSource(get().sources, id, deep
+        const failure: Partial<CustomSourceItem> = deep
           ? { testStatus: "failed", testMessage: formatError(error) }
-          : { updateStatus: "failed", updateMessage: formatError(error) }) });
+          : buildCustomSourceUpdateFailurePatch(formatError(error));
+        set({ sources: patchCustomSource(get().sources, id, failure) });
       });
       throw error;
     }
@@ -243,13 +245,7 @@ export const useCustomSourceStore = create<CustomSourceStore>()((set, get) => {
   applyRuntimeUpdateAlert: (id, alert) => commitSources((sources) => {
     const source = sources.find((item) => item.id === id);
     if (!source || source.updateStatus === "checking") return sources;
-    return patchCustomSource(sources, id, {
-      updateStatus: "available",
-      updateMessage: "音源检测到新版本",
-      updateLog: alert.log,
-      updateUrl: alert.updateUrl,
-      updateCheckedAt: Date.now(),
-    });
+    return patchCustomSource(sources, id, buildCustomSourceUpdatePatch(alert));
   }),
 
   checkAllUpdates: async () => {

@@ -32,6 +32,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("自定义脚本运行生命周期", () => {
+  it("脚本可从 globalThis 解码平台标识并在请求时使用标准对象", async () => {
+    const source = api(`
+      const g = globalThis;
+      const prefix = g.String.fromCharCode(119);
+      const bytes = new g.Uint8Array([121, 107, 119, 0]);
+      const view = new g.DataView(bytes.buffer);
+      const wy = prefix + g.String.fromCharCode(view.getUint8(0));
+      const kw = g.String.fromCharCode(...new g.Int8Array(bytes.buffer, 1, 2));
+      if (!new g.Uint32Array(bytes.buffer)[0] || !g.Date.now()) throw new g.Error("解码失败");
+      const info = { type: 'music', actions: ['musicUrl'], qualitys: ['128k'] };
+      const sources = g.Object.fromEntries([wy, kw].map(key => [key, info]));
+      g.lx.send(lx.EVENT_NAMES.inited, { sources });
+      lx.on(lx.EVENT_NAMES.request, () => g.Promise.resolve(
+        'https://example.com/' + g.encodeURIComponent(g.JSON.stringify(g.Object.keys(sources)))
+      ));
+    `);
+    const result = await requestCustomSourceMusicUrl(source, song, "128k", access.capture());
+    expect(result.url).toBe("https://example.com/%5B%22wy%22%2C%22kw%22%5D");
+  });
+
+  it("脚本的全局对象保留空原型且不转发宿主属性", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", { fixture: true });
+    const source = api(`
+      for (const scope of [window, globalThis, self]) {
+        if (Object.getPrototypeOf(scope) !== null || scope.lx !== lx) throw new Error('无效的音源环境');
+        for (const key of ['__TAURI_INTERNALS__', 'document', 'fetch', 'process', 'require', 'Function']) {
+          if (key in scope) throw new Error('意外暴露 ' + key);
+        }
+      }
+      ${initialized}
+    `);
+    const outcome = expect(testCustomSource(source, access.capture(), 0)).resolves.toHaveProperty("sources.wy");
+    await vi.advanceTimersByTimeAsync(0);
+    await outcome;
+  });
+
   it('单个脚本并行 HTTP 也受真实全局上限约束，取消后排队请求零唤醒', async () => {
     let active = 0, peak = 0;
     network.request.mockImplementation((_url, options) => new Promise((_resolve, reject) => {

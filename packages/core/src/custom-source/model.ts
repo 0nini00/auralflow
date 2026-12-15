@@ -1,4 +1,5 @@
 import { parseDesktopUserApiInfo, type DesktopUserApiHeaderInfo } from "./script-header";
+import type { CustomSourceDeepTestResult } from "./deep-test";
 
 /**
  * 自定义源的数据模型与纯状态变换。
@@ -69,18 +70,65 @@ export function createCustomSourceId(random: () => number = Math.random): string
   return `user_api_${random().toString(36).slice(2, 10)}_${Date.now()}`;
 }
 
-/** 按 id 打补丁并刷新 `updatedAt`；返回新数组，不修改入参。 */
+export type CustomSourcePatch = Partial<CustomSourceItem> | ((current: CustomSourceItem) => Partial<CustomSourceItem>);
+
+/** 按 id 更新。异步检查依赖的状态要在提交时读取，避免使用检查开始时的旧值。 */
 export function patchCustomSource(
   sources: CustomSourceItem[],
   id: string,
-  patch: Partial<CustomSourceItem>,
+  patch: CustomSourcePatch,
 ): CustomSourceItem[] {
-  return sources.map((source) =>
-    source.id === id ? { ...source, ...patch, updatedAt: Date.now() } : source,
-  );
+  return sources.map((source) => {
+    if (source.id !== id) return source;
+    const changes = typeof patch === "function" ? patch(source) : patch;
+    return { ...source, ...changes, updatedAt: Date.now() };
+  });
 }
 
-/** 一次更新检查的结果补丁：无提示即「已是最新」，并清掉上一次留下的提示字段。 */
+export function customSourceInitErrorPrefix(source: Pick<CustomSourceItem, "name" | "id">): string {
+  return `自定义音源 ${source.name} (${source.id}) 初始化失败: `;
+}
+
+/** 测试只验证取链。没有收到脚本提示时，不推断远端是否有更新。 */
+export function buildCustomSourceTestPatch(current: CustomSourceItem, result: CustomSourceDeepTestResult): Partial<CustomSourceItem> {
+  const test: Partial<CustomSourceItem> = {
+    sources: result.sources,
+    testStatus: result.ok ? "ok" : "failed",
+    testMessage: result.message,
+  };
+  if (current.updateStatus === "checking") return test;
+  if (result.updateAlert) return { ...test, ...buildCustomSourceUpdatePatch(result.updateAlert) };
+
+  // 桌面端检查更新时会持久化初始化错误。重新收到平台声明即可确认初始化已恢复。
+  if (result.sources && current.updateStatus === "failed" && current.updateMessage?.startsWith(customSourceInitErrorPrefix(current))) {
+    return { ...test, updateStatus: "idle", updateMessage: undefined, updateCheckedAt: undefined,
+      updateLog: undefined, updateUrl: undefined };
+  }
+  return test;
+}
+
+// LX 的 updateAlert 没有状态码。仅识别已知的整条连接失败通知，避免误判提到故障的版本说明。
+function manualUpdateFailure(log: unknown) {
+  if (typeof log !== "string" || log.trim() !== "无法连接到服务器，请手动查看更新") return undefined;
+  return {
+    updateStatus: "failed" as const,
+    updateMessage: `更新检查失败：${log.trim()}`,
+    updateLog: undefined,
+  };
+}
+
+/** 检查本身抛错时，没有本次可供手动查看的地址。 */
+export function buildCustomSourceUpdateFailurePatch(message: string): Partial<CustomSourceItem> {
+  return {
+    updateStatus: "failed",
+    updateMessage: message,
+    updateLog: undefined,
+    updateUrl: undefined,
+    updateCheckedAt: Date.now(),
+  };
+}
+
+/** 仅在完整检查结束时将无提示记为最新，测试或播放期间只处理脚本实际发出的提示。 */
 export function buildCustomSourceUpdatePatch(
   updateAlert?: CustomSourceUpdateAlert,
 ): Partial<CustomSourceItem> {
@@ -95,9 +143,11 @@ export function buildCustomSourceUpdatePatch(
     };
   }
   return {
-    updateStatus: "available",
-    updateMessage: "发现更新",
-    updateLog: updateAlert.log,
+    ...(manualUpdateFailure(updateAlert.log) ?? {
+      updateStatus: "available",
+      updateMessage: "发现更新",
+      updateLog: updateAlert.log,
+    }),
     updateUrl: updateAlert.updateUrl,
     updateCheckedAt,
   };
@@ -146,6 +196,8 @@ export function normalizeCustomSourceForStore(source: CustomSourceItem): CustomS
     updateStatus:
       normalized.updateStatus === "checking" ? "idle" : normalized.updateStatus ?? "idle",
     updateMessage: normalized.updateStatus === "checking" ? undefined : normalized.updateMessage,
+    // 旧版把连接失败保存成了可更新。沿用实际检查时间及上面校验过的手动地址。
+    ...(normalized.updateStatus === "available" && manualUpdateFailure(normalized.updateLog)),
     allowShowUpdateAlert: normalized.allowShowUpdateAlert ?? true,
   };
 }

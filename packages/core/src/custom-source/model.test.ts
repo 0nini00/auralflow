@@ -9,6 +9,7 @@ import {
 } from "./model";
 
 const NOW = 1_700_000_000_000;
+const connectionAlert = { log: "无法连接到服务器，请手动查看更新", updateUrl: "https://example.com/manual" };
 
 function item(overrides: Partial<CustomSourceItem> = {}): CustomSourceItem {
   return {
@@ -58,6 +59,21 @@ describe("patchCustomSource", () => {
 });
 
 describe("buildCustomSourceUpdatePatch", () => {
+  it("脚本把连接失败作为更新上报时保留手动地址，清除旧更新日志", () => {
+    expect(buildCustomSourceUpdatePatch(connectionAlert)).toEqual({
+      updateStatus: "failed",
+      updateMessage: "更新检查失败：无法连接到服务器，请手动查看更新",
+      updateLog: undefined,
+      updateUrl: connectionAlert.updateUrl,
+      updateCheckedAt: NOW,
+    });
+  });
+
+  it("提到连接失败的正常更新日志仍可提示新版本", () => {
+    const log = "修复提示“无法连接到服务器，请手动查看更新”的问题";
+    expect(buildCustomSourceUpdatePatch({ log })).toMatchObject({ updateStatus: "available", updateLog: log });
+  });
+
   it("没有提示时记为最新并清掉上次的提示字段", () => {
     expect(buildCustomSourceUpdatePatch()).toEqual({
       updateStatus: "latest",
@@ -80,6 +96,19 @@ describe("buildCustomSourceUpdatePatch", () => {
 });
 
 describe("normalizeCustomSourceForStore", () => {
+  it("恢复旧的连接失败误报时保留时间、已测能力与合法手动地址", () => {
+    const sources = { wy: { type: "music" as const, actions: ["musicUrl"], qualitys: ["128k"] } };
+    const stored = item({ sources, testStatus: "ok", updateStatus: "available", updateMessage: "发现更新",
+      updateLog: connectionAlert.log, updateUrl: connectionAlert.updateUrl, updateCheckedAt: 42 });
+    const restored = normalizeCustomSourceForStore(stored);
+    expect(restored).toMatchObject({
+      sources, testStatus: "ok", updateStatus: "failed", updateMessage: expect.stringContaining("更新检查失败"),
+      updateLog: undefined, updateUrl: connectionAlert.updateUrl, updateCheckedAt: 42,
+    });
+    expect(normalizeCustomSourceForStore(restored)).toEqual(restored);
+    expect(normalizeCustomSourceForStore({ ...stored, updateUrl: "javascript:alert(1)" }).updateUrl).toBeUndefined();
+  });
+
   it("以脚本头部为准重算展示字段，头部没写的可选字段清空", () => {
     const script = "/*\n * @name 新名\n * @version 2.0.0\n */";
     expect(normalizeCustomSourceForStore(item({ script, author: "旧作者", homepage: "https://old.example.com" }))).toMatchObject({

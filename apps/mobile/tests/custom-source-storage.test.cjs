@@ -77,6 +77,24 @@ test("音源检测结果和普通编辑在同一持久化边界提交", async ()
   assert.equal(JSON.parse(h.memory.get(KEY)).sources[0].enabled, false);
 });
 
+test("脚本上报无法连接时不提示新版本，手动检查与取链结果各自保留", async () => {
+  const h = fixture();
+  const state = h.store.getState;
+  const alert = { log: "无法连接到服务器，请手动查看更新", updateUrl: "https://example.com/manual" };
+  await state().applyRuntimeUpdateAlert("old", alert);
+  assert.equal(JSON.parse(h.memory.get(KEY)).sources[0].updateStatus, "failed");
+  h.runtime.testCustomSourceDeep = async () => ({ ok: false, message: "取链失败", sources: {} });
+  await state().testSource("old");
+  assert.equal(state().sources[0].updateStatus, "failed");
+  h.runtime.checkCustomSourceUpdate = async () => ({ sources: {}, updateAlert: alert });
+  await state().checkSourceUpdate("old");
+  assert.equal(state().sources[0].testMessage, "取链失败");
+  assert.equal(state().sources[0].updateStatus, "failed");
+  assert.equal(state().sources[0].updateUrl, alert.updateUrl);
+  await state().applyRuntimeUpdateAlert("old", { log: "更新说明" });
+  assert.equal(state().sources[0].updateStatus, "available");
+});
+
 test("批量更新检查跑完全部批次，失败在最后统一上报", async () => {
   // 3 个源、并发 2：首批判定失败后，第二批仍必须被检查
   const h = fixture({ sources: [source("a"), source("b"), source("c")], write: async () => { throw new Error("write unavailable"); } });

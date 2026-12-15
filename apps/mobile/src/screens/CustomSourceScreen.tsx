@@ -307,6 +307,7 @@ function SourceCard({
   const isTesting = source.testStatus === "testing";
   const isChecking = source.updateStatus === "checking";
   const hasUpdate = source.updateStatus === "available";
+  const updateFailed = source.updateStatus === "failed";
 
   return (
     <SettingsCard style={styles.card}>
@@ -393,10 +394,10 @@ function SourceCard({
       ) : null}
 
       {/* 更新提示 */}
-      {hasUpdate && source.allowShowUpdateAlert ? (
+      {updateFailed || (hasUpdate && source.allowShowUpdateAlert) ? (
         <View style={[styles.updateAlert, { backgroundColor: palette.dangerSurface }]}>
           <Text style={[styles.updateAlertText, { color: palette.danger }]} numberOfLines={3}>
-            {source.updateLog || source.updateMessage || "发现更新"}
+            {updateFailed ? source.updateMessage : source.updateLog || source.updateMessage || "发现更新"}
           </Text>
           {source.updateUrl ? (
             <View style={styles.updateLinkRow}>

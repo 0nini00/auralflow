@@ -1,5 +1,6 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { renderToStaticMarkup } from "react-dom/server";
+import { open } from "@tauri-apps/plugin-shell";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SourcesSettingsSection } from "../src/views/settings/SourcesSettingsSection";
 import { useSettingsViewModel, type SourcesSettingsModel } from "../src/views/useSettingsViewModel";
@@ -21,6 +22,7 @@ vi.mock("@/stores/customSourceStore", async () => {
   };
 });
 vi.mock("@/components/CustomSourceUpdateModal", () => ({ openCustomSourceUpdateModal: vi.fn() }));
+vi.mock("@tauri-apps/plugin-shell", () => ({ open: vi.fn(async () => {}) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@lx/tauri-bridge", () => ({
   getMediaCacheStats: vi.fn(async () => null),
@@ -80,6 +82,22 @@ async function mountSettings() {
 }
 
 describe("LX 音源设置总开关", () => {
+  it("检查失败时能手动查看更新地址，取链失败仍独立显示", async () => {
+    const updateUrl = "https://example.com/manual";
+    useCustomSourceStore.setState({ featureEnabled: true, sources: [{
+      ...source, updateStatus: "failed", updateMessage: "更新检查失败：无法连接到服务器", updateUrl,
+      testStatus: "failed", testMessage: "取链失败",
+    }] });
+    await mountSettings();
+    const row = renderer!.root.findByProps({ role: "status" });
+    expect(row.findAllByType("span").map(node => node.children.join(""))).toEqual(["更新检查失败：无法连接到服务器", "取链失败"]);
+    expect(renderer!.root.findAllByProps({ title: "查看更新弹窗" })).toHaveLength(0);
+    const manual = renderer!.root.findByProps({ title: "手动查看更新" });
+    expect(open).not.toHaveBeenCalled();
+    act(() => manual.props.onClick());
+    expect(open).toHaveBeenCalledWith(updateUrl);
+  });
+
   it("关闭时仅保留总开关和保留数据说明，不渲染管理操作", () => {
     const html = renderToStaticMarkup(<SourcesSettingsSection model={model()} />);
     expect(html).toContain("启用 LX 自定义音源");

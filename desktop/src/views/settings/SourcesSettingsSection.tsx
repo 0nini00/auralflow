@@ -6,10 +6,13 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Bell, BellOff, ExternalLink, FlaskConical, GripVertical, RefreshCw, Trash2 } from "lucide-react";
+import { isAllowedCustomSourceUpdateUrl } from "@lx/core";
+import { open } from "@tauri-apps/plugin-shell";
 import type { SourcesSettingsModel } from "../useSettingsViewModel";
 import { openCustomSourceUpdateModal } from "@/components/CustomSourceUpdateModal";
 import { SettingRow } from "./SettingRow";
 import { confirmAction } from "@/components/ui/ConfirmDialog";
+import { showToast } from "@/components/ui/Toast";
 import { resolveDropSlot } from "@/utils/listReorder";
 
 export function SourcesSettingsSection({ model }: { model: SourcesSettingsModel }) {
@@ -225,6 +228,8 @@ export function SourcesSettingsSection({ model }: { model: SourcesSettingsModel 
             const capabilityCount = Object.keys(source.sources ?? {}).length;
             const updateMessage = getUpdateStatusMessage(source);
             const testMessage = getTestStatusMessage(source);
+            const manualUrl = source.updateStatus === "failed" && isAllowedCustomSourceUpdateUrl(source.updateUrl)
+              ? source.updateUrl : undefined;
             const isDragging = draggingId === source.id;
             const remainingIndex = remainingIds.indexOf(source.id);
             const dropClass = isDragging || dropSlot === null || remainingIndex < 0
@@ -314,13 +319,18 @@ export function SourcesSettingsSection({ model }: { model: SourcesSettingsModel 
                   >
                     <RefreshCw size={14} />
                   </button>
-                  {source.updateStatus === "available" && (
+                  {(source.updateStatus === "available" || manualUrl) && (
                     <button
                       type="button"
                       className="af-custom-source-icon-button"
-                      onClick={() => openCustomSourceUpdateModal(source.id, { manual: true })}
-                      title="查看更新弹窗"
-                      aria-label="查看更新弹窗"
+                      onClick={() => {
+                        if (!manualUrl) return openCustomSourceUpdateModal(source.id, { manual: true });
+                        void open(manualUrl).catch((error: unknown) => {
+                          showToast(`无法打开更新地址：${error instanceof Error ? error.message : String(error)}`, { kind: "error" });
+                        });
+                      }}
+                      title={manualUrl ? "手动查看更新" : "查看更新弹窗"}
+                      aria-label={manualUrl ? "手动查看更新" : "查看更新弹窗"}
                     >
                       <ExternalLink size={14} />
                     </button>

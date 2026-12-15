@@ -43,6 +43,74 @@ beforeEach(() => {
   fixture.saved = null;
   fixture.pick = null;
 });
+describe("更新检查与取链测试互不覆盖", () => {
+  const alert = { log: "无法连接到服务器，请手动查看更新", updateUrl: "https://example.com/manual" };
+  const sources = { wy: { type: "music", actions: ["musicUrl"], qualitys: ["128k"] } };
+  it("重新注册平台后清除旧初始化错误，即使取链失败也不谎报版本已是最新", async () => {
+    fixture.saved = { sources: [{ ...source, updateStatus: "failed", updateCheckedAt: 42,
+      updateMessage: "自定义音源 测试源 (test-source) 初始化失败: Cannot read properties of undefined (reading 'fromCharCode')" }] };
+    fixture.deepTest.mockResolvedValueOnce({ ok: false, message: "取链失败", sources });
+    const { useCustomSourceStore } = await load();
+    await useCustomSourceStore.getState().testSource(source.id);
+    expect(useCustomSourceStore.getState().sources[0]).toMatchObject({
+      sources, testStatus: "failed", testMessage: "取链失败", updateStatus: "idle", updateMessage: undefined,
+      updateCheckedAt: undefined,
+    });
+  });
+
+  it("测试期间开始检查更新时，保留正在检查的状态", async () => {
+    fixture.saved = { sources: [source] };
+    let finish!: (value: unknown) => void;
+    fixture.checkUpdate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    fixture.deepTest.mockResolvedValueOnce({ ok: true, message: "取链成功", sources, updateAlert: alert });
+    const { useCustomSourceStore } = await load();
+    const state = useCustomSourceStore.getState;
+    const testing = state().testSource(source.id);
+    const checking = state().checkSourceUpdate(source.id);
+    await testing;
+    expect(state().sources[0]).toMatchObject({ testStatus: "ok", updateStatus: "checking" });
+    finish({ sources });
+    await checking;
+    expect(state().sources[0].updateStatus).toBe("latest");
+  });
+
+  it("检查更新保留取链结果，深度测试没有上报时保留更新检查结果", async () => {
+    fixture.saved = { sources: [{ ...source, testStatus: "failed", testMessage: "取链失败" }] };
+    fixture.checkUpdate.mockResolvedValueOnce({ sources, updateAlert: alert });
+    const { useCustomSourceStore } = await load();
+    const state = useCustomSourceStore.getState;
+    await state().checkSourceUpdate(source.id);
+    expect(state().sources[0]).toMatchObject({
+      sources, testStatus: "failed", testMessage: "取链失败", updateStatus: "failed", updateUrl: alert.updateUrl,
+    });
+    fixture.deepTest.mockResolvedValueOnce({ ok: true, message: "取链成功", sources });
+    await state().testSource(source.id);
+    expect(state().sources[0]).toMatchObject({
+      testStatus: "ok", testMessage: "取链成功", updateStatus: "failed", updateUrl: alert.updateUrl,
+    });
+  });
+
+  it("播放时的连接失败只更新检查状态，后续真实更新仍能提示", async () => {
+    fixture.saved = { sources: [{ ...source, testStatus: "ok", sources }] };
+    const { useCustomSourceStore } = await load();
+    const state = useCustomSourceStore.getState;
+    state().applyRuntimeUpdateAlert(source.id, alert);
+    expect(state().sources[0]).toMatchObject({ sources, testStatus: "ok", updateStatus: "failed", updateUrl: alert.updateUrl });
+    state().applyRuntimeUpdateAlert(source.id, { log: "新版已发布" });
+    expect(state().sources[0]).toMatchObject({ updateStatus: "available", updateLog: "新版已发布", updateUrl: undefined });
+  });
+
+  it("检查抛错时清除上次的更新地址和日志", async () => {
+    fixture.saved = { sources: [{ ...source, updateStatus: "available", updateLog: "旧版本", updateUrl: alert.updateUrl }] };
+    fixture.checkUpdate.mockRejectedValueOnce(new Error("请求超时"));
+    const { useCustomSourceStore } = await load();
+    await useCustomSourceStore.getState().checkSourceUpdate(source.id);
+    expect(useCustomSourceStore.getState().sources[0]).toMatchObject({
+      updateStatus: "failed", updateMessage: "请求超时", updateUrl: undefined, updateLog: undefined,
+    });
+  });
+});
+
 describe("LX 功能开关", () => {
   it("新安装恢复完成后默认关闭", async () => {
     const { useCustomSourceStore } = await load();

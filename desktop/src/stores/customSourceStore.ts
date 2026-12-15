@@ -2,6 +2,8 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { readTextFile } from '@tauri-apps/plugin-fs';
 import {
   CUSTOM_SOURCE_REMOTE_CHECK_MIN_INTERVAL_MS,
+  buildCustomSourceTestPatch,
+  buildCustomSourceUpdateFailurePatch,
   buildCustomSourceUpdatePatch,
   createCustomSourceId,
   normalizeCustomSourceForStore,
@@ -182,23 +184,14 @@ export const useCustomSourceStore = createLibraryStore<CustomSourceStore>()((set
         set((state) => ({ sources: patchCustomSource(state.sources, id, { allowShowUpdateAlert: enabled }) }));
       },
 
-      // 对齐 LX Music mobile 行为：脚本在任意时刻 send updateAlert 都写入 store。
-      // 手动检测（checkSourceUpdate）已在 checking 状态下自行消费同一事件并写入，
-      // 这里若也覆盖会把「检测中...」的中问状态提前抹掉，因此 checking 时直接跳过；
-      // 复用 buildCustomSourceUpdatePatch 的字段结构，仅换提示语来源区分上报渠道。
+      // 手动检测会自行消费上报，避免播放回调提前覆盖检测状态。
       applyRuntimeUpdateAlert: (id, alert) => {
         if (!get().featureEnabled || !get().featureReady) return;
         const source = get().sources.find((item) => item.id === id);
         if (!source) return;
         if (source.updateStatus === 'checking') return;
         set((state) => ({
-          sources: patchCustomSource(state.sources, id, {
-            updateStatus: 'available',
-            updateMessage: '音源运行时上报更新',
-            updateLog: alert.log,
-            updateUrl: alert.updateUrl,
-            updateCheckedAt: Date.now(),
-          }),
+          sources: patchCustomSource(state.sources, id, buildCustomSourceUpdatePatch(alert)),
         }));
       },
 
@@ -228,12 +221,7 @@ export const useCustomSourceStore = createLibraryStore<CustomSourceStore>()((set
           const result = await testCustomSourceDeep(source, operation);
           if (!operation.isActive()) return;
           set((state) => ({
-            sources: patchCustomSource(state.sources, id, {
-              sources: result.sources,
-              testStatus: result.ok ? 'ok' : 'failed',
-              testMessage: result.message,
-              ...buildCustomSourceUpdatePatch(result.updateAlert),
-            }),
+            sources: patchCustomSource(state.sources, id, current => buildCustomSourceTestPatch(current, result)),
           }));
         } catch (error) {
           if (!operation.isActive()) return;
@@ -267,19 +255,13 @@ export const useCustomSourceStore = createLibraryStore<CustomSourceStore>()((set
             set((state) => ({
               sources: patchCustomSource(state.sources, id, {
                 sources: result.sources,
-                testStatus: 'ok',
-                testMessage: '初始化正常',
                 ...buildCustomSourceUpdatePatch(result.updateAlert),
               }),
             }));
           } catch (error) {
             if (!operation.isActive()) return;
             set((state) => ({
-              sources: patchCustomSource(state.sources, id, {
-                updateStatus: 'failed',
-                updateMessage: formatError(error),
-                updateCheckedAt: Date.now(),
-              }),
+              sources: patchCustomSource(state.sources, id, buildCustomSourceUpdateFailurePatch(formatError(error))),
             }));
           }
         })();
