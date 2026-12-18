@@ -32,6 +32,12 @@ export function formatPlaylistSearchMeta(playlist: {
   return parts.length > 0 ? parts.join(" · ") : "--";
 }
 
+export function normalizeWyMvId(value: unknown): string | undefined {
+  if (value == null) return undefined;
+  const mvId = String(value).trim();
+  return mvId && mvId !== "0" ? mvId : undefined;
+}
+
 export function mapWySong(item: any): MusicInfo {
   const album = item.al ?? item.album ?? {};
   const artists = item.ar ?? item.artists ?? [];
@@ -45,6 +51,7 @@ export function mapWySong(item: any): MusicInfo {
   }
 
   const picUrl = album.picUrl ?? "";
+  const mvId = normalizeWyMvId(item.mv ?? item.mvid ?? item.mvId);
   return {
     id: String(item.id),
     name: item.name ?? "",
@@ -58,6 +65,7 @@ export function mapWySong(item: any): MusicInfo {
     quality,
     picUrl,
     img: picUrl,
+    ...(mvId ? { mvId } : {}),
   };
 }
 
