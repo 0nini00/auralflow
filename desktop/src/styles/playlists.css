@@ -279,6 +279,7 @@
 /* 播放历史：按天浏览 */
 .af-history-daybar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -287,6 +288,70 @@
   border: 1px solid var(--af-border-secondary);
   border-radius: var(--af-radius-md);
   background: var(--af-bg-secondary);
+}
+
+.af-list-filter-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0 10px;
+  min-height: 36px;
+  border: 1px solid var(--af-border-secondary);
+  border-radius: var(--af-radius-md);
+  background: var(--af-bg-surface);
+  transition: border-color var(--af-transition-fast), box-shadow var(--af-transition-fast);
+}
+
+.af-list-filter-bar:focus-within {
+  border-color: var(--af-accent-strong);
+  box-shadow: var(--af-focus-ring);
+}
+
+.af-list-filter-inline {
+  margin: 0;
+  min-height: 32px;
+  width: min(240px, 100%);
+  background: var(--af-bg-elevated);
+}
+
+.af-list-filter-icon {
+  flex: 0 0 auto;
+  color: var(--af-text-tertiary);
+}
+
+.af-list-filter-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--af-text-primary);
+  font-size: var(--af-font-size-sm);
+  outline: none;
+}
+
+.af-list-filter-input::placeholder {
+  color: var(--af-text-tertiary);
+}
+
+.af-list-filter-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--af-radius-sm);
+  background: transparent;
+  color: var(--af-text-tertiary);
+  cursor: pointer;
+}
+
+.af-list-filter-clear:hover {
+  background: var(--af-bg-surface-hover);
+  color: var(--af-text-primary);
 }
 
 .af-history-daynav {
@@ -365,12 +430,12 @@
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  z-index: 40;
+  z-index: var(--af-z-inline-popover);
   width: 272px;
   padding: 12px;
   border: 1px solid var(--af-border-secondary);
   border-radius: var(--af-radius-lg);
-  background: var(--af-bg-elevated);
+  background: var(--af-popover-bg);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
 }
 
@@ -819,11 +884,16 @@ button.af-playlist-card {
   animation: af-fade-in 0.2s;
 }
 
+/* 命令式确认框可从沉浸页队列等高层弹层触发，必须压过沉浸页与社区弹窗 */
+.af-dialog-overlay.af-confirm-overlay {
+  z-index: calc(var(--af-z-immersive) + 10);
+}
+
 .af-dialog {
   background: var(--af-bg-elevated);
   border-radius: var(--af-radius-xl);
   padding: 32px;
-  min-width: 500px;
+  min-width: min(500px, calc(100vw - 32px));
   max-width: 90vw;
   margin: auto;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
@@ -1193,7 +1263,7 @@ button.af-playlist-card {
 @container songlist (max-width: 520px) {
   .af-song-list-header,
   .af-song-list-row {
-    grid-template-columns: minmax(0, 1fr) 52px 104px;
+    grid-template-columns: minmax(0, 1fr) 44px auto;
     padding: 0 8px;
   }
 
@@ -1202,8 +1272,26 @@ button.af-playlist-card {
     display: none;
   }
 
-  /* 窄到下界时操作列只留「更多」，其余收进菜单，避免把标题挤没 */
-  .af-song-list-row .af-col-actions .af-action-btn:not(:last-child) {
+  /* 窄容器下收紧按钮尺寸与间距，保留所有行操作可达（不可隐藏除末位外的按钮，
+     否则本地歌单与云盘只剩删除键，下一首/加歌单/下载全部消失）。 */
+  .af-song-list-row .af-col-actions {
+    gap: 2px;
+  }
+
+  .af-song-list-row .af-col-actions .af-action-btn {
+    width: 26px;
+    height: 26px;
+  }
+}
+
+@container songlist (max-width: 400px) {
+  .af-song-list-header,
+  .af-song-list-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .af-song-list-header .af-col-duration,
+  .af-song-list-row .af-col-duration {
     display: none;
   }
 }
@@ -1218,6 +1306,12 @@ button.af-playlist-card {
 
 
 .af-song-list-row:hover {
+  background: var(--af-bg-hover);
+}
+
+.af-song-list-row:focus-visible {
+  outline: 2px solid var(--af-border-focus);
+  outline-offset: -2px;
   background: var(--af-bg-hover);
 }
 

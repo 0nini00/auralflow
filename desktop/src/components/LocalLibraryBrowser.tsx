@@ -17,6 +17,7 @@ interface LocalLibraryBrowserProps {
   currentTrack: { id: string; source: string } | null;
   isPlaying: boolean;
   onPlay: (track: LocalSong, visibleSongs: LocalSong[]) => void;
+  onPlayNext?: (track: LocalSong) => void;
   onEdit: (track: LocalSong) => void;
   onRemove: (trackId: string) => void;
 }

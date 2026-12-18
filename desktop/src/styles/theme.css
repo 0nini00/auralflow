@@ -25,12 +25,13 @@
   --af-text-tertiary: #6a6f67;
   --af-text-quaternary: #b0b5ae;
   /*
-   * 浮层文字色的「主题快照」。
+   * 浮层文字色与底色的「主题快照」。
    *
-   * 沉浸页会把 --af-text-* 改写成浅色（整页是暗场），在那儿弹出的浮层如果直接用
-   * --af-text-primary 就会变成「浅底浅字」。这两个别名在 :root / [data-theme] 上
-   * 就取值固定下来，后代继承的是字面值，不再被沉浸作用域改写。
+   * 沉浸页会把 --af-text-* 改写成浅色（整页是暗场），背景图模式会把 --af-bg-elevated
+   * 改成低透明度的玻璃底，在那儿弹出的浮层如果直接用它们就会出现「浅底浅字」或背景穿透。
+   * 这组别名在 :root / [data-theme] 上就取值固定下来，后代继承的是字面值，不再被局部作用域改写。
    */
+  --af-popover-bg: #ffffff;
   --af-popover-ink: var(--af-text-primary);
   --af-popover-ink-muted: var(--af-text-secondary);
   /*
@@ -120,7 +121,8 @@
   /* Text System - Dark Mode high contrast */
   --af-text-primary: #eef2ee;
   --af-text-secondary: #a3aea6;
-  /* 深色主题下这两份「浮层主题快照」跟着换成暗场配色（见 :root 处的说明） */
+  /* 深色主题下这组「浮层主题快照」跟着换成暗场配色（见 :root 处的说明） */
+  --af-popover-bg: #141816;
   --af-popover-ink: var(--af-text-primary);
   --af-popover-ink-muted: var(--af-text-secondary);
   /* tertiary 在 #0d100e 上 4.87:1、在 elevated #141816 上 4.56:1（原值 4.16 不达标）；
@@ -253,6 +255,7 @@
   --af-z-tooltip: 1600;         /* tooltip：压过所有内容与菜单 */
 
   --af-z-immersive: 1800;       /* 沉浸歌词整页层 */
+  --af-z-toast: 2500;           /* 轻提示：压过播放条、对话框与沉浸页 */
   --af-z-pact: 3000;            /* 首次启动的协议弹窗：必须压过沉浸页 */
 
   --af-z-portal-backdrop: 9998; /* portal 菜单的全屏点击遮罩（菜单本体在 TSX 里写 9999） */

@@ -16,4 +16,6 @@ export interface PlayerVisualizerProps {
   layoutKey: string;
   playbackClock?: PlaybackProgressClock;
   lyricOffsetSeconds?: number;
+  /** 点击歌词行跳转到该句时间点（秒，歌词轴时间） */
+  onSeek?: (lineTimeSeconds: number) => void;
 }

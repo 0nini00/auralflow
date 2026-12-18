@@ -144,6 +144,54 @@
   color: var(--af-error-ink);
 }
 
+.af-track-error-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: visible;
+}
+
+.af-track-error-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.af-track-error-action,
+.af-track-error-dismiss {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: var(--af-error-ink);
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: var(--af-radius-xs);
+  font-size: var(--af-font-size-xs);
+  line-height: 1.4;
+}
+
+.af-track-error-action {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.af-track-error-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  opacity: 0.78;
+}
+
+.af-track-error-action:hover,
+.af-track-error-dismiss:hover {
+  background: var(--af-bg-surface-hover);
+  opacity: 1;
+}
+
 /* 中列：控制在上、进度在下，两者共享同一轴线 */
 .af-player-center {
   display: flex;
@@ -169,6 +217,25 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.af-favorite-toggle-btn.af-active {
+  color: var(--af-error-ink);
+}
+
+.af-playback-rate-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--af-radius-full);
+  background: var(--af-button-active-bg);
+  color: var(--af-accent-ink);
+  font-size: var(--af-font-size-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .af-play-button {
@@ -548,6 +615,45 @@
 /* 队列保存也可从沉浸页打开，portal 必须位于该整页层之上。 */
 .af-dialog-overlay.af-queue-save-overlay { z-index: calc(var(--af-z-immersive) + 1); }
 
+.af-queue-tools-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.af-queue-tools-row > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--af-font-size-xs);
+  padding: 5px 10px;
+}
+
+.af-immersive-queue-panel .af-queue-tools-row {
+  padding: 8px 6px 2px;
+  margin-bottom: 2px;
+}
+
+.af-immersive-queue-panel .af-queue-tools-row > button {
+  background: color-mix(in srgb, var(--af-popover-ink) 8%, transparent);
+  border-color: color-mix(in srgb, var(--af-popover-ink) 16%, transparent);
+  color: var(--af-popover-ink);
+}
+
+.af-immersive-queue-panel .af-queue-tools-row > button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--af-popover-ink) 14%, transparent);
+}
+
+.af-np-lyric-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--af-font-size-xs);
+  line-height: 1.45;
+  opacity: 0.78;
+}
+
 .af-np-row:hover {
   background: var(--af-bg-hover);
 }
@@ -701,6 +807,21 @@
 .af-np-lyric.af-active {
   color: var(--af-text-primary);
   font-weight: 600;
+}
+
+.af-np-lyric.af-lyric-seekable {
+  border-radius: var(--af-radius-sm);
+  cursor: pointer;
+}
+
+.af-np-lyric.af-lyric-seekable:hover {
+  color: var(--af-text-primary);
+}
+
+.af-np-lyric.af-lyric-seekable:focus-visible {
+  outline: 2px solid var(--af-border-focus);
+  outline-offset: 2px;
+  color: var(--af-text-primary);
 }
 
 /* 窄窗口：右列让出空间，音量条收起 */
@@ -943,10 +1064,9 @@
 .af-immersive-play-btn:focus-visible { outline: 2px solid var(--af-immersive-control-focus); outline-offset: 2px; }
 
 @media (hover: hover) and (pointer: fine) {
-  /* 主播放控件（静音/上一首/播放/下一首/模式）常显：以前整组默认 opacity: 0，
-     打开沉浸页时看不到播放键。只有右侧工具组（歌词工具/播放列表/桌面歌词/更多）在 hover、
-     自身获得焦点或面板打开时浮现；pointer-events 同步，避免不可见区域仍能点中。 */
-  .af-immersive-controls .af-immersive-control-right { opacity: 0; pointer-events: none; }
+  /* 右侧工具组（歌词工具/播放列表/桌面歌词/更多）静息态保持柔和半透明，
+     既不抢歌词注意力，也保留可见线索；hover、聚焦或面板打开时全亮。 */
+  .af-immersive-controls .af-immersive-control-right { opacity: 0.52; pointer-events: auto; }
   .af-immersive-controls:hover .af-immersive-control-right,
   .af-immersive-control-right:focus-within,
   .af-immersive-controls[data-panel-open='true'] .af-immersive-control-right { opacity: 1; pointer-events: auto; }
@@ -966,12 +1086,52 @@
   position: absolute; bottom: calc(100% + 18px); right: 0; z-index: 3;
   min-width: 176px; padding: 10px;
   border: 1px solid var(--af-border-primary); border-radius: var(--af-menu-radius);
-  background: var(--af-bg-elevated); color: var(--af-popover-ink);
+  background: var(--af-popover-bg); color: var(--af-popover-ink);
   box-shadow: var(--af-shadow-lg);
 }
 .af-immersive-lyrics-panel > button { width: 100%; min-height: 38px; border: 0; border-radius: var(--af-radius-sm); color: var(--af-popover-ink-muted); background: transparent; font: inherit; text-align: left; padding: 8px 12px; cursor: pointer; }
 .af-immersive-popover button:not(.af-immersive-queue-play):hover { background: color-mix(in srgb, var(--af-popover-ink) 8%, transparent); }
 .af-immersive-lyrics-panel button.af-active { color: var(--af-popover-ink); background: color-mix(in srgb, var(--af-popover-ink) 12%, transparent); box-shadow: inset 2px 0 var(--af-accent-primary); }
+.af-immersive-lyric-offset {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 6px 8px 4px;
+  border-top: 1px solid color-mix(in srgb, var(--af-popover-ink) 12%, transparent);
+  font-size: var(--af-font-size-xs);
+  color: var(--af-popover-ink-muted);
+}
+.af-immersive-lyric-offset-label {
+  margin-right: auto;
+  white-space: nowrap;
+}
+.af-immersive-lyric-offset-value {
+  min-width: 48px;
+  text-align: center;
+  color: var(--af-popover-ink);
+  font-variant-numeric: tabular-nums;
+}
+.af-immersive-lyric-offset-step,
+.af-immersive-lyric-offset-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--af-popover-ink) 16%, transparent);
+  border-radius: var(--af-radius-sm);
+  background: transparent;
+  color: var(--af-popover-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.af-immersive-lyric-offset-step:disabled,
+.af-immersive-lyric-offset-reset:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
 .af-immersive-popover button:focus-visible,
 .af-immersive-popover select:focus-visible { outline: 2px solid var(--af-accent-primary); outline-offset: 2px; }
 .af-immersive-more-panel { width: min(286px, calc(100vw - 32px)); padding: 8px; }
@@ -1087,14 +1247,18 @@
 @media (max-width: 768px) {
   .af-player-bar {
     min-height: 80px;
+    padding: 0 12px;
+    gap: 10px;
+    grid-template-columns: minmax(120px, 1fr) minmax(220px, 1.5fr) auto;
   }
 
   .af-track-details {
-    min-width: 80px;
+    min-width: 72px;
   }
 
   .af-progress-bar {
-    width: min(440px, calc(100vw - 56px));
+    width: 100%;
+    max-width: 100%;
     min-width: 0;
   }
 
@@ -1212,6 +1376,22 @@
   transform: none;
 }
 
+.af-scrolling-lyric-line.af-lyric-seekable {
+  border-radius: var(--af-radius-md);
+  cursor: pointer;
+}
+
+.af-scrolling-lyric-line.af-lyric-seekable:hover {
+  opacity: 0.96;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.af-scrolling-lyric-line.af-lyric-seekable:focus-visible {
+  outline: 2px solid var(--af-accent-primary);
+  outline-offset: 2px;
+  opacity: 1;
+}
+
 .af-scrolling-lyric-primary {
   display: inline;
   font-size: clamp(20px, 2vw, 29px);
@@ -1313,4 +1493,494 @@
 .af-player-bar-empty::before,
 .af-player-bar-empty::after {
   display: none;
+}
+
+/* ============================================================
+   歌曲评论 & 相似歌曲弹窗（从沉浸页与正在播放右栏打开）
+   ============================================================ */
+.af-dialog-overlay.af-community-overlay {
+  z-index: calc(var(--af-z-immersive) + 1);
+  align-items: center;
+}
+
+.af-dialog.af-community-dialog {
+  width: min(620px, calc(100vw - 32px));
+  min-width: 0;
+  max-height: min(82vh, 720px);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: var(--af-popover-bg);
+  color: var(--af-popover-ink);
+  border: 1px solid var(--af-border-primary);
+}
+
+.af-community-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.af-community-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.af-dialog.af-community-dialog .af-community-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--af-font-size-lg);
+  font-weight: 700;
+  color: var(--af-popover-ink);
+}
+
+.af-community-count {
+  padding: 2px 8px;
+  border-radius: var(--af-radius-full);
+  background: var(--af-bg-surface);
+  color: var(--af-popover-ink-muted);
+  font-size: var(--af-font-size-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.af-community-subtitle {
+  margin: 4px 0 0;
+  font-size: var(--af-font-size-xs);
+  color: var(--af-popover-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.af-community-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.af-similar-play-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: var(--af-font-size-xs);
+}
+
+.af-community-tabs {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--af-border-secondary);
+}
+
+.af-community-tab {
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--af-radius-full);
+  background: transparent;
+  color: var(--af-popover-ink-muted);
+  font: inherit;
+  font-size: var(--af-font-size-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--af-transition-fast), color var(--af-transition-fast);
+}
+
+.af-community-tab:hover {
+  background: var(--af-bg-surface);
+  color: var(--af-popover-ink);
+}
+
+.af-community-tab.af-active {
+  background: rgba(var(--af-accent-primary-rgb), 0.14);
+  color: var(--af-accent-ink);
+  font-weight: 600;
+}
+
+.af-community-body {
+  flex: 1;
+  min-height: 180px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.af-community-state {
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--af-popover-ink-muted);
+  font-size: var(--af-font-size-sm);
+  text-align: center;
+}
+
+.af-community-state-error p {
+  margin: 0;
+  color: var(--af-error-ink);
+}
+
+.af-community-inline-error {
+  margin: 8px 0 0;
+  font-size: var(--af-font-size-xs);
+  color: var(--af-error-ink);
+}
+
+.af-comment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.af-comment-item {
+  display: flex;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--af-border-secondary);
+}
+
+.af-comment-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.af-comment-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--af-radius-full);
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--af-bg-surface);
+  color: var(--af-popover-ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.af-comment-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.af-comment-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.af-comment-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--af-font-size-xs);
+  color: var(--af-popover-ink-muted);
+}
+
+.af-comment-author {
+  font-weight: 600;
+  color: var(--af-popover-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.af-comment-time {
+  flex-shrink: 0;
+}
+
+.af-comment-likes {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.af-comment-content {
+  margin: 6px 0 0;
+  font-size: var(--af-font-size-sm);
+  line-height: 1.55;
+  color: var(--af-popover-ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.af-comment-replies {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--af-radius-sm);
+  background: var(--af-bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.af-comment-reply {
+  margin: 0;
+  font-size: var(--af-font-size-xs);
+  line-height: 1.5;
+  color: var(--af-popover-ink-muted);
+  word-break: break-word;
+}
+
+.af-comment-reply strong {
+  color: var(--af-popover-ink);
+  font-weight: 600;
+}
+
+.af-community-more {
+  display: flex;
+  justify-content: center;
+  padding-top: 12px;
+}
+
+.af-community-footer {
+  padding-top: 10px;
+  border-top: 1px solid var(--af-border-secondary);
+}
+
+.af-comment-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.af-comment-input {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  padding: 8px 10px;
+  border: 1px solid var(--af-border-secondary);
+  border-radius: var(--af-radius-sm);
+  background: var(--af-bg-surface);
+  color: var(--af-popover-ink);
+  font: inherit;
+  font-size: var(--af-font-size-sm);
+  line-height: 1.45;
+}
+
+.af-comment-input:focus {
+  outline: none;
+  border-color: var(--af-accent-primary);
+}
+
+.af-comment-submit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 8px 14px;
+  font-size: var(--af-font-size-sm);
+}
+
+.af-community-login-hint {
+  margin: 0;
+  font-size: var(--af-font-size-xs);
+  color: var(--af-popover-ink-muted);
+  text-align: center;
+}
+
+.af-similar-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.af-similar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--af-radius-sm);
+  cursor: pointer;
+  transition: background var(--af-transition-fast);
+}
+
+.af-similar-row:hover,
+.af-similar-row:focus-visible {
+  background: var(--af-bg-surface-hover);
+  outline: none;
+}
+
+.af-similar-row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--af-accent-primary);
+}
+
+.af-similar-cover {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--af-radius-sm);
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--af-bg-surface);
+  color: var(--af-popover-ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.af-similar-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.af-similar-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.af-similar-name {
+  font-size: var(--af-font-size-sm);
+  font-weight: 600;
+  color: var(--af-popover-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.af-similar-meta {
+  font-size: var(--af-font-size-xs);
+  color: var(--af-popover-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.af-similar-dur {
+  flex-shrink: 0;
+  font-size: var(--af-font-size-xs);
+  color: var(--af-popover-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.af-similar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.af-spin {
+  animation: af-community-spin 1s linear infinite;
+}
+
+@keyframes af-community-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .af-spin {
+    animation: none;
+  }
+}
+
+/* ---------- 桌面端 MV 播放弹窗 ---------- */
+.af-dialog.af-mv-dialog {
+  width: min(880px, calc(100vw - 32px));
+  max-height: min(88vh, 760px);
+}
+
+.af-mv-quality-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: var(--af-radius-full);
+  background: var(--af-bg-surface);
+  border: 1px solid var(--af-border-secondary);
+}
+
+.af-mv-quality-btn {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--af-radius-full);
+  background: transparent;
+  color: var(--af-popover-ink-muted);
+  font: inherit;
+  font-size: var(--af-font-size-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--af-transition-fast), color var(--af-transition-fast);
+}
+
+.af-mv-quality-btn:hover:not(:disabled) {
+  color: var(--af-popover-ink);
+}
+
+.af-mv-quality-btn.af-active {
+  background: rgba(var(--af-accent-primary-rgb), 0.14);
+  color: var(--af-accent-ink);
+  font-weight: 600;
+}
+
+.af-mv-quality-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.af-mv-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--af-radius-md);
+  overflow: hidden;
+  background: #0b0d0e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.af-mv-video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  background: #0b0d0e;
+}
+
+.af-mv-overlay-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  background: rgba(11, 13, 14, 0.78);
+  color: #f4f6f4;
+  font-size: var(--af-font-size-sm);
+  text-align: center;
+}
+
+.af-mv-overlay-error p {
+  margin: 0;
+  max-width: 480px;
+  color: #fca5a5;
+}
+
+.af-mv-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }

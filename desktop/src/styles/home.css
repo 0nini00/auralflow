@@ -109,7 +109,7 @@
   bottom: 10px;
   opacity: 0;
   transform: translateY(6px);
-  transition: opacity, transform var(--af-transition-base);
+  transition: opacity var(--af-transition-base), transform var(--af-transition-base);
 }
 
 .af-music-card:hover .af-music-card-play {
@@ -183,7 +183,10 @@
   background: var(--af-button-secondary-bg);
   color: var(--af-text-primary);
   cursor: pointer;
-  transition: background, border-color, color var(--af-transition-fast);
+  transition:
+    background var(--af-transition-fast),
+    border-color var(--af-transition-fast),
+    color var(--af-transition-fast);
 }
 
 .af-music-card-action-btn:hover {
@@ -328,10 +331,17 @@
 }
 
 
-/* 列数由 HomeView 按条目数内联给出（固定两行、横向铺满）：宽屏不会缩成一行、
-   窄屏也不会溢出成三行。这里只让两行按各自内容对齐，卡片不被行高拉长。 */
+/* 列数由 HomeView 按条目数通过 --af-home-grid-cols 给出（固定两行、横向铺满）；
+   窄容器下自动回退到 auto-fill，避免 5 列被压缩到无法阅读。 */
 .af-home-view .af-discover-grid-two-rows {
+  grid-template-columns: repeat(var(--af-home-grid-cols, 5), minmax(0, 1fr));
   align-items: start;
+}
+
+@container home (max-width: 720px) {
+  .af-home-view .af-discover-grid-two-rows {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
 }
 .af-home-view .af-discover-grid .af-music-card {
   max-width: none;
@@ -423,7 +433,12 @@
   font-size: var(--af-font-size-base);
   font-weight: var(--af-font-weight-semibold);
   cursor: pointer;
-  transition: background, border-color, color, transform, box-shadow var(--af-transition-base);
+  transition:
+    background var(--af-transition-base),
+    border-color var(--af-transition-base),
+    color var(--af-transition-base),
+    transform var(--af-transition-base),
+    box-shadow var(--af-transition-base);
 }
 
 .af-home-primary-action {
@@ -482,7 +497,12 @@
   justify-content: center;
   cursor: pointer;
   box-shadow: var(--af-button-secondary-shadow);
-  transition: background, border-color, color, transform, box-shadow var(--af-transition-base);
+  transition:
+    background var(--af-transition-base),
+    border-color var(--af-transition-base),
+    color var(--af-transition-base),
+    transform var(--af-transition-base),
+    box-shadow var(--af-transition-base);
   transform: translateY(10px) scale(0.9);
 }
 

@@ -27,7 +27,10 @@
   border-radius: var(--af-radius-xl);
   color: var(--af-text-primary);
   font-size: var(--af-font-size-lg);
-  transition: background, border-color, box-shadow var(--af-transition-base);
+  transition:
+    background var(--af-transition-base),
+    border-color var(--af-transition-base),
+    box-shadow var(--af-transition-base);
   outline: none;
 }
 
@@ -54,7 +57,12 @@
   font-size: var(--af-font-size-base);
   font-weight: var(--af-font-weight-semibold);
   cursor: pointer;
-  transition: background, border-color, color, transform, box-shadow var(--af-transition-base);
+  transition:
+    background var(--af-transition-base),
+    border-color var(--af-transition-base),
+    color var(--af-transition-base),
+    transform var(--af-transition-base),
+    box-shadow var(--af-transition-base);
   box-shadow: var(--af-button-secondary-shadow);
   white-space: nowrap;
 }
@@ -104,9 +112,13 @@
   transition: background var(--af-transition-fast), color var(--af-transition-fast);
 }
 
-.af-search-suggestion-item:hover,
+.af-search-suggestion-item:hover {
+  background: var(--af-bg-surface-hover);
+}
+
 .af-search-suggestion-item:focus-visible {
-  outline: none;
+  outline: 2px solid var(--af-border-focus);
+  outline-offset: -2px;
   background: var(--af-bg-surface-hover);
 }
 
@@ -154,7 +166,7 @@
   font-size: var(--af-font-size-base);
   font-weight: var(--af-font-weight-medium);
   cursor: pointer;
-  transition: background, color var(--af-transition-base);
+  transition: background var(--af-transition-base), color var(--af-transition-base);
   position: relative;
   border-radius: var(--af-radius-md) var(--af-radius-md) 0 0;
 }
@@ -217,7 +229,10 @@
   color: var(--af-text-secondary);
   font-size: var(--af-font-size-xs);
   cursor: pointer;
-  transition: border-color, color, opacity var(--af-transition-base);
+  transition:
+    border-color var(--af-transition-base),
+    color var(--af-transition-base),
+    opacity var(--af-transition-base);
 }
 
 .af-source-filter-chip:hover:not(:disabled) {
@@ -261,12 +276,18 @@
   transition: background var(--af-transition-base), border-color var(--af-transition-base), transform var(--af-transition-base), box-shadow var(--af-transition-base);
 }
 
-.af-search-overview-item:hover:not(:disabled),
-.af-search-overview-item:focus-visible {
-  outline: none;
+.af-search-overview-item:hover:not(:disabled) {
   background: var(--af-bg-surface-hover);
   border-color: var(--af-border-primary);
   transform: translateX(4px);
+  box-shadow: var(--af-shadow-md);
+}
+
+.af-search-overview-item:focus-visible {
+  outline: 2px solid var(--af-border-focus);
+  outline-offset: 2px;
+  background: var(--af-bg-surface-hover);
+  border-color: var(--af-border-primary);
   box-shadow: var(--af-shadow-md);
 }
 
@@ -307,7 +328,11 @@
   background: var(--af-bg-surface);
   border: 1px solid var(--af-border-secondary);
   border-radius: var(--af-radius-md);
-  transition: background, border-color, transform, box-shadow var(--af-transition-base);
+  transition:
+    background var(--af-transition-base),
+    border-color var(--af-transition-base),
+    transform var(--af-transition-base),
+    box-shadow var(--af-transition-base);
   cursor: pointer;
 }
 
@@ -681,10 +706,6 @@
 
 .af-empty-state-action {
   margin-top: 16px;
-}
-
-.af-empty-state-error > svg {
-  color: var(--af-warning-ink);
 }
 
 .af-empty-state span {

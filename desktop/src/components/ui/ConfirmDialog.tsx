@@ -30,7 +30,7 @@ function ConfirmDialog({ options, onResolve }: ConfirmDialogProps) {
 
   return (
     <div
-      className="af-dialog-overlay"
+      className="af-dialog-overlay af-confirm-overlay"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onResolve(false);
       }}

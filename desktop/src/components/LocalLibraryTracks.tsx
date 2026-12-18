@@ -1,7 +1,8 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { Clock, Edit2, Music2, Pause, Play, Trash2 } from 'lucide-react';
-import { getLocalSongCover, type LocalSong } from '@/services/localMusicService';
+import { Clock, Edit2, ListPlus, Music2, Pause, Play, Trash2 } from 'lucide-react';
+import { getLocalSongCover, localSongToMusicInfo, type LocalSong } from '@/services/localMusicService';
 import { formatDuration } from '@/lib/utils';
+import { SongAddMenuButton } from './SongAddMenuButton';
 import { VirtualList } from './VirtualList';
 
 const ROW_HEIGHT = 60;
@@ -11,11 +12,12 @@ interface LocalLibraryTracksProps {
   currentTrack: { id: string; source: string } | null;
   isPlaying: boolean;
   onPlay: (track: LocalSong, visibleSongs: LocalSong[]) => void;
+  onPlayNext?: (track: LocalSong) => void;
   onEdit: (track: LocalSong) => void;
   onRemove: (trackId: string) => void;
 }
 
-export function LocalLibraryTracks({ songs, viewMode, currentTrack, isPlaying, onPlay, onEdit, onRemove }: LocalLibraryTracksProps) {
+export function LocalLibraryTracks({ songs, viewMode, currentTrack, isPlaying, onPlay, onPlayNext, onEdit, onRemove }: LocalLibraryTracksProps) {
   const [focusIndex, setFocusIndex] = useState<number>();
   const trackButtons = useRef(new Map<number, HTMLButtonElement>());
   const focusTarget = useRef<number>();
@@ -53,6 +55,17 @@ export function LocalLibraryTracks({ songs, viewMode, currentTrack, isPlaying, o
           <span className="af-local-track-duration">{formatDuration(track.duration)}</span>
         </button>
         <div className="af-local-track-actions">
+          {onPlayNext && (
+            <button type="button" aria-label={`下一首播放 ${track.title}`} title="下一首播放" onClick={() => onPlayNext(track)}>
+              <ListPlus size={16} aria-hidden="true" />
+            </button>
+          )}
+          <SongAddMenuButton
+            song={localSongToMusicInfo(track)}
+            className="af-local-track-add-btn"
+            iconSize={16}
+            title={`添加到我的喜欢或歌单 ${track.title}`}
+          />
           <button type="button" aria-label={`编辑 ${track.title}`} title="编辑元数据" onClick={() => onEdit(track)}><Edit2 size={16} /></button>
           <button type="button" aria-label={`移除 ${track.title}`} title="从曲库移除，不删除文件" onClick={() => onRemove(track.id)}><Trash2 size={16} /></button>
         </div>

@@ -143,7 +143,7 @@
   background: var(--af-bg-surface);
   border: 1px solid var(--af-border-secondary);
   border-radius: var(--af-radius-md);
-  transition: background, border-color var(--af-transition-base);
+  transition: background var(--af-transition-base), border-color var(--af-transition-base);
 }
 
 .af-library-path-item:hover {
@@ -177,7 +177,7 @@
   border-radius: var(--af-radius-md);
   /* hover 只换底色与描边，不做位移/阴影（与其余列表行一致），所以 transition 里
      不再有 transform / box-shadow。 */
-  transition: background, border-color var(--af-transition-base);
+  transition: background var(--af-transition-base), border-color var(--af-transition-base);
   cursor: pointer;
 }
 
@@ -244,7 +244,8 @@
   transition: opacity var(--af-transition-base);
 }
 
-.af-library-song-item:hover .af-library-song-actions {
+.af-library-song-item:hover .af-library-song-actions,
+.af-library-song-item:focus-within .af-library-song-actions {
   opacity: 1;
 }
 

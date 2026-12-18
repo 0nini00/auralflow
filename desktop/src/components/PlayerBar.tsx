@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { usePlayerStore } from '@/stores/playerStore';
+import { useFavoritesStore } from '@/stores/favoritesStore';
 import { useInterpolatedPlaybackProgress } from '@/hooks/useInterpolatedPlaybackProgress';
 import { useSleepTimerStore } from '@/stores/sleepTimerStore';
 import { useUiStore } from '@/stores/uiStore';
 import { ImmersiveLyricsOverlay } from '@/components/ImmersiveLyricsOverlay';
 import { SongAddMenuButton } from '@/components/SongAddMenuButton';
+import { showToast } from '@/components/ui/Toast';
 import { toggleDesktopLyricFromPlayer } from '@/utils/desktopLyricToggle';
 import { getNextPlayMode, getPlayModeControl } from '@/services/playback/playModeControl';
 import { PLAYER_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
@@ -23,6 +25,8 @@ import {
   ListMusic,
   Timer,
   Mic2,
+  Heart,
+  X,
 } from 'lucide-react';
 import { TAURI_EVENTS, getLyricWindowState, isLyricWindowOpen, listenTauriEvent } from '@lx/tauri-bridge';
 import { useArtworkAmbience } from '@/hooks/useArtworkAmbience';
@@ -32,8 +36,6 @@ export const PlayerBar: React.FC = () => {
   // 窄选择器：整店订阅会让任何一次 store 变化（含每 250ms 的进度锚点）都重渲染整条播放栏。
   const currentTrack = usePlayerStore((s) => s.current);
   const status = usePlayerStore((s) => s.status);
-  const storeProgress = usePlayerStore((s) => s.progress);
-  const progressSampledAt = usePlayerStore((s) => s.progressSampledAt);
   const duration = usePlayerStore((s) => s.duration);
   const volume = usePlayerStore((s) => s.volume);
   const isMuted = usePlayerStore((s) => s.isMuted);
@@ -48,20 +50,16 @@ export const PlayerBar: React.FC = () => {
   const setPlayMode = usePlayerStore((s) => s.setPlayMode);
   const setProgress = usePlayerStore((s) => s.setProgress);
   const playbackNotice = usePlayerStore((s) => s.playbackNotice);
+  const playbackError = usePlayerStore((s) => s.error);
 
   const nowPlayingOpen = useUiStore((s) => s.nowPlayingOpen);
   const toggleNowPlaying = useUiStore((s) => s.toggleNowPlaying);
+  const isCurrentFavorite = useFavoritesStore((s) =>
+    currentTrack ? s.favorites.some((item) => item.source === currentTrack.source && item.id === currentTrack.id) : false,
+  );
+  const toggleFavorite = useFavoritesStore((s) => s.toggleFavorite);
 
-  // 与沉浸式一致：播放中用插值进度，进度条更顺滑
-  const interpolatedProgress = useInterpolatedPlaybackProgress({
-    status,
-    progress: storeProgress,
-    progressSampledAt,
-    duration,
-    playbackRate,
-  });
   const isPlaying = status === 'playing';
-  const currentTime = isPlaying ? interpolatedProgress : storeProgress;
 
   const sleepMode = useSleepTimerStore((s) => s.mode);
   const sleepRemainingSec = useSleepTimerStore((s) => s.remainingSec);
@@ -73,6 +71,7 @@ export const PlayerBar: React.FC = () => {
   const [lyricOpen, setLyricOpen] = useState(false);
   const [lyricLocked, setLyricLocked] = useState(false);
   const [lyricError, setLyricError] = useState('');
+  const [dismissedPlaybackError, setDismissedPlaybackError] = useState<string | null>(null);
   // 错误提示定时器句柄：连续失败时先清旧的再定新的，卸载时清理，避免旧定时器提前清掉新错误。
   const lyricErrorTimerRef = useRef<number | null>(null);
   useEffect(() => () => {
@@ -80,10 +79,6 @@ export const PlayerBar: React.FC = () => {
   }, []);
   const [immersiveLyricsOpen, setImmersiveLyricsOpen] = useState(false);
   const trackKey = currentTrack ? `${currentTrack.source}:${currentTrack.id}` : '';
-  // 两阶段 scrub 共享实现：拖动只写本地草稿，抬起才提交一次 seek。
-  const scrubSeek = useScrubSeek({ onSeek: setProgress, currentTime, trackKey });
-  // 拖动期间用本地值显示，避免 rAF 进度回写顶回去导致拖不动
-  const displayTime = scrubSeek.isScrubbing ? scrubSeek.scrubValue : currentTime;
 
   useEffect(() => {
     void isLyricWindowOpen().then(setLyricOpen).catch(() => undefined);
@@ -191,6 +186,29 @@ export const PlayerBar: React.FC = () => {
                 {playbackNotice}
               </div>
             )}
+            {playbackError && dismissedPlaybackError !== playbackError && (
+              <div className="af-track-notice af-track-notice-error af-track-error-row" role="alert">
+                <span className="af-track-error-text" title={playbackError}>{playbackError}</span>
+                <button
+                  type="button"
+                  className="af-track-error-action"
+                  onClick={() => {
+                    setDismissedPlaybackError(null);
+                    handleTrackPlay();
+                  }}
+                >
+                  重试
+                </button>
+                <button
+                  type="button"
+                  className="af-track-error-dismiss"
+                  aria-label="关闭播放错误提示"
+                  onClick={() => setDismissedPlaybackError(playbackError)}
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
+              </div>
+            )}
             {lyricError && (
               <div className="af-track-notice af-track-notice-error" role="alert">
                 {lyricError}
@@ -250,32 +268,40 @@ export const PlayerBar: React.FC = () => {
             </button>
           </div>
 
-          <div className="af-progress-bar">
-            <span className="af-time">{formatTime(displayTime)}</span>
-            <div className="af-progress-track">
-              <div
-                className="af-progress-fill"
-                style={{ width: `${duration ? (displayTime / duration) * 100 : 0}%` }}
-              />
-              <input
-                type="range"
-                min="0"
-                max={duration || 0}
-                value={displayTime || 0}
-                onChange={(e) => scrubSeek.onChange(Number(e.target.value))}
-                onPointerDown={() => scrubSeek.onSeekStart()}
-                onPointerUp={scrubSeek.onSeekEnd}
-                onPointerCancel={scrubSeek.cancel}
-                onBlur={scrubSeek.cancel}
-                className="af-progress-input"
-                aria-label="进度"
-              />
-            </div>
-            <span className="af-time af-time-end">{formatTime(duration)}</span>
-          </div>
+          <PlayerProgressBar
+            trackKey={trackKey}
+            status={status}
+            duration={duration}
+            playbackRate={playbackRate}
+            setProgress={setProgress}
+          />
         </div>
 
         <div className="af-player-right">
+          {playbackRate !== 1 && (
+            <span
+              className="af-playback-rate-badge"
+              title={`当前播放速度 ${playbackRate}x`}
+              aria-label={`当前播放速度 ${playbackRate} 倍`}
+            >
+              {playbackRate}x
+            </span>
+          )}
+          {/* 一键喜欢/取消喜欢当前曲目，与添加到歌单菜单并排 */}
+          <button
+            type="button"
+            onClick={() => {
+              const wasFavorite = isCurrentFavorite;
+              toggleFavorite(currentTrack);
+              showToast(wasFavorite ? '已从我的喜欢移除' : '已加入我的喜欢');
+            }}
+            className={`af-control-btn af-favorite-toggle-btn ${isCurrentFavorite ? 'af-active' : ''}`}
+            aria-label={isCurrentFavorite ? '取消喜欢当前歌曲' : '喜欢当前歌曲'}
+            aria-pressed={isCurrentFavorite}
+            data-tooltip={isCurrentFavorite ? '取消喜欢' : '喜欢'}
+          >
+            <Heart size={17} fill={isCurrentFavorite ? 'currentColor' : 'none'} aria-hidden="true" />
+          </button>
           {/* 添加到我的喜欢/歌单：与右侧图标同尺寸，排在最左，紧贴中间控制区 */}
           <SongAddMenuButton
             song={currentTrack}
@@ -378,3 +404,56 @@ export const PlayerBar: React.FC = () => {
     </>
   );
 };
+
+interface PlayerProgressBarProps {
+  trackKey: string;
+  status: 'idle' | 'loading' | 'playing' | 'paused' | 'error';
+  duration: number;
+  playbackRate: number;
+  setProgress: (progress: number) => void;
+}
+
+/**
+ * 独立进度条叶子：60fps 帧插值与进度拖动完全收敛在此，
+ * 播放期间不再每帧重渲染整条 PlayerBar（封面、按钮、弹窗与沉浸页）。
+ */
+function PlayerProgressBar({ trackKey, status, duration, playbackRate, setProgress }: PlayerProgressBarProps) {
+  const storeProgress = usePlayerStore((s) => s.progress);
+  const progressSampledAt = usePlayerStore((s) => s.progressSampledAt);
+  const interpolatedProgress = useInterpolatedPlaybackProgress({
+    status,
+    progress: storeProgress,
+    progressSampledAt,
+    duration,
+    playbackRate,
+  });
+  const currentTime = status === 'playing' ? interpolatedProgress : storeProgress;
+  const scrubSeek = useScrubSeek({ onSeek: setProgress, currentTime, trackKey });
+  const displayTime = scrubSeek.isScrubbing ? scrubSeek.scrubValue : currentTime;
+
+  return (
+    <div className="af-progress-bar">
+      <span className="af-time">{formatTime(displayTime)}</span>
+      <div className="af-progress-track">
+        <div
+          className="af-progress-fill"
+          style={{ width: `${duration ? (displayTime / duration) * 100 : 0}%` }}
+        />
+        <input
+          type="range"
+          min="0"
+          max={duration || 0}
+          value={displayTime || 0}
+          onChange={(e) => scrubSeek.onChange(Number(e.target.value))}
+          onPointerDown={() => scrubSeek.onSeekStart()}
+          onPointerUp={scrubSeek.onSeekEnd}
+          onPointerCancel={scrubSeek.cancel}
+          onBlur={scrubSeek.cancel}
+          className="af-progress-input"
+          aria-label="进度"
+        />
+      </div>
+      <span className="af-time af-time-end">{formatTime(duration)}</span>
+    </div>
+  );
+}

@@ -3,10 +3,11 @@ import type { LucideIcon } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 // 与 DOM 的全局 PointerEvent 同名，这里按别名引入 React 的事件类型。
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { updateSettings, useSettingsStore } from "@/stores/settingsStore";
 import { logger } from "@/services/logger";
 import { useWyAccountStore } from "@/stores/wyAccountStore";
+import { useUiStore } from "@/stores/uiStore";
 import { usePlaylistStore } from "@/stores/playlistStore";
 import { useLibraryStore } from "@/stores/libraryStore";
 import { getWyCookie } from "@/services/wyAccountService";
@@ -84,7 +85,9 @@ export function Sidebar() {
   const { account, load } = useWyAccountStore();
   const playlistCount = usePlaylistStore((s) => s.playlists.length);
   const localSongCount = useLibraryStore((s) => s.localSongs.length);
-  const [loginOpen, setLoginOpen] = useState(false);
+  const loginOpen = useUiStore((s) => s.wyLoginModalOpen);
+  const openWyLoginModal = useUiStore((s) => s.openWyLoginModal);
+  const closeWyLoginModal = useUiStore((s) => s.closeWyLoginModal);
   // 宽度与收起状态是用户偏好，由设置持有；读不到（例如浏览器里的纯 UI 调试）就用默认值。
   // 本地只保留拖动过程中尚未落盘的那个宽度。
   const savedWidth = useSettingsStore((s) => s.settings?.sidebarWidth);
@@ -167,7 +170,10 @@ export function Sidebar() {
   };
 
   return (
-    <aside className={`af-sidebar${collapsed ? " af-sidebar-collapsed" : ""}`} style={{ width: collapsed ? SIDEBAR_COLLAPSED_WIDTH : width }}>
+    <aside
+      className={`af-sidebar${collapsed ? " af-sidebar-collapsed" : ""}`}
+      style={{ "--af-sidebar-width": `${collapsed ? SIDEBAR_COLLAPSED_WIDTH : width}px` } as CSSProperties}
+    >
       <div
         className="af-sidebar-brand"
         onMouseDown={windowDrag.onMouseDown}
@@ -227,7 +233,7 @@ export function Sidebar() {
           type="button"
           className="af-user-button"
           aria-label={account ? `网易云账号：${account.nickname}` : "登录网易云账号"}
-          onClick={() => setLoginOpen(true)}
+          onClick={openWyLoginModal}
           title={account ? "管理网易云账号" : "点击登录网易云账号"}
         >
           {account?.avatarUrl ? (
@@ -261,7 +267,7 @@ export function Sidebar() {
         onKeyDown={handleKeyDown}
       />
 
-      <WyCookieLoginModal open={loginOpen} onClose={() => setLoginOpen(false)} />
+      <WyCookieLoginModal open={loginOpen} onClose={closeWyLoginModal} />
     </aside>
   );
 }

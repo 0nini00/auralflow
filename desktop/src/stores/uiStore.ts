@@ -10,10 +10,17 @@ interface UiStore {
   nowPlayingOpen: boolean;
   setNowPlayingOpen: (open: boolean) => void;
   toggleNowPlaying: () => void;
+  /** 网易云登录弹窗：由侧栏账号按钮、设置页及未登录引导页共享触发。 */
+  wyLoginModalOpen: boolean;
+  openWyLoginModal: () => void;
+  closeWyLoginModal: () => void;
 }
 
 export const useUiStore = create<UiStore>((set) => ({
   nowPlayingOpen: false,
   setNowPlayingOpen: (open) => set({ nowPlayingOpen: open }),
   toggleNowPlaying: () => set((state) => ({ nowPlayingOpen: !state.nowPlayingOpen })),
+  wyLoginModalOpen: false,
+  openWyLoginModal: () => set({ wyLoginModalOpen: true }),
+  closeWyLoginModal: () => set({ wyLoginModalOpen: false }),
 }));

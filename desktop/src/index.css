@@ -143,8 +143,8 @@ button {
    ============================================================ */
 
 .af-sidebar {
-  /* 宽度由 <aside style={{width}}> 内联给出（可拖拽、可持久化）；这里只是兜底值。 */
-  width: 236px;
+  /* 宽度由 <aside style={{ '--af-sidebar-width': ... }}> 提供，方便窄屏断点干净覆写。 */
+  width: var(--af-sidebar-width, 236px);
   position: relative;
   flex-shrink: 0;
   display: flex;
@@ -394,7 +394,7 @@ body.af-resizing-sidebar {
 .af-sidebar-link.active::before {
   content: "";
   position: absolute;
-  left: -10px;
+  left: 4px;
   top: 50%;
   width: 3px;
   height: 18px;
@@ -666,12 +666,13 @@ body.af-resizing-sidebar {
 
 @media (max-width: 768px) {
   .af-sidebar {
+    --af-sidebar-width: 64px;
     width: 64px;
     padding: 0 8px 12px;
   }
 
   .af-logo-text,
-  .af-sidebar-link > span:not(.af-nav-count),
+  .af-sidebar-link > span,
   .af-user-text,
   .af-nav-label {
     display: none;

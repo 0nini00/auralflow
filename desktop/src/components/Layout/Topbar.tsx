@@ -8,6 +8,7 @@ import {
   type SearchSuggestion,
 } from "@/services/search/searchSuggestions";
 import { addSearchHistory } from "@/services/search/searchHistory";
+import { parseSearchPlaylistLink } from "@/utils/searchPlaylistLink";
 import { useThemeStore } from "@/stores/themeStore";
 import { useUiStore } from "@/stores/uiStore";
 import { runWindowCommand, useWindowDrag } from "@/hooks/useWindowDrag";
@@ -73,7 +74,9 @@ export function Topbar() {
   // 搜索页把顶栏输入框藏起来了（避免重复入口），这时要把焦点交给页面自己的主搜索框。
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+      if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+      // 弹窗或沉浸页打开时不抢焦点到被遮盖的顶栏搜索框
+      if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], .af-immersive-lyrics')) return;
       event.preventDefault();
       const pageInput = location.pathname === "/search"
         ? document.getElementById("search-input") as HTMLInputElement | null
@@ -113,6 +116,13 @@ export function Topbar() {
     const trimmed = term.trim();
     if (!trimmed) {
       navigate("/search");
+      return;
+    }
+
+    const playlistLink = parseSearchPlaylistLink(trimmed);
+    if (playlistLink) {
+      setQuery("");
+      navigate(`/playlist/${playlistLink.playlistId}?source=${playlistLink.source}`);
       return;
     }
 

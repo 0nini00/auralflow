@@ -30,6 +30,8 @@ interface LyricAutoScrollBindings<TLineElement extends HTMLElement> {
   onPointerMove: PointerEventHandler<HTMLDivElement>;
   onPointerUp: PointerEventHandler<HTMLDivElement>;
   onPointerCancel: PointerEventHandler<HTMLDivElement>;
+  /** 拖动滚动松手后抑制随之触发的 click（避免滑词误触跳转）。 */
+  consumeDragSuppressedClick: () => boolean;
 }
 
 function easeInOutQuad(progress: number): number {
@@ -58,7 +60,18 @@ export function useLyricAutoScroll<TLineElement extends HTMLElement = HTMLDivEle
   const animationFrameRef = useRef<number | null>(null);
   const scrollDriverRef = useRef<(command: LyricScrollCommand) => void>(() => undefined);
   const controllerRef = useRef<LyricAutoScrollController | null>(null);
-  const dragRef = useRef<{ pointerId: number; startY: number; startScrollTop: number } | null>(null);
+  const dragRef = useRef<{ pointerId: number; startY: number; startScrollTop: number; moved: boolean } | null>(null);
+  const suppressNextClickRef = useRef(false);
+  const suppressResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearSuppressResetTimer = useCallback(() => {
+    if (suppressResetTimerRef.current !== null) {
+      clearTimeout(suppressResetTimerRef.current);
+      suppressResetTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearSuppressResetTimer(), [clearSuppressResetTimer]);
 
   const cancelAnimation = useCallback(() => {
     if (animationFrameRef.current == null) return;
@@ -179,32 +192,58 @@ export function useLyricAutoScroll<TLineElement extends HTMLElement = HTMLDivEle
     if (event.button !== 0) return;
     const container = containerRef.current;
     if (!container) return;
-    beginUserScroll();
+    clearSuppressResetTimer();
+    suppressNextClickRef.current = false;
     dragRef.current = {
       pointerId: event.pointerId,
       startY: event.clientY,
       startScrollTop: container.scrollTop,
+      moved: false,
     };
-    container.classList.add('af-user-scrolling');
-    container.setPointerCapture(event.pointerId);
-  }, [beginUserScroll]);
+  }, [clearSuppressResetTimer]);
 
   const onPointerMove = useCallback<PointerEventHandler<HTMLDivElement>>((event) => {
     const drag = dragRef.current;
     const container = containerRef.current;
     if (!drag || !container || drag.pointerId !== event.pointerId) return;
-    container.scrollTop = drag.startScrollTop + drag.startY - event.clientY;
-  }, []);
+    const deltaY = drag.startY - event.clientY;
+    if (!drag.moved) {
+      if (Math.abs(deltaY) < 4) return;
+      drag.moved = true;
+      suppressNextClickRef.current = true;
+      beginUserScroll();
+      container.classList.add('af-user-scrolling');
+      container.setPointerCapture?.(event.pointerId);
+    }
+    container.scrollTop = drag.startScrollTop + deltaY;
+  }, [beginUserScroll]);
 
   const finishPointerDrag = useCallback((pointerId: number) => {
     const drag = dragRef.current;
     const container = containerRef.current;
     if (!drag || drag.pointerId !== pointerId) return;
+    const didMove = drag.moved;
     dragRef.current = null;
-    container?.classList.remove('af-user-scrolling');
-    if (container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
-    endUserScroll();
-  }, [endUserScroll]);
+    if (didMove) {
+      container?.classList.remove('af-user-scrolling');
+      if (container?.hasPointerCapture?.(pointerId)) container.releasePointerCapture(pointerId);
+      endUserScroll();
+      // 若指针拖出容器外松手，浏览器可能不会派发后续 click；在当前任务队列末尾自动复位，
+      // 避免 suppressNextClickRef 残留吞掉下一次合法点击或键盘激活。
+      clearSuppressResetTimer();
+      suppressResetTimerRef.current = setTimeout(() => {
+        suppressResetTimerRef.current = null;
+        suppressNextClickRef.current = false;
+      }, 0);
+    }
+  }, [clearSuppressResetTimer, endUserScroll]);
+
+  const consumeDragSuppressedClick = useCallback(() => {
+    if (!suppressNextClickRef.current) return false;
+    clearSuppressResetTimer();
+    suppressNextClickRef.current = false;
+    return true;
+  }, [clearSuppressResetTimer]);
 
   const onPointerUp = useCallback<PointerEventHandler<HTMLDivElement>>((event) => {
     finishPointerDrag(event.pointerId);
@@ -222,5 +261,6 @@ export function useLyricAutoScroll<TLineElement extends HTMLElement = HTMLDivEle
     onPointerMove,
     onPointerUp,
     onPointerCancel,
+    consumeDragSuppressedClick,
   };
 }

@@ -86,6 +86,7 @@ export function SongAddMenu({ song, anchor, onClose, onDismiss }: SongAddMenuPro
   const playlists = usePlaylistStore((s) => s.playlists);
   const addSongToPlaylist = usePlaylistStore((s) => s.addSongToPlaylist);
   const addFavorite = useFavoritesStore((s) => s.addFavorite);
+  const removeFavorite = useFavoritesStore((s) => s.removeFavorite);
   const isFavorite = useFavoritesStore((s) => s.isFavorite(song));
   const wyAccount = useWyAccountStore((s) => s.account);
   const wyPlaylists = useWyAccountStore((s) => s.playlists);
@@ -109,8 +110,14 @@ export function SongAddMenu({ song, anchor, onClose, onDismiss }: SongAddMenuPro
     onDismissRef.current?.();
   };
 
-  const handleAddFavorite = (event: MouseEvent<HTMLButtonElement>) => {
+  const handleToggleFavorite = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
+    if (isFavorite) {
+      removeFavorite(song);
+      close();
+      showToast("已从我的喜欢移除");
+      return;
+    }
     addFavorite(song);
     close();
     showToast("已加入我的喜欢");
@@ -151,9 +158,12 @@ export function SongAddMenu({ song, anchor, onClose, onDismiss }: SongAddMenuPro
         style={{ position: "fixed", top: position.top, left: position.left, width: MENU_WIDTH, zIndex: 9999 }}
         onClick={(event) => event.stopPropagation()}
       >
-        <button type="button" onClick={handleAddFavorite} disabled={isFavorite}>
+        <button
+          type="button"
+          onClick={handleToggleFavorite}
+        >
           {isFavorite ? <Check size={14} /> : <Heart size={14} />}
-          <span>{isFavorite ? "已在我的喜欢" : "添加到我的喜欢"}</span>
+          <span>{isFavorite ? "从我的喜欢移除" : "添加到我的喜欢"}</span>
         </button>
 
         <div className="af-add-menu-label">

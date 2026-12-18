@@ -57,12 +57,28 @@ function ActiveLyricText({ lyrics, index, clock, currentTime, offset, showRuby }
 }
 
 const LyricRow = memo(function LyricRow({ line, lyrics, index, active, completed, lineRef, clock, currentTime,
-  offset, showRuby, showRomanization, showTranslation }: {
+  offset, showRuby, showRomanization, showTranslation, onSeekClick, onSeekKeyboard }: {
   line: LyricLine; lyrics: LyricLine[]; index: number; active: boolean; completed: boolean;
   lineRef: RefCallback<HTMLDivElement>; clock?: PlaybackProgressClock; currentTime: number;
   offset: number; showRuby: boolean; showRomanization: boolean; showTranslation: boolean;
+  onSeekClick?: (lineTimeSeconds: number) => void;
+  onSeekKeyboard?: (lineTimeSeconds: number) => void;
 }) {
-  return <div ref={lineRef} className={`af-scrolling-lyric-line ${active ? 'af-active' : ''}`} aria-current={active ? 'true' : undefined}>
+  const seekable = typeof onSeekClick === 'function' && Number.isFinite(line.time) && line.time >= 0;
+  return <div
+    ref={lineRef}
+    className={`af-scrolling-lyric-line${active ? ' af-active' : ''}${seekable ? ' af-lyric-seekable' : ''}`}
+    aria-current={active ? 'true' : undefined}
+    role={seekable ? 'button' : undefined}
+    tabIndex={seekable ? 0 : undefined}
+    title={seekable ? '点击跳转到此句' : undefined}
+    onClick={seekable ? () => onSeekClick(line.time) : undefined}
+    onKeyDown={seekable ? (event) => {
+      if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+      (onSeekKeyboard ?? onSeekClick)(line.time);
+    } : undefined}
+  >
     {active
       ? <ActiveLyricText lyrics={lyrics} index={index} clock={clock} currentTime={currentTime} offset={offset} showRuby={showRuby} />
       : <div className="af-scrolling-lyric-primary" style={{ '--af-scrolling-lyric-progress': completed ? '100%' : '0%' } as CSSProperties}>
@@ -85,6 +101,7 @@ export function ScrollingLyricsVisualizer({
   layoutKey,
   playbackClock,
   lyricOffsetSeconds = 0,
+  onSeek,
 }: PlayerVisualizerProps) {
   const trackKey = `${currentTrack?.source ?? ''}:${currentTrack?.id ?? ''}`;
   const selectLine = useCallback((progress: number) => {
@@ -102,6 +119,11 @@ export function ScrollingLyricsVisualizer({
     layoutKey: `${layoutKey}:${lyrics.length}:${showRuby}:${showRomanization}`,
     isPlaying,
   });
+
+  const handleSeekLine = useCallback((lineTimeSeconds: number) => {
+    if (!onSeek || bindings.consumeDragSuppressedClick?.()) return;
+    onSeek(lineTimeSeconds);
+  }, [onSeek, bindings]);
 
   if (lyrics.length === 0) {
     return <div className="af-scrolling-lyrics-empty">暂无歌词</div>;
@@ -122,7 +144,9 @@ export function ScrollingLyricsVisualizer({
       {lyrics.map((line, index) => <LyricRow key={`${line.time}:${index}`} line={line} lyrics={lyrics} index={index}
         active={index === activeIndex} completed={index < activeIndex} lineRef={bindings.setLineRef(index)}
         clock={index === activeIndex ? playbackClock : undefined} currentTime={index === activeIndex ? currentTime : 0}
-        offset={lyricOffsetSeconds} showRuby={showRuby} showRomanization={showRomanization} showTranslation={showTranslation} />)}
+        offset={lyricOffsetSeconds} showRuby={showRuby} showRomanization={showRomanization} showTranslation={showTranslation}
+        onSeekClick={onSeek ? handleSeekLine : undefined}
+        onSeekKeyboard={onSeek} />)}
       <div className="af-scrolling-lyrics-spacer af-scrolling-lyrics-spacer-bottom" aria-hidden="true" />
     </div>
   );

@@ -46,7 +46,6 @@ button:focus-visible {
 .af-button-secondary,
 .af-settings-button,
 .af-settings-small-button,
-.af-section-action,
 .af-home-primary-action,
 .af-home-secondary-action,
 .af-search-submit,
@@ -81,7 +80,6 @@ button:focus-visible {
 .af-button-secondary > svg,
 .af-settings-button > svg,
 .af-settings-small-button > svg,
-.af-section-action > svg,
 .af-home-primary-action > svg,
 .af-home-secondary-action > svg,
 .af-search-submit > svg,
@@ -110,7 +108,6 @@ button:focus-visible {
 .af-button-secondary,
 .af-settings-button-secondary,
 .af-settings-small-button,
-.af-section-action,
 .af-home-secondary-action,
 .af-create-playlist-btn.af-btn-secondary {
   border: 1px solid var(--af-button-secondary-border);
@@ -164,7 +161,6 @@ button:focus-visible {
 .af-button-secondary:hover:not(:disabled),
 .af-settings-button-secondary:hover:not(:disabled),
 .af-settings-small-button:hover:not(:disabled),
-.af-section-action:hover:not(:disabled),
 .af-home-secondary-action:hover:not(:disabled),
 .af-create-playlist-btn.af-btn-secondary:hover:not(:disabled) {
   border-color: var(--af-button-secondary-hover-border);
@@ -199,7 +195,6 @@ button:focus-visible {
 .af-button-secondary:active:not(:disabled),
 .af-settings-button:active:not(:disabled),
 .af-settings-small-button:active:not(:disabled),
-.af-section-action:active:not(:disabled),
 .af-home-primary-action:active:not(:disabled),
 .af-home-secondary-action:active:not(:disabled),
 .af-search-submit:active:not(:disabled),
@@ -215,7 +210,6 @@ button:focus-visible {
 .af-button-secondary:disabled,
 .af-settings-button:disabled,
 .af-settings-small-button:disabled,
-.af-section-action:disabled,
 .af-home-primary-action:disabled,
 .af-home-secondary-action:disabled,
 .af-search-submit:disabled,

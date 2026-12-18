@@ -1,5 +1,8 @@
 import { useEffect } from "react";
 import { usePlayerStore } from "@/stores/playerStore";
+import { useFavoritesStore } from "@/stores/favoritesStore";
+import { useUiStore } from "@/stores/uiStore";
+import { showToast } from "@/components/ui/Toast";
 
 /** 原生控件和 ARIA 交互组件保留自己的键盘语义，包括内部图标等后代。 */
 function isInteractiveKeyboardTarget(target: EventTarget | null): boolean {
@@ -82,6 +85,24 @@ export function useKeyboardShortcuts() {
         case "M":
           e.preventDefault();
           toggleMute();
+          break;
+
+        case "l":
+        case "L": {
+          const current = usePlayerStore.getState().current;
+          if (!current) break;
+          e.preventDefault();
+          const favorites = useFavoritesStore.getState();
+          const wasFavorite = favorites.isFavorite(current);
+          favorites.toggleFavorite(current);
+          showToast(wasFavorite ? "已从我的喜欢移除" : "已加入我的喜欢");
+          break;
+        }
+
+        case "q":
+        case "Q":
+          e.preventDefault();
+          useUiStore.getState().toggleNowPlaying();
           break;
       }
     }

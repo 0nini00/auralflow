@@ -19,8 +19,71 @@
   gap: 6px;
 }
 
+.af-stats-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
 .af-stats-head .af-heading-1 {
   margin-bottom: 0;
+}
+
+.af-stats-range-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--af-border-secondary);
+  border-radius: var(--af-radius-full);
+  background: var(--af-bg-surface);
+}
+
+.af-stats-range-tab {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--af-radius-full);
+  background: transparent;
+  color: var(--af-text-secondary);
+  font: inherit;
+  font-size: var(--af-font-size-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--af-transition-fast), color var(--af-transition-fast);
+}
+
+.af-stats-range-tab:hover {
+  color: var(--af-text-primary);
+}
+
+.af-stats-range-tab.af-active {
+  background: rgba(var(--af-accent-primary-rgb), 0.14);
+  color: var(--af-accent-ink);
+  font-weight: 600;
+}
+
+.af-stats-range-tab:focus-visible {
+  outline: 2px solid var(--af-border-focus);
+  outline-offset: 2px;
+}
+
+.af-stats-rank-interactive {
+  padding: 6px 8px;
+  margin: -6px -8px;
+  border-radius: var(--af-radius-sm);
+  cursor: pointer;
+  transition: background var(--af-transition-fast);
+}
+
+.af-stats-rank-interactive:hover {
+  background: var(--af-bg-surface-hover);
+}
+
+.af-stats-rank-interactive:focus-visible {
+  outline: 2px solid var(--af-border-focus);
+  outline-offset: 2px;
 }
 
 /* ---------- 数字卡片 ---------- */

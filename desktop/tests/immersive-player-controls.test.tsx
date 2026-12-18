@@ -74,8 +74,10 @@ it('进度和音量保留原生 range，拖动两阶段提交，取消/失焦不
   expect(progress.props.type).toBe('range');
   act(() => progress.props.onPointerDown());
   act(() => progress.props.onChange({ target: { value: '42' } }));
-  // 拖动中只写本地预览，不提交 seek
+  // 拖动中只写本地预览，不提交 seek；同时进度填充和当前时间必须立即跟随拖动草稿
   expect(props.timeline.onSeek).not.toHaveBeenCalled();
+  expect(renderer.root.findByProps({ className: 'af-immersive-progress-track' }).props.style['--af-immersive-progress']).toBe('35%');
+  expect(renderer.root.findByProps({ className: 'af-immersive-time-current' }).children.join('')).toBe('0:42');
   act(() => progress.props.onPointerUp());
   // 抬起提交一次
   expect(props.timeline.onSeek).toHaveBeenCalledWith(42);

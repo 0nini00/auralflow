@@ -27,7 +27,7 @@ vi.mock('@/services/queueEditing', () => ({ removeQueueItem: vi.fn() }));
 vi.mock('@/components/SongAddMenuButton', () => ({ SongAddMenuButton: () => null }));
 vi.mock('@/components/DownloadQualityButton', () => ({ DownloadQualityButton: () => null }));
 vi.mock('@/components/VirtualList', () => ({ VirtualList: () => null }));
-vi.mock('../src/components/QueueTools', () => ({ SaveQueueButton: () => null, QueueMoveHandle: () => null, dropQueueItem: vi.fn() }));
+vi.mock('../src/components/QueueTools', () => ({ SaveQueueButton: () => null, ClearQueueButton: () => null, QueueMoveHandle: () => null, dropQueueItem: vi.fn() }));
 
 import { NowPlayingPanel } from '../src/components/NowPlayingPanel';
 

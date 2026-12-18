@@ -1,10 +1,43 @@
 import { useId, useRef, useState } from 'react';
-import { GripVertical } from 'lucide-react';
+import { GripVertical, Trash2 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { MusicInfo } from '@lx/core';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
+import { confirmAction } from './ui/ConfirmDialog';
 import { showToast } from './ui/Toast';
+
+export function ClearQueueButton() {
+  const queueLength = usePlayerStore(state => state.queue.length);
+  const clearQueue = usePlayerStore(state => state.clearQueue);
+
+  const handleClear = async () => {
+    if (queueLength === 0) return;
+    const confirmed = await confirmAction({
+      title: '清空播放队列',
+      message: `确定清空当前播放队列中的 ${queueLength} 首歌曲并停止播放吗？`,
+      confirmLabel: '清空',
+      danger: true,
+    });
+    if (!confirmed) return;
+    clearQueue();
+    showToast('已清空播放队列');
+  };
+
+  return (
+    <button
+      type="button"
+      className="af-btn-secondary af-queue-clear-btn"
+      disabled={queueLength === 0}
+      aria-label="清空队列"
+      title="清空播放队列"
+      onClick={() => { void handleClear(); }}
+    >
+      <Trash2 size={14} aria-hidden="true" />
+      <span>清空队列</span>
+    </button>
+  );
+}
 
 export function SaveQueueButton() {
   const queue = usePlayerStore(state => state.queue);
@@ -39,12 +72,16 @@ export function SaveQueueButton() {
     <button type="button" className="af-btn-secondary" disabled={!queue.length} onClick={() => { created.current = false; setError(''); setSnapshot([...queue]); }}>保存为歌单</button>
     {snapshot && createPortal(<div className="af-dialog-overlay af-queue-save-overlay"><div ref={dialog} className="af-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>保存播放队列</h2>
-      <p>保存打开时的 {snapshot.length} 首歌曲，不改变当前播放。</p>
-      <label htmlFor={`${id}-name`}>歌单名称</label>
-      <input id={`${id}-name`} className="af-settings-input" value={name} onChange={event => setName(event.target.value)} maxLength={100} disabled={busy || created.current} />
-      {error && <p role="alert">{error}</p>}
-      <div className="af-dialog-actions"><button className="af-btn-secondary" disabled={busy} onClick={() => setSnapshot(null)}>取消</button>
-        <button className="af-btn-primary" disabled={busy || !name.trim()} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button></div>
+      <div className="af-dialog-body">
+        <p className="af-settings-hint">保存打开时的 {snapshot.length} 首歌曲，不改变当前播放。</p>
+        <div className="af-form-group" style={{ marginTop: 14, marginBottom: 0 }}>
+          <label htmlFor={`${id}-name`}>歌单名称</label>
+          <input id={`${id}-name`} className="af-settings-input" value={name} onChange={event => setName(event.target.value)} maxLength={100} disabled={busy || created.current} />
+        </div>
+        {error && <p className="af-settings-error" role="alert">{error}</p>}
+      </div>
+      <div className="af-dialog-actions"><button type="button" className="af-btn-secondary" disabled={busy} onClick={() => setSnapshot(null)}>取消</button>
+        <button type="button" className="af-btn-primary" disabled={busy || !name.trim()} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button></div>
     </div></div>, document.body)}
   </>;
 }

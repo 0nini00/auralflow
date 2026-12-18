@@ -1,11 +1,14 @@
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { removeQueueItem } from '@/services/queueEditing';
-import { SaveQueueButton, QueueMoveHandle, dropQueueItem } from './QueueTools';
+import { SaveQueueButton, ClearQueueButton, QueueMoveHandle, dropQueueItem } from './QueueTools';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { ImmersivePlayerControls, type ImmersivePlayerControlsHandle, type LyricDisplayOption } from '@/components/ImmersivePlayerControls';
 import { ImmersiveBackground } from '@/components/ImmersiveBackground';
 import { PlayerVisualizerRenderer } from '@/components/playerVisualizers/PlayerVisualizerRenderer';
 import { SongAddMenuButton } from '@/components/SongAddMenuButton';
+import { SongCommentsModal } from '@/components/SongCommentsModal';
+import { SimilarSongsModal } from '@/components/SimilarSongsModal';
+import { MvPlayerModal } from '@/components/MvPlayerModal';
 import { useLyrics } from '@/hooks/useLyrics';
 import { getNextPlayMode, getPlayModeControl } from '@/services/playback/playModeControl';
 import { resolveImmersiveKeyboardAction } from '@/services/playback/immersiveKeyboard';
@@ -20,7 +23,7 @@ import { buildMusicShareText } from '@/utils/shareLink';
 import { toggleDesktopLyricFromPlayer } from '@/utils/desktopLyricToggle';
 import { IMMERSIVE_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
 import { useWindowDrag } from '@/hooks/useWindowDrag';
-import { Waves, X } from 'lucide-react';
+import { Film, MessageSquare, Sparkles, Waves, X } from 'lucide-react';
 import { TAURI_EVENTS, getLyricWindowState, isLyricWindowOpen, listenTauriEvent } from '@lx/tauri-bridge';
 
 interface ImmersiveLyricsOverlayProps {
@@ -64,6 +67,7 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
   const queue = usePlayerStore((s) => s.queue);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   const status = usePlayerStore((s) => s.status);
+  const playbackError = usePlayerStore((s) => s.error);
   const progress = usePlayerStore((s) => s.progress);
   const progressSampledAt = usePlayerStore((s) => s.progressSampledAt);
   const duration = usePlayerStore((s) => s.duration);
@@ -94,6 +98,7 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
   const [lyricError, setLyricError] = useState('');
   const [shareStatus, setShareStatus] = useState('');
   const [panelOpen, setPanelOpen] = useState(false);
+  const [communityModal, setCommunityModal] = useState<'comments' | 'similar' | 'mv' | null>(null);
   const [lyricSettingsPending, setLyricSettingsPending] = useState(false);
   const controlsRef = useRef<ImmersivePlayerControlsHandle>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -119,13 +124,14 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
     const previousOverflow = document.body.style.overflow;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      if (communityModal) return;
       const action = resolveImmersiveKeyboardAction(event);
       if (!action) return;
-      if (action !== 'close' && isEditableKeyboardTarget(event.target)) return;
+      if (action !== 'close' && (isEditableKeyboardTarget(event.target) || document.querySelector('.af-dialog-overlay'))) return;
       if (action === 'toggle-play' && event.target instanceof HTMLElement
         && event.target.closest('button, a, [role="button"], [role="menuitem"]')) return;
-      // 收藏/歌单通过 portal 展示并拥有自己的 Escape 监听，先让它关闭。
-      if (action === 'close' && document.querySelector('.af-add-menu')) {
+      // 收藏/歌单菜单及 portal 对话框拥有自己的 Escape 监听，先让最上层关闭。
+      if (action === 'close' && document.querySelector('.af-add-menu, .af-dialog-overlay')) {
         event.preventDefault();
         return;
       }
@@ -173,7 +179,7 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose, open]);
+  }, [communityModal, onClose, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -224,6 +230,24 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
     }
   };
 
+  const handleLyricLineSeek = useCallback((lineTimeSeconds: number) => {
+    const raw = Math.max(0, lineTimeSeconds - manualOffsetMs / 1000);
+    setProgress(duration > 0 ? Math.min(duration, raw) : raw);
+  }, [duration, manualOffsetMs, setProgress]);
+
+  const handleLyricOffsetChange = async (nextMs: number) => {
+    const clamped = Math.max(-2000, Math.min(2000, Math.round(nextMs / 50) * 50));
+    setLyricSettingsPending(true);
+    setLyricError('');
+    try {
+      await updateSettings({ lyricManualOffsetMs: clamped });
+    } catch (error) {
+      setLyricError(`歌词偏移设置失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setLyricSettingsPending(false);
+    }
+  };
+
   const handleDesktopLyricToggle = () => {
     void toggleDesktopLyricFromPlayer(undefined, {
       knownOpen: desktopLyricOpen,
@@ -264,7 +288,7 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
    */
   const isWindowDragExcluded = (target: EventTarget | null) =>
     Boolean((target as HTMLElement | null)?.closest?.(
-      '.af-immersive-lyric-section, .af-immersive-controls, .af-immersive-popover, .af-add-menu-backdrop, .af-add-menu',
+      '.af-immersive-lyric-section, .af-immersive-controls, .af-immersive-popover, .af-add-menu-backdrop, .af-add-menu, .af-dialog-overlay, .af-dialog',
     ));
 
   const handleWindowDragStart = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -377,6 +401,7 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
             layoutKey={`${immersiveLyricFontFamily}:${showTranslation}:${showRomanization}:${showRuby}:${animationIntensity}`}
             playbackClock={playbackClock}
             lyricOffsetSeconds={manualOffsetMs / 1000}
+            onSeek={handleLyricLineSeek}
           />
         </section>
       </main>
@@ -394,12 +419,21 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
           onSeekStart: () => setIsScrubbing(true),
           onSeekEnd: handleSeekEnd,
         }}
-        lyrics={{ showTranslation, showRomanization, showRuby, pending: lyricSettingsPending || !settingsLoaded, onToggle: handleLyricDisplayToggle }}
+        lyrics={{
+          showTranslation,
+          showRomanization,
+          showRuby,
+          pending: lyricSettingsPending || !settingsLoaded,
+          onToggle: handleLyricDisplayToggle,
+          offsetMs: manualOffsetMs,
+          onChangeOffset: handleLyricOffsetChange,
+        }}
         queue={{ tracks: queue, currentIndex, play: playByIndex, remove: removeQueueItem,
-          tools: <SaveQueueButton />, renderMove: (index, name) => <QueueMoveHandle index={index} name={name} />, onDropItem: dropQueueItem }}
+          tools: <div className="af-queue-tools-row"><SaveQueueButton /><ClearQueueButton /></div>, renderMove: (index, name) => <QueueMoveHandle index={index} name={name} />, onDropItem: dropQueueItem }}
         desktopLyrics={{ open: desktopLyricOpen, label: desktopLyricButtonLabel, toggle: handleDesktopLyricToggle }}
         onPanelOpenChange={setPanelOpen}
         error={[
+          playbackError,
           lyricError,
           immersiveBackground !== 'cover' && backgroundError
             ? `动态背景无法显示：${backgroundError}。可在“更多”中切换为封面背景。`
@@ -420,6 +454,43 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
             ))}
           </select>
         </label>
+        {currentTrack?.source === 'wy' && (
+          <>
+            <button
+              type="button"
+              className="af-immersive-more-action"
+              onClick={() => {
+                controlsRef.current?.dismissPanel();
+                setCommunityModal('comments');
+              }}
+            >
+              <MessageSquare size={18} aria-hidden="true" />
+              <span>歌曲评论</span>
+            </button>
+            <button
+              type="button"
+              className="af-immersive-more-action"
+              onClick={() => {
+                controlsRef.current?.dismissPanel();
+                setCommunityModal('similar');
+              }}
+            >
+              <Sparkles size={18} aria-hidden="true" />
+              <span>相似歌曲</span>
+            </button>
+            <button
+              type="button"
+              className="af-immersive-more-action"
+              onClick={() => {
+                controlsRef.current?.dismissPanel();
+                setCommunityModal('mv');
+              }}
+            >
+              <Film size={18} aria-hidden="true" />
+              <span>播放 MV</span>
+            </button>
+          </>
+        )}
         {currentTrack && (
           <SongAddMenuButton
             song={currentTrack}
@@ -433,6 +504,21 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
           />
         )}
       </ImmersivePlayerControls>
+      <SongCommentsModal
+        open={communityModal === 'comments'}
+        song={currentTrack}
+        onClose={() => setCommunityModal(null)}
+      />
+      <SimilarSongsModal
+        open={communityModal === 'similar'}
+        song={currentTrack}
+        onClose={() => setCommunityModal(null)}
+      />
+      <MvPlayerModal
+        open={communityModal === 'mv'}
+        song={currentTrack}
+        onClose={() => setCommunityModal(null)}
+      />
       {/* 面板挂在沉浸页内部：它自带 dialog 语义与焦点陷阱，会被 useDialogFocus 压在这一层之上。 */}
     </div>
   );

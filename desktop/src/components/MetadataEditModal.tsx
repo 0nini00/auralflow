@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { getAudioInfo } from '@lx/tauri-bridge';
@@ -86,7 +87,7 @@ function MetadataEditor({ song, onClose }: { song: LocalSong; onClose: () => voi
 
   useDialogFocus({ open: true, containerRef: dialogRef, onClose: close, closeOnEscape: !saving });
 
-  return (
+  const modal = (
     <div className="af-dialog-overlay" onClick={close}>
       <div ref={dialogRef} className="af-dialog af-metadata-dialog" aria-busy={saving} role="dialog" aria-modal="true" aria-label="编辑元数据" onClick={(event) => event.stopPropagation()}>
         <div className="af-metadata-header">
@@ -116,4 +117,8 @@ function MetadataEditor({ song, onClose }: { song: LocalSong; onClose: () => voi
       </div>
     </div>
   );
+
+  return typeof HTMLElement !== 'undefined' && document.body instanceof HTMLElement
+    ? createPortal(modal, document.body)
+    : modal;
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Music2, X } from "lucide-react";
+import { Film, MessageSquare, Music2, Sparkles, X } from "lucide-react";
 import { usePlayerStore } from "@/stores/playerStore";
+import { useSettingsStore } from "@/stores/settingsStore";
 import { removeQueueItem } from "@/services/queueEditing";
 import { useUiStore } from "@/stores/uiStore";
 import { useLyrics } from "@/hooks/useLyrics";
@@ -8,9 +9,12 @@ import { useLyricAutoScroll } from "@/hooks/useLyricAutoScroll";
 import { coverSrc, NP_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE } from "@/utils/imageReferrerPolicy";
 import { DownloadQualityButton } from "@/components/DownloadQualityButton";
 import { SongAddMenuButton } from "@/components/SongAddMenuButton";
+import { SongCommentsModal } from "@/components/SongCommentsModal";
+import { SimilarSongsModal } from "@/components/SimilarSongsModal";
+import { MvPlayerModal } from "@/components/MvPlayerModal";
 import { VirtualList } from "@/components/VirtualList";
 import { formatTime } from '@/utils/formatTime';
-import { SaveQueueButton, QueueMoveHandle, dropQueueItem } from './QueueTools';
+import { SaveQueueButton, ClearQueueButton, QueueMoveHandle, dropQueueItem } from './QueueTools';
 
 /**
  * 「正在播放」右栏。
@@ -21,6 +25,7 @@ import { SaveQueueButton, QueueMoveHandle, dropQueueItem } from './QueueTools';
 export function NowPlayingPanel() {
   const close = useUiStore((s) => s.setNowPlayingOpen);
   const [tab, setTab] = useState<"queue" | "lyrics">("queue");
+  const [communityModal, setCommunityModal] = useState<"comments" | "similar" | "mv" | null>(null);
   const current = usePlayerStore((s) => s.current);
   const queueLength = usePlayerStore((s) => s.queue.length);
 
@@ -72,6 +77,37 @@ export function NowPlayingPanel() {
           <div className="af-np-tools">
             <SongAddMenuButton song={current} className="af-icon-btn af-icon-btn-sm" iconSize={16} title="添加到我的喜欢或歌单" />
             <DownloadQualityButton song={current} className="af-icon-btn af-icon-btn-sm" iconSize={16} title="下载" />
+            {current.source === "wy" && (
+              <>
+                <button
+                  type="button"
+                  className="af-icon-btn af-icon-btn-sm"
+                  aria-label="歌曲评论"
+                  title="歌曲评论"
+                  onClick={() => setCommunityModal("comments")}
+                >
+                  <MessageSquare size={15} strokeWidth={1.8} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="af-icon-btn af-icon-btn-sm"
+                  aria-label="相似歌曲"
+                  title="相似歌曲"
+                  onClick={() => setCommunityModal("similar")}
+                >
+                  <Sparkles size={15} strokeWidth={1.8} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="af-icon-btn af-icon-btn-sm"
+                  aria-label="播放 MV"
+                  title="播放 MV"
+                  onClick={() => setCommunityModal("mv")}
+                >
+                  <Film size={15} strokeWidth={1.8} aria-hidden="true" />
+                </button>
+              </>
+            )}
           </div>
         </>
       ) : (
@@ -81,6 +117,22 @@ export function NowPlayingPanel() {
       {tab === "queue" ? <QueueList /> : <LyricsPane />}
 
       {tab === "queue" && queueLength === 0 && <div className="af-np-hint">队列是空的，从任意列表播放一首就会出现在这里</div>}
+
+      <SongCommentsModal
+        open={communityModal === "comments"}
+        song={current}
+        onClose={() => setCommunityModal(null)}
+      />
+      <SimilarSongsModal
+        open={communityModal === "similar"}
+        song={current}
+        onClose={() => setCommunityModal(null)}
+      />
+      <MvPlayerModal
+        open={communityModal === "mv"}
+        song={current}
+        onClose={() => setCommunityModal(null)}
+      />
     </aside>
   );
 }
@@ -98,7 +150,10 @@ function QueueList() {
         <span>{upcoming > 0 ? `接下来 ${upcoming} 首` : "队列"}</span>
         <span>{queue.length} 首</span>
       </div>
-      <SaveQueueButton />
+      <div className="af-queue-tools-row">
+        <SaveQueueButton />
+        <ClearQueueButton />
+      </div>
       <VirtualList items={queue} rowHeight={46} scrollRootSelector=".af-np-body"
         scrollToIndex={currentIndex} scrollToKey={currentIndex} scrollAlign="center" scrollBehavior="auto"
         getItemKey={(song, index) => `${song.source}:${song.id}:${index}`}
@@ -152,15 +207,31 @@ function QueueList() {
 function LyricsPane() {
   const current = usePlayerStore((s) => s.current);
   const progress = usePlayerStore((s) => s.progress);
+  const duration = usePlayerStore((s) => s.duration);
+  const setProgress = usePlayerStore((s) => s.setProgress);
   const isPlaying = usePlayerStore((s) => s.status === "playing");
-  const { lyrics, currentLine, isLoading } = useLyrics(current, progress);
+  const manualOffsetMs = useSettingsStore((s) => s.settings?.lyricManualOffsetMs ?? 0);
+  const showTranslation = useSettingsStore((s) => s.settings?.lyricShowTranslation === true);
+  const showRomanization = useSettingsStore((s) => s.settings?.lyricShowRomanization === true);
+  const { lyrics, currentLine, isLoading } = useLyrics(current, progress + manualOffsetMs / 1000);
   const contentKey = `${current?.source}:${current?.id}:${lyrics.length}:${lyrics[0]?.time}:${lyrics[lyrics.length - 1]?.time}`;
+  const layoutKey = `${contentKey}:${showTranslation}:${showRomanization}`;
   const bindings = useLyricAutoScroll<HTMLParagraphElement>({
     currentLineIndex: currentLine,
     contentKey,
-    layoutKey: contentKey,
+    layoutKey,
     isPlaying,
   });
+
+  const seekLine = (lineTime: number) => {
+    const rawTarget = Math.max(0, lineTime - manualOffsetMs / 1000);
+    setProgress(duration > 0 ? Math.min(duration, rawTarget) : rawTarget);
+  };
+
+  const handleSeekLine = (lineTime: number) => {
+    if (bindings.consumeDragSuppressedClick()) return;
+    seekLine(lineTime);
+  };
 
   if (!current) return <div className="af-np-hint">还没有正在播放的歌曲</div>;
   if (isLoading && lyrics.length === 0) return <div className="af-np-hint">正在加载歌词…</div>;
@@ -181,10 +252,25 @@ function LyricsPane() {
         <p
           key={`${line.time}-${index}`}
           ref={bindings.setLineRef(index)}
-          className={`af-np-lyric ${index === currentLine ? "af-active" : ""}`}
+          className={`af-np-lyric af-lyric-seekable ${index === currentLine ? "af-active" : ""}`}
           aria-current={index === currentLine ? "true" : undefined}
+          role="button"
+          tabIndex={0}
+          title="点击跳转到此句"
+          onClick={() => handleSeekLine(line.time)}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget || !["Enter", " "].includes(event.key)) return;
+            event.preventDefault();
+            seekLine(line.time);
+          }}
         >
-          {line.text || "♪"}
+          <span>{line.text || "♪"}</span>
+          {showTranslation && line.tr ? (
+            <span className="af-np-lyric-sub">{line.tr}</span>
+          ) : null}
+          {showRomanization && line.roma ? (
+            <span className="af-np-lyric-sub">{line.roma}</span>
+          ) : null}
         </p>
       ))}
     </div>
