@@ -70,3 +70,12 @@ pub fn set_lyric_window_locked(
 pub fn set_lyric_window_height(app: AppHandle, height: f64) -> Result<(), String> {
     crate::lyric_window::set_height(&app, height)
 }
+
+/// 当前前台是否处于「独占全屏」——这种状态下任何普通窗口（含置顶的歌词窗）都无法覆盖。
+///
+/// 只用于给设置页一句实话：真正独占全屏的游戏只能改成无边框窗口模式，
+/// 否则歌词窗再怎么置顶也压不上去（详见 `crate::topmost` 的模块注释）。
+#[tauri::command]
+pub fn get_lyric_topmost_blocked() -> bool {
+    crate::topmost::foreground_blocks_overlay()
+}

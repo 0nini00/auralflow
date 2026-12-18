@@ -545,6 +545,16 @@ export async function setLyricWindowHeight(height: number): Promise<void> {
   await invoke<void>("set_lyric_window_height", { height });
 }
 
+/**
+ * 当前前台是否处在「独占全屏」（D3D 独占全屏 / DWM 独立翻转）状态。
+ *
+ * 这种状态下窗口连置顶都压不上去——系统绕过桌面合成器直接出画，只有注入进
+ * 游戏进程的覆盖层能画在上面。设置页用它在置顶开关下方给出实话。
+ */
+export async function getLyricTopmostBlocked(): Promise<boolean> {
+  return invoke<boolean>("get_lyric_topmost_blocked");
+}
+
 /** 设置桌面歌词窗口锁定状态（鼠标穿透，持久化） */
 export async function setLyricWindowLocked(
   locked: boolean,

@@ -16,6 +16,7 @@ mod outbound;
 mod secret_store;
 mod smtc;
 mod taskbar;
+mod topmost;
 mod tray;
 mod window_state;
 
@@ -339,6 +340,7 @@ pub fn run() {
             commands::set_lyric_window_pinned,
             commands::set_lyric_window_locked,
             commands::set_lyric_window_height,
+            commands::get_lyric_topmost_blocked,
         ])
         .run(tauri::generate_context!());
 

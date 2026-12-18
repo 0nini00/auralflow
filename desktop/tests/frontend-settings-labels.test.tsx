@@ -7,7 +7,12 @@ import { SyncSettingsSection } from "../src/views/settings/SyncSettingsSection";
 import { __resetSettingsStoreForTests, useSettingsStore, type AppSettings } from "../src/stores/settingsStore";
 import { seedSettings } from "./helpers/settingsFixture";
 
-const deps = vi.hoisted(() => ({ loadSettings: vi.fn(), patchSettings: vi.fn(), isLyricWindowOpen: vi.fn() }));
+const deps = vi.hoisted(() => ({
+  loadSettings: vi.fn(),
+  patchSettings: vi.fn(),
+  isLyricWindowOpen: vi.fn(),
+  getLyricTopmostBlocked: vi.fn(),
+}));
 vi.mock("@lx/tauri-bridge", () => ({ ...deps, setLyricWindowPinned: vi.fn() }));
 vi.mock("@/services/logger", () => ({ logger: { warn: vi.fn() } }));
 vi.mock("@/utils/desktopLyricToggle", () => ({ toggleDesktopLyricFromPlayer: vi.fn() }));
@@ -35,6 +40,7 @@ beforeEach(() => {
   __resetSettingsStoreForTests();
   seedSettings(settings);
   deps.isLyricWindowOpen.mockResolvedValue(false);
+  deps.getLyricTopmostBlocked.mockResolvedValue(false);
   deps.patchSettings.mockImplementation(async (patch: object) => ({ ...useSettingsStore.getState().settings, ...patch }));
   deps.loadSettings.mockImplementation(async () => useSettingsStore.getState().settings);
   container = document.createElement("div");
@@ -156,4 +162,28 @@ it("桌面歌词基础开关均具备与可见行标题一致的名称", async (
     const visibleLabel = input.closest(".af-setting-row")!.querySelector(".af-setting-row-label")!.textContent;
     expect(input.getAttribute("aria-label")).toBe(visibleLabel);
   }
+});
+
+/** 等两轮微任务/宏任务：一轮让 isLyricWindowOpen 回设 windowOpen，一轮让检测结果落定。 */
+async function flushProbe() {
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+}
+
+it("独占全屏时在置顶开关下方给出实话，而不是假装置顶已生效", async () => {
+  seedSettings({ ...settings, lyricPinned: true });
+  deps.isLyricWindowOpen.mockResolvedValue(true);
+  deps.getLyricTopmostBlocked.mockResolvedValue(true);
+  await mount(<DesktopLyricSettingsSection />);
+  await flushProbe();
+  expect(deps.getLyricTopmostBlocked).toHaveBeenCalled();
+  expect(container.textContent).toContain("Windows 不允许普通窗口");
+  expect(container.textContent).toContain("无边框");
+});
+
+it("置顶未开启时不查询独占全屏状态，也不提示", async () => {
+  await mount(<DesktopLyricSettingsSection />);
+  await flushProbe();
+  expect(deps.getLyricTopmostBlocked).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain("Windows 不允许普通窗口");
 });

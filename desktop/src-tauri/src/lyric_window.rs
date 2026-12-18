@@ -8,7 +8,7 @@ use crate::logging::ResultExt;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{
     async_runtime::{spawn, JoinHandle},
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
@@ -34,7 +34,12 @@ const MIN_HEIGHT: f64 = 44.0;
 const MAX_RESTORE_WIDTH: f64 = 720.0;
 const MAX_RESTORE_HEIGHT: f64 = 560.0;
 const UNLOCK_WINDOW_SIZE: f64 = 46.0;
-const ALWAYS_ON_TOP_LOOP_MS: u64 = 1500;
+/// 置顶巡检里轮询「前台窗口是不是我们自己」的间隔。前台一变就在下一 tick 内重申
+/// 置顶，400ms 大约是一两次输入的延迟，肉眼看不到歌词被游戏压下去过。
+const TOPMOST_WATCH_MS: u64 = 400;
+/// 前台一直是别的程序时的无条件重申间隔。有的全屏程序会自己反复重申置顶却不换
+/// 前台，靠这个心跳把歌词重新插回 topmost 层顶部。
+const TOPMOST_HEARTBEAT_MS: u64 = 2000;
 // 锁定态下光标轮询间隔：在窗口内时临时解除穿透以支持 hover 工具栏
 const LOCK_CURSOR_POLL_MS: u64 = 150;
 const LOCK_TOKEN_SEQUENCE_MASK: u64 = 0xffff_ffff;
@@ -182,15 +187,20 @@ fn store_lyric_pinned(pinned: bool) {
 /// 切换置顶状态；同时写回 settings.lyric_pinned
 pub fn set_pinned(app: &AppHandle, pinned: bool) -> Result<(), String> {
     store_lyric_pinned(pinned);
-    if let Some(window) = app.get_webview_window(LYRIC_LABEL) {
+    for (label, error) in [
+        (LYRIC_LABEL, "设置置顶失败"),
+        (LYRIC_UNLOCK_LABEL, "设置解锁按钮置顶失败"),
+    ] {
+        let Some(window) = app.get_webview_window(label) else {
+            continue;
+        };
+        // 取消置顶必须走这个接口：它把 WS_EX_TOPMOST 从窗口样式里摘掉。
         window
             .set_always_on_top(pinned)
-            .map_err(|e| format!("设置置顶失败: {}", e))?;
-    }
-    if let Some(unlock) = app.get_webview_window(LYRIC_UNLOCK_LABEL) {
-        unlock
-            .set_always_on_top(pinned)
-            .map_err(|e| format!("设置解锁按钮置顶失败: {}", e))?;
+            .map_err(|e| format!("{}: {}", error, e))?;
+        // 置顶时不能只靠上一行：tao 只在标志位变化时才落到 SetWindowPos，
+        // 标志位已经是 true（重复点开关、或设置里一直是开）时它是空操作。
+        crate::topmost::raise_if_pinned(&window, pinned);
     }
     crate::config::patch_settings(app, json!({ "lyricPinned": pinned }))?;
     if pinned {
@@ -424,6 +434,9 @@ fn create(app: &AppHandle) -> Result<(), String> {
     window
         .show()
         .map_err(|e| format!("显示歌词窗口失败: {}", e))?;
+    // 建窗时 always_on_top(pinned) 只把 WS_EX_TOPMOST 写进样式，窗口可能落在
+    // topmost 层的后半段（被已存在的置顶窗口压住），这里直接插到层顶。
+    crate::topmost::raise_if_pinned(&window, pinned);
     LYRIC_CREATE_PENDING.store(false, Ordering::SeqCst);
     invalidate_lyric_window_epoch("create");
     let runtime_known = LYRIC_LOCK_RUNTIME_KNOWN.load(Ordering::SeqCst);
@@ -638,6 +651,10 @@ fn schedule_unlock_window_sync(app: &AppHandle) {
 /// sleep 不可取消，旧任务醒来时可能已经有新任务在跑，单个 bool 无法区分
 /// "该停下" 和 "别人在跑"，旧任务退出时会清掉新任务的守卫。
 /// 每次 clear 递增 generation，任务只在自己那一代仍是当前代时继续。
+///
+/// 巡检不能走 `window.set_always_on_top(true)`：tao 只在标志位真的变化时才落到
+/// `SetWindowPos`，对已置顶的窗口再调一次是**空操作**（详见 `crate::topmost` 的模块注释）。
+/// 这里直接调 `topmost::raise_topmost`，真的把窗口重新插回 topmost 层顶部。
 fn ensure_always_on_top_loop(app: &AppHandle) {
     if ALWAYS_ON_TOP_LOOP_RUNNING.swap(true, Ordering::SeqCst) {
         return;
@@ -646,8 +663,11 @@ fn ensure_always_on_top_loop(app: &AppHandle) {
 
     let app = app.clone();
     spawn(async move {
+        // 上一 tick 看到的前台窗口是否属于本进程；None = 还没看过，第一 tick 就要重申。
+        let mut last_foreground_ours: Option<bool> = None;
+        let mut last_raise: Option<Instant> = None;
         loop {
-            tokio::time::sleep(Duration::from_millis(ALWAYS_ON_TOP_LOOP_MS)).await;
+            tokio::time::sleep(Duration::from_millis(TOPMOST_WATCH_MS)).await;
             if ALWAYS_ON_TOP_LOOP_GENERATION.load(Ordering::SeqCst) != generation {
                 break;
             }
@@ -661,14 +681,28 @@ fn ensure_always_on_top_loop(app: &AppHandle) {
                 clear_always_on_top_loop();
                 break;
             };
-            window
-                .set_always_on_top(true)
-                .log_warn("[lyric-window] 置顶巡检重申歌词窗置顶失败");
-            if let Some(unlock) = app.get_webview_window(LYRIC_UNLOCK_LABEL) {
-                unlock
-                    .set_always_on_top(true)
-                    .log_warn("[lyric-window] 置顶巡检重申解锁按钮置顶失败");
+
+            // 自己（主窗/设置页/菜单）在前台时歌词本来就压在上面，重申只会去抢别的
+            // topmost 窗口的位置（比如把歌词压到主窗右键菜单上），因此直接跳过。
+            let foreground_ours = crate::topmost::foreground_is_ours();
+            let foreground_changed = last_foreground_ours != Some(foreground_ours);
+            last_foreground_ours = Some(foreground_ours);
+            if foreground_ours {
+                continue;
             }
+
+            let heartbeat_due = last_raise
+                .map(|at| at.elapsed() >= Duration::from_millis(TOPMOST_HEARTBEAT_MS))
+                .unwrap_or(true);
+            if !foreground_changed && !heartbeat_due {
+                continue;
+            }
+
+            crate::topmost::raise_topmost(&window);
+            if let Some(unlock) = app.get_webview_window(LYRIC_UNLOCK_LABEL) {
+                crate::topmost::raise_topmost(&unlock);
+            }
+            last_raise = Some(Instant::now());
         }
     });
 }

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { AlignCenter, AlignLeft, AlignRight, Mic2, RotateCcw, Type } from "lucide-react";
-import { isLyricWindowOpen, setLyricWindowPinned, type RustAppSettings } from "@lx/tauri-bridge";
+import { isLyricWindowOpen, setLyricWindowPinned, getLyricTopmostBlocked, type RustAppSettings } from "@lx/tauri-bridge";
 import {
   resetSettingsToDefault,
   updateSettings,
@@ -101,6 +101,7 @@ export function DesktopLyricSettingsSection() {
   const animationIntensity = useLoadedSettings((s) => normalizeLyricAnimationIntensity(s.lyricAnimationIntensity));
   const manualOffsetMs = useLoadedSettings((s) => s.lyricManualOffsetMs);
   const [windowOpen, setWindowOpen] = useState(false);
+  const [topmostBlocked, setTopmostBlocked] = useState(false);
   const [status, setStatus] = useState("");
 
   useEffect(() => {
@@ -108,6 +109,36 @@ export function DesktopLyricSettingsSection() {
       setStatus(`读取桌面歌词窗口状态失败：${error instanceof Error ? error.message : String(error)}`);
     });
   }, []);
+
+  /**
+   * 独占全屏检测：置顶开着且歌词窗开着时每 2.5s 问一次后端。
+   *
+   * 真独占全屏（D3D 独占 / DWM 独立翻转）的游戏会绕过桌面合成器直接出画，
+   * 任何普通窗口——包括置顶的歌词窗——都压不上去，这是系统边界而不是开关没生效。
+   * 与其让用户以为置顶坏了，不如如实说一句「改成无边框窗口模式」。
+   */
+  useEffect(() => {
+    if (!pinned || !windowOpen) {
+      setTopmostBlocked(false);
+      return;
+    }
+    let cancelled = false;
+    const probe = async () => {
+      try {
+        const blocked = await getLyricTopmostBlocked();
+        if (!cancelled) setTopmostBlocked(blocked);
+      } catch {
+        // 查询失败按「未受限」处理：宁可少提示，也不给假的限制说明。
+        if (!cancelled) setTopmostBlocked(false);
+      }
+    };
+    void probe();
+    const timer = window.setInterval(() => void probe(), 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [pinned, windowOpen]);
 
   /** 写入歌词设置；失败时界面由 store 回到真实值，这里只负责把原因告诉用户。 */
   const patchLyricSetting = async (patch: SettingsPatch, errorPrefix = "") => {
@@ -282,7 +313,7 @@ export function DesktopLyricSettingsSection() {
         </div>
 
         <div className="af-settings-card">
-          <SettingRow label="始终置顶" hint="歌词窗口始终悬浮在其他窗口上方">
+          <SettingRow label="始终置顶" hint="歌词窗口悬浮在其他窗口之上；独占全屏的程序无法覆盖">
             <input
               type="checkbox"
               className="af-switch"
@@ -292,6 +323,12 @@ export function DesktopLyricSettingsSection() {
               onChange={(e) => handlePinnedChange(e.target.checked)}
             />
           </SettingRow>
+          {topmostBlocked && (
+            <p className="af-settings-warning" role="note">
+              检测到独占全屏的程序正在前台：Windows 不允许普通窗口（包括置顶的歌词窗）盖住独占全屏的画面。
+              把该程序改成「无边框窗口 / 窗口化全屏」模式，歌词就能正常显示在最前面。
+            </p>
+          )}
           <SettingRow label="暂停时隐藏" hint="暂停播放时自动隐藏歌词窗口">
             <input
               type="checkbox"
