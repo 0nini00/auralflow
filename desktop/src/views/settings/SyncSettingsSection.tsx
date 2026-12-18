@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { PlaybackHandoffControls } from '@/components/PlaybackHandoffControls';
 import { CloudSyncRefusalError, CloudUploadConflictError } from "@lx/core";
 import { useCustomSourceStore } from "@/stores/customSourceStore";
@@ -38,6 +39,7 @@ export function SyncSettingsSection() {
   const [syncStatus, setSyncStatus] = useState("");
   const [syncError, setSyncError] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const lifecycleRef = useRef({ active: false });
   // 每次编辑都有独立标记，旧保存完成不能清除同字段的新编辑（包括 A → B → A）。
   const dirtyFieldsRef = useRef(new Map<WebdavField, { value: string | boolean }>());
@@ -310,16 +312,28 @@ export function SyncSettingsSection() {
 
       <div className="af-settings-group">
         <label className="af-settings-label" htmlFor={`${formId}-password`}>密码</label>
-        <input
-          id={`${formId}-password`}
-          className="af-settings-input"
-          type="password"
-          value={webdavPass}
-          onChange={(e) => editConfig("webdavPassword", e.target.value)}
-          onBlur={handleInputBlur}
-          disabled={syncBusy}
-          autoComplete="off"
-        />
+        <div className="af-settings-input-group">
+          <input
+            id={`${formId}-password`}
+            className="af-settings-input"
+            type={showPassword ? "text" : "password"}
+            value={webdavPass}
+            onChange={(e) => editConfig("webdavPassword", e.target.value)}
+            onBlur={handleInputBlur}
+            disabled={syncBusy}
+            autoComplete="off"
+          />
+          <button
+            type="button"
+            className="af-settings-small-button"
+            onClick={() => setShowPassword((prev) => !prev)}
+            aria-label={showPassword ? "隐藏密码" : "显示密码"}
+            aria-pressed={showPassword}
+            title={showPassword ? "隐藏密码" : "显示密码"}
+          >
+            {showPassword ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+          </button>
+        </div>
       </div>
 
       <div className="af-settings-group">
@@ -343,6 +357,14 @@ export function SyncSettingsSection() {
       <div className="af-settings-action-group">
         <span className="af-settings-label">连接</span>
         <div className="af-settings-input-group">
+          <button
+            type="button"
+            className="af-settings-small-button"
+            onClick={() => { void saveWebdavConfig(); }}
+            disabled={syncBusy || savingCount > 0 || dirtyCount === 0}
+          >
+            {savingCount > 0 ? "保存中…" : "保存配置"}
+          </button>
           <button type="button" className="af-settings-small-button" onClick={handleTest} disabled={syncBusy}>测试连接</button>
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
   ChevronDown,
@@ -11,6 +11,9 @@ import {
   ListPlus,
   Download,
   CornerDownRight,
+  Search,
+  Trash2,
+  X,
 } from "lucide-react";
 import { DownloadQualityMenu } from "@/components/DownloadQualityButton";
 import { HistoryCalendar } from "@/components/HistoryCalendar";
@@ -37,9 +40,14 @@ const UNKNOWN_DAY = 0;
 
 export function HistoryView() {
   const entries = useHistoryStore((s) => s.entries);
+  const replaceAll = useHistoryStore((s) => s.replaceAll);
   const playNext = usePlayNextAction();
   const playQueue = usePlayerStore((s) => s.playQueue);
   const [selectedDay, setSelectedDay] = useState(() => dayStartOf(Date.now()));
+  const [filterQuery, setFilterQuery] = useState("");
+  useEffect(() => {
+    setFilterQuery("");
+  }, [selectedDay]);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [addMenu, setAddMenu] = useState<{ song: MusicInfo; anchor: HTMLElement } | null>(null);
   const [downloadMenu, setDownloadMenu] = useState<{ song: MusicInfo; anchor: HTMLElement } | null>(null);
@@ -59,7 +67,21 @@ export function HistoryView() {
       : filterEntriesByDay(entries, selectedDay)),
     [entries, selectedDay, unknownEntries],
   );
-  const songs = useMemo(() => dayEntries.map((entry) => entry.song), [dayEntries]);
+  const normalizedFilter = filterQuery.trim().toLowerCase();
+  const visibleEntries = useMemo(() => {
+    if (!normalizedFilter) return dayEntries;
+    return dayEntries.filter((entry) =>
+      `${entry.song.name} ${entry.song.singer ?? ""} ${entry.song.albumName ?? ""}`
+        .toLowerCase()
+        .includes(normalizedFilter),
+    );
+  }, [dayEntries, normalizedFilter]);
+  const songs = useMemo(() => visibleEntries.map((entry) => entry.song), [visibleEntries]);
+  const handleRemoveEntry = (entryIndex: number) => {
+    const target = visibleEntries[entryIndex];
+    if (!target) return;
+    replaceAll(entries.filter((item) => item !== target));
+  };
   const historyCover = coverSrc(
     entries[0]?.song.img || entries[0]?.song.picUrl || "",
     DETAIL_COVER_CSS_SIZE,
@@ -182,13 +204,37 @@ export function HistoryView() {
                   时间未知 {unknownEntries.length}
                 </button>
               )}
+
+              {dayEntries.length > 0 && (
+                <div className="af-list-filter-bar af-list-filter-inline">
+                  <Search size={14} className="af-list-filter-icon" aria-hidden="true" />
+                  <input
+                    type="text"
+                    className="af-list-filter-input"
+                    aria-label="筛选当天播放历史"
+                    placeholder="筛选当天曲目或歌手…"
+                    value={filterQuery}
+                    onChange={(event) => setFilterQuery(event.target.value)}
+                  />
+                  {filterQuery && (
+                    <button
+                      type="button"
+                      className="af-list-filter-clear"
+                      aria-label="清空历史筛选"
+                      onClick={() => setFilterQuery("")}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {songs.length === 0 ? (
               <EmptyState
                 icon={History}
-                title={isUnknownDay ? "没有时间未知的记录" : "当天没有播放记录"}
-                description={isUnknownDay ? "所有记录都带真实播放时间。" : "换一天看看，或继续播放歌曲。"}
+                title={normalizedFilter ? "没有匹配的记录" : isUnknownDay ? "没有时间未知的记录" : "当天没有播放记录"}
+                description={normalizedFilter ? "试试更换关键词，或清空筛选查看当天全部记录。" : isUnknownDay ? "所有记录都带真实播放时间。" : "换一天看看，或继续播放歌曲。"}
               />
             ) : (
               <>
@@ -268,6 +314,7 @@ export function HistoryView() {
                             <ListPlus size={14} />
                           </button>
                           <button
+                            type="button"
                             className="af-action-btn"
                             onClick={(event) => {
                               event.stopPropagation();
@@ -278,7 +325,19 @@ export function HistoryView() {
                             aria-haspopup="menu"
                             aria-expanded={downloadMenu?.song === song}
                           >
-                            <Download size={14} />
+                            <Download size={14} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="af-action-btn af-delete-btn"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              handleRemoveEntry(index);
+                            }}
+                            title="从当天历史移除"
+                            aria-label={`从历史移除 ${song.name}`}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
                           </button>
                         </div>
                       </div>

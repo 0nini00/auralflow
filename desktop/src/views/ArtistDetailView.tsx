@@ -5,7 +5,7 @@
  * UI 风格对齐 PlaylistDetailView，复用同一套 song-list 类名。
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   getArtistDetail,
@@ -17,8 +17,8 @@ import { SongAddMenuButton } from "@/components/SongAddMenuButton";
 import { DownloadQualityButton } from "@/components/DownloadQualityButton";
 import { formatDuration } from "@/lib/utils";
 import { shuffleItems, type MusicInfo, type AlbumInfo } from "@lx/core";
-import { DETAIL_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE, coverSrc } from "@/utils/imageReferrerPolicy";
-import { Play, Shuffle, Clock, User, Loader2, CornerDownRight } from "lucide-react";
+import { CARD_COVER_CSS_SIZE, DETAIL_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE, coverSrc } from "@/utils/imageReferrerPolicy";
+import { Play, Shuffle, Clock, User, Loader2, CornerDownRight, Music2, Search, X } from "lucide-react";
 
 import { usePlayNextAction } from "@/hooks/usePlayNextAction";
 interface ArtistInfo {
@@ -41,6 +41,7 @@ export function ArtistDetailView() {
   type PendingPlayAction = 'play-all' | 'shuffle' | `track:${number}` | null;
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const tabBaseId = useId();
 
   const [tab, setTab] = useState<"songs" | "albums">("songs");
   const [info, setInfo] = useState<ArtistInfo | null>(null);
@@ -49,7 +50,19 @@ export function ArtistDetailView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [descExpanded, setDescExpanded] = useState(false);
+  const [filterQuery, setFilterQuery] = useState("");
+  const [reloadSeed, setReloadSeed] = useState(0);
   const [pendingPlayAction, setPendingPlayAction] = useState<PendingPlayAction>(null);
+
+  const visibleSongs = useMemo(() => {
+    const keyword = filterQuery.trim().toLowerCase();
+    if (!keyword) return songs;
+    return songs.filter((song) =>
+      song.name.toLowerCase().includes(keyword)
+      || song.singer.toLowerCase().includes(keyword)
+      || (song.albumName ?? "").toLowerCase().includes(keyword),
+    );
+  }, [songs, filterQuery]);
 
   const playNext = usePlayNextAction();
   const playQueue = usePlayerStore((s) => s.playQueue);
@@ -71,6 +84,7 @@ export function ArtistDetailView() {
     let cancelled = false;
     setLoading(true);
     setError("");
+    setFilterQuery("");
 
     Promise.all([getArtistDetail(id), getArtistSongs(id), getArtistAlbums(id)])
       .then(([detail, songsRes, albumsRes]) => {
@@ -90,7 +104,7 @@ export function ArtistDetailView() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, reloadSeed]);
 
   if (loading) {
     return (
@@ -109,9 +123,18 @@ export function ArtistDetailView() {
         <div className="af-empty-state">
           <p>加载失败</p>
           <span>{error || "歌手不存在"}</span>
-          <button className="af-btn-primary" style={{ marginTop: 16 }} onClick={() => navigate(-1)}>
-            返回
-          </button>
+          <div className="af-playlist-actions" style={{ marginTop: 16 }}>
+            <button
+              type="button"
+              className="af-btn-primary"
+              onClick={() => setReloadSeed((seed) => seed + 1)}
+            >
+              重试
+            </button>
+            <button type="button" className="af-btn-secondary" onClick={() => navigate(-1)}>
+              返回
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -177,16 +200,16 @@ export function ArtistDetailView() {
             <div className="af-playlist-actions">
               <button
                 className="af-btn-primary"
-                onClick={() => songs.length > 0 && void runPlayQueueAction('play-all', songs, 0)}
-                disabled={songs.length === 0 || isPlayAllPending}
+                onClick={() => visibleSongs.length > 0 && void runPlayQueueAction('play-all', visibleSongs, 0)}
+                disabled={visibleSongs.length === 0 || isPlayAllPending}
               >
                 {isPlayAllPending ? <Loader2 size={16} className="af-spin" /> : <Play size={16} fill="currentColor" />}
                 <span>{isPlayAllPending ? '加载中' : '播放热门'}</span>
               </button>
               <button
                 className="af-btn-secondary"
-                onClick={() => songs.length > 0 && void runPlayQueueAction('shuffle', shuffleItems(songs), 0)}
-                disabled={songs.length === 0 || isShufflePending}
+                onClick={() => visibleSongs.length > 0 && void runPlayQueueAction('shuffle', shuffleItems(visibleSongs), 0)}
+                disabled={visibleSongs.length === 0 || isShufflePending}
               >
                 {isShufflePending ? <Loader2 size={16} className="af-spin" /> : <Shuffle size={16} />}
                 <span>{isShufflePending ? '加载中' : '随机播放'}</span>
@@ -196,14 +219,24 @@ export function ArtistDetailView() {
         </div>
       </div>
 
-      <div className="af-artist-tabs">
+      <div className="af-artist-tabs" role="tablist" aria-label="歌手内容分类">
         <button
+          id={`${tabBaseId}-tab-songs`}
+          type="button"
+          role="tab"
+          aria-selected={tab === "songs"}
+          aria-controls={`${tabBaseId}-panel-songs`}
           className={tab === "songs" ? "af-tab-active" : ""}
           onClick={() => setTab("songs")}
         >
           热门歌曲（{songs.length}）
         </button>
         <button
+          id={`${tabBaseId}-tab-albums`}
+          type="button"
+          role="tab"
+          aria-selected={tab === "albums"}
+          aria-controls={`${tabBaseId}-panel-albums`}
           className={tab === "albums" ? "af-tab-active" : ""}
           onClick={() => setTab("albums")}
         >
@@ -212,11 +245,44 @@ export function ArtistDetailView() {
       </div>
 
       {tab === "songs" && (
-        <div className="af-playlist-songs">
+        <div
+          id={`${tabBaseId}-panel-songs`}
+          role="tabpanel"
+          aria-labelledby={`${tabBaseId}-tab-songs`}
+          className="af-playlist-songs"
+        >
           {songs.length === 0 ? (
             <div className="af-empty-state"><p>暂无热门歌曲</p></div>
           ) : (
             <>
+              <div className="af-list-filter-bar">
+                <Search size={15} className="af-list-filter-icon" aria-hidden="true" />
+                <input
+                  type="text"
+                  className="af-list-filter-input"
+                  aria-label="筛选歌手热门歌曲"
+                  placeholder="筛选热门歌曲或专辑…"
+                  value={filterQuery}
+                  onChange={(event) => setFilterQuery(event.target.value)}
+                />
+                {filterQuery && (
+                  <button
+                    type="button"
+                    className="af-list-filter-clear"
+                    aria-label="清空歌曲筛选"
+                    onClick={() => setFilterQuery("")}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              {visibleSongs.length === 0 ? (
+                <div className="af-empty-state">
+                  <p>没有匹配的歌曲</p>
+                  <span>试试更换关键词，或清空筛选查看全部 {songs.length} 首歌曲</span>
+                </div>
+              ) : (
+                <>
               <div className="af-song-list-header">
                 <div className="af-col-index">#</div>
                 <div className="af-col-title">标题</div>
@@ -226,16 +292,24 @@ export function ArtistDetailView() {
                 <div className="af-col-actions"></div>
               </div>
               <div className="af-song-list-body">
-                {songs.map((song, index) => (
+                {visibleSongs.map((song, index) => (
                   <div
                     key={`${song.source}-${song.id}-${index}`}
                     className="af-song-list-row"
-                    onClick={() => { void runPlayQueueAction(`track:${index}`, songs, index); }}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`播放 ${song.name}`}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget || !["Enter", " "].includes(event.key)) return;
+                      event.preventDefault();
+                      void runPlayQueueAction(`track:${index}`, visibleSongs, index);
+                    }}
+                    onClick={() => { void runPlayQueueAction(`track:${index}`, visibleSongs, index); }}
                   >
                     <div className="af-col-index">{index + 1}</div>
                     <div className="af-col-title">
                       <div className="af-song-cover">
-                        {song.img ? <img src={coverSrc(song.img, ROW_COVER_CSS_SIZE)} alt={song.name} /> : <div className="af-cover-placeholder">暂无封面</div>}
+                        {song.img ? <img src={coverSrc(song.img, ROW_COVER_CSS_SIZE)} alt={song.name} /> : <div className="af-cover-placeholder"><Music2 size={16} aria-hidden="true" /></div>}
                       </div>
                       <span>{song.name}</span>
                     </div>
@@ -243,7 +317,7 @@ export function ArtistDetailView() {
                     <div className="af-col-album">{song.albumName || "-"}</div>
                     <div className="af-col-duration">{formatDuration(song.interval || 0)}</div>
                     <div className="af-col-actions" onClick={(e) => e.stopPropagation()}>
-                      <button className="af-action-btn" onClick={() => playNext(song)} title="下一首播放" aria-label="下一首播放">
+                      <button type="button" className="af-action-btn" onClick={() => playNext(song)} title="下一首播放" aria-label="下一首播放">
                         <CornerDownRight size={14} />
                       </button>
                       <SongAddMenuButton
@@ -260,13 +334,20 @@ export function ArtistDetailView() {
                   </div>
                 ))}
               </div>
+                </>
+              )}
             </>
           )}
         </div>
       )}
 
       {tab === "albums" && (
-        <div className="af-artist-albums-grid">
+        <div
+          id={`${tabBaseId}-panel-albums`}
+          role="tabpanel"
+          aria-labelledby={`${tabBaseId}-tab-albums`}
+          className="af-artist-albums-grid"
+        >
           {albums.length === 0 ? (
             <div className="af-empty-state"><p>暂无专辑</p></div>
           ) : (
@@ -278,7 +359,7 @@ export function ArtistDetailView() {
                 onClick={() => navigate(`/album/${album.id}`)}
               >
                 <div className="af-album-cover">
-                  {album.picUrl ? <img src={coverSrc(album.picUrl, ROW_COVER_CSS_SIZE)} alt={album.name} /> : <div className="af-cover-placeholder">暂无封面</div>}
+                  {album.picUrl ? <img src={coverSrc(album.picUrl, CARD_COVER_CSS_SIZE)} alt={album.name} /> : <div className="af-cover-placeholder"><Music2 size={32} aria-hidden="true" /></div>}
                 </div>
                 <div className="af-album-meta">
                   <h3 className="af-album-name">{album.name}</h3>

@@ -7,6 +7,18 @@ import {
 } from "@/services/autostartService";
 import { SettingRow } from "./SettingRow";
 
+const KEYBOARD_SHORTCUTS: ReadonlyArray<{ keys: string[]; label: string }> = [
+  { keys: ["Space"], label: "播放 / 暂停" },
+  { keys: ["←", "→"], label: "快退 / 快进 5 秒" },
+  { keys: ["Shift", "← / →"], label: "上一首 / 下一首" },
+  { keys: ["↑", "↓"], label: "调大 / 调小音量" },
+  { keys: ["M"], label: "静音 / 取消静音" },
+  { keys: ["L"], label: "喜欢 / 取消喜欢当前歌曲" },
+  { keys: ["Q"], label: "打开 / 收起播放队列" },
+  { keys: ["Ctrl", "K"], label: "聚焦顶部搜索框" },
+  { keys: ["Esc"], label: "退出沉浸式播放或关闭弹层" },
+];
+
 export function MiscSettingsSection() {
   const cursorEffect = useLoadedSettings((s) => s.cursorEffect);
   const followSystemMediaControl = useLoadedSettings((s) => s.followSystemMediaControl);
@@ -180,6 +192,20 @@ export function MiscSettingsSection() {
             onChange={(e) => { void handleAutostartChange(e.target.checked); }}
           />
         </SettingRow>
+      </div>
+
+      <h3 className="af-settings-subsection-title">键盘快捷键</h3>
+      <div className="af-settings-card af-shortcuts-card" aria-label="键盘快捷键参考">
+        {KEYBOARD_SHORTCUTS.map((item) => (
+          <div key={item.label} className="af-shortcut-row">
+            <span className="af-shortcut-label">{item.label}</span>
+            <span className="af-shortcut-keys">
+              {item.keys.map((keyCap) => (
+                <kbd key={keyCap} className="af-kbd">{keyCap}</kbd>
+              ))}
+            </span>
+          </div>
+        ))}
       </div>
 
       {status && <p className="af-settings-hint" role="status">{status}</p>}

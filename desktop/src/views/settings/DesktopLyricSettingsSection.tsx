@@ -340,7 +340,7 @@ export function DesktopLyricSettingsSection() {
             <input type="checkbox" className="af-switch" role="switch" aria-label="显示注音"
               checked={showRuby} onChange={(e) => handleReadingChange("lyricShowRuby", e.target.checked)} />
           </SettingRow>
-          <SettingRow label="悬停隐藏" hint="鼠标不在歌词窗口上时淡化隐藏">
+          <SettingRow label="悬停隐藏" hint="鼠标悬停在歌词窗口上时淡化隐藏">
             <input
               type="checkbox"
               className="af-switch"
@@ -586,21 +586,24 @@ export function DesktopLyricSettingsSection() {
               </button>
             </div>
           </SettingRow>
-          <SettingRow label="下一行大小" hint="下一行字号相对当前行的比例；越大层次越均匀">
-            <div className="af-sfx-eq-row af-lyric-setting-row">
-              <input
-                id={`${controlId}-next-line-scale`}
-                type="range"
-                min={0.4}
-                max={1}
-                step={0.02}
-                value={nextLineScale}
-                aria-valuetext={`${Math.round(nextLineScale * 100)}%`}
-                onChange={(e) => handleNextLineScaleChange(parseFloat(e.target.value))}
-                className="af-sfx-range"
-              />
-              <span className="af-sfx-eq-value">{Math.round(nextLineScale * 100)}%</span>
-            </div>
+          <SettingRow
+            label="下一行大小"
+            hint="下一行字号相对当前行的比例；越大层次越均匀"
+            htmlFor={`${controlId}-next-line-scale`}
+          >
+            <input
+              id={`${controlId}-next-line-scale`}
+              type="range"
+              min={0.4}
+              max={1}
+              step={0.02}
+              value={nextLineScale}
+              aria-label="下一行大小"
+              aria-valuetext={`${Math.round(nextLineScale * 100)}%`}
+              onChange={(e) => handleNextLineScaleChange(parseFloat(e.target.value))}
+              className="af-sfx-range af-appearance-range"
+            />
+            <span className="af-appearance-value">{Math.round(nextLineScale * 100)}%</span>
           </SettingRow>
           <SettingRow label="文字描边" hint="给歌词加一圈描边，在视频 / 亮色背景上也看得清">
             <input

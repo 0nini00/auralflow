@@ -6,7 +6,7 @@ import type { LyricLine } from '@lx/core';
  * 状态来自 playerSync 接收主窗口广播；按钮通过 dispatchLyricAction 反向。
  */
 
-import { useMemo } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { calculateLyricLineProgress } from "@lx/core";
 import { usePlaybackMirrorStore } from "@/stores/playbackMirrorStore";
 import { useLyrics } from "@/hooks/useLyrics";
@@ -31,7 +31,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { TAURI_EVENTS, getLyricWindowState, listenTauriEvent, prepareLyricWindowLock, setLyricWindowHeight, setLyricWindowPinned, setLyricWindowLocked, toggleLyricWindow } from "@lx/tauri-bridge";
 import { Play, Pause, SkipBack, SkipForward, X, Pin, PinOff, Plus, Minus, Lock, Unlock } from "lucide-react";
 import type { CSSProperties, MouseEvent } from "react";
-import { memo, useEffect, useRef, useState } from "react";
 
 /** 歌词区上下各 2px 内边距（见 .af-lyric-stage），算窗口高度时要算进去 */
 const STAGE_VERTICAL_PADDING = 4;
@@ -356,12 +355,13 @@ function LoadedLyricWindowView() {
               ) : (
                 <LyricLineText
                   line={line}
-                  lineProgress={currentLineProgress}
+                  lineProgress={line.role === "current" ? currentLineProgress : 0}
                   sourceLine={line.index >= 0 ? lyrics[line.index] : undefined}
                   showRomanization={showRomanization}
                   showRuby={showRuby}
                   align={align}
                   activeColor={activeColor}
+                  unplayedColor={unplayedColor}
                   nextColor={nextColor}
                   enableAnimation={enableAnimation}
                   fontSize={fontSize}
@@ -385,24 +385,27 @@ function LoadedLyricWindowView() {
                 className="af-lyric-tool"
                 onClick={() => dispatchLyricAction("prev")}
                 title="上一首"
+                aria-label="上一首"
               >
-                <SkipBack size={16} />
+                <SkipBack size={16} aria-hidden="true" />
               </button>
               <button
                 type="button"
                 className="af-lyric-tool af-lyric-tool-primary"
                 onClick={() => dispatchLyricAction("play-pause")}
                 title={isPlaying ? "暂停" : "播放"}
+                aria-label={isPlaying ? "暂停" : "播放"}
               >
-                {isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+                {isPlaying ? <Pause size={16} fill="currentColor" aria-hidden="true" /> : <Play size={16} fill="currentColor" aria-hidden="true" />}
               </button>
               <button
                 type="button"
                 className="af-lyric-tool"
                 onClick={() => dispatchLyricAction("next")}
                 title="下一首"
+                aria-label="下一首"
               >
-                <SkipForward size={16} />
+                <SkipForward size={16} aria-hidden="true" />
               </button>
             </div>
 
@@ -412,42 +415,49 @@ function LoadedLyricWindowView() {
                 className="af-lyric-tool"
                 onClick={() => adjustFontSize(-2)}
                 title="减小字号"
+                aria-label="减小字号"
                 disabled={fontSize <= 16}
               >
-                <Minus size={16} />
+                <Minus size={16} aria-hidden="true" />
               </button>
               <button
                 type="button"
                 className="af-lyric-tool"
                 onClick={() => adjustFontSize(2)}
                 title="增大字号"
+                aria-label="增大字号"
                 disabled={fontSize >= 52}
               >
-                <Plus size={16} />
+                <Plus size={16} aria-hidden="true" />
               </button>
               <button
                 type="button"
                 className={`af-lyric-tool ${pinned ? "af-lyric-tool-active" : ""}`}
                 onClick={togglePinned}
                 title={pinned ? "取消始终显示在其他窗口上方" : "始终显示在其他窗口上方"}
+                aria-label={pinned ? "取消始终显示在其他窗口上方" : "始终显示在其他窗口上方"}
+                aria-pressed={pinned}
               >
-                {pinned ? <Pin size={16} /> : <PinOff size={16} />}
+                {pinned ? <Pin size={16} aria-hidden="true" /> : <PinOff size={16} aria-hidden="true" />}
               </button>
               <button
                 type="button"
                 className={`af-lyric-tool ${locked ? "af-lyric-tool-active" : ""}`}
                 onClick={toggleLocked}
                 title={locked ? "解锁窗口" : "锁定窗口"}
+                aria-label={locked ? "解锁窗口" : "锁定窗口"}
+                aria-pressed={locked}
               >
-                {locked ? <Lock size={16} /> : <Unlock size={16} />}
+                {locked ? <Lock size={16} aria-hidden="true" /> : <Unlock size={16} aria-hidden="true" />}
               </button>
               <button
                 type="button"
                 className="af-lyric-tool af-lyric-tool-danger"
                 onClick={handleClose}
                 title="关闭桌面歌词"
+                aria-label="关闭桌面歌词"
               >
-                <X size={16} />
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -462,21 +472,28 @@ function LoadedLyricWindowView() {
             className="af-lyric-tool"
             onClick={toggleLocked}
             title="解锁窗口"
+            aria-label="解锁窗口"
           >
-            <Unlock size={16} />
+            <Unlock size={16} aria-hidden="true" />
           </button>
           <button
             type="button"
             className="af-lyric-tool af-lyric-tool-danger"
             onClick={handleClose}
             title="关闭桌面歌词"
+            aria-label="关闭桌面歌词"
           >
-            <X size={16} />
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
       )}
 
-      <style>{`
+      <style>{LYRIC_WINDOW_STYLE}</style>
+    </div>
+  );
+}
+
+const LYRIC_WINDOW_STYLE = `
         html, body, #root {
           background: transparent !important;
           margin: 0;
@@ -501,7 +518,8 @@ function LoadedLyricWindowView() {
         .af-lyric-shell.af-lyric-locked:active {
           cursor: default;
         }
-        .af-lyric-shell:hover .af-lyric-drag-band {
+        .af-lyric-shell:hover .af-lyric-drag-band,
+        .af-lyric-shell:focus-within .af-lyric-drag-band {
           opacity: 1;
         }
         .af-lyric-shell.af-lyric-hover-hide:hover {
@@ -736,10 +754,7 @@ function LoadedLyricWindowView() {
             animation: none;
           }
         }
-      `}</style>
-    </div>
-  );
-}
+      `;
 
 interface LyricLineTextProps {
   line: DesktopLyricDisplayLine;
@@ -750,6 +765,8 @@ interface LyricLineTextProps {
   showRuby: boolean;
   align: string;
   activeColor: string;
+  /** 普通 LRC 当前行未唱部分颜色（与逐字卡拉OK共用同一设置项）。 */
+  unplayedColor: string;
   nextColor: string;
   enableAnimation: boolean;
   fontSize: number;
@@ -761,7 +778,7 @@ interface LyricLineTextProps {
   translationFontWeight: number;
 }
 
-function LyricLineText({
+const LyricLineText = memo(function LyricLineText({
   line,
   lineProgress: lineProgressValue,
   sourceLine,
@@ -769,6 +786,7 @@ function LyricLineText({
   showRuby,
   align,
   activeColor,
+  unplayedColor,
   nextColor,
   enableAnimation,
   fontSize,
@@ -794,6 +812,7 @@ function LyricLineText({
       ].filter(Boolean).join(" ")}
       style={{
         "--af-lyric-active-color": activeColor,
+        "--af-lyric-unplayed-color": unplayedColor,
         "--af-lyric-line-progress": lineProgress,
         color: isCurrent ? activeColor : nextColor,
         "--af-ruby-color": isCurrent ? activeColor : nextColor,
@@ -811,7 +830,7 @@ function LyricLineText({
       )}
     </div>
   );
-}
+});
 
 interface KaraokeLineProps {
   line: DesktopLyricDisplayLine;

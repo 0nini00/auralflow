@@ -1,22 +1,21 @@
-import { useEffect } from 'react';
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
 import { useDiscoveryStore } from '@/stores/discoveryStore';
 import { useWyAccountStore } from '@/stores/wyAccountStore';
 import { usePlayerStore } from '@/stores/playerStore';
+import { useUiStore } from '@/stores/uiStore';
 import { SongAddMenuButton } from '@/components/SongAddMenuButton';
 import { DownloadQualityButton } from '@/components/DownloadQualityButton';
 import { Select } from '@/components/ui';
 import { formatDuration } from '@/lib/utils';
-import { DETAIL_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
+import { DETAIL_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
 import { shuffleItems } from '@lx/core';
-import { Calendar, Play, Shuffle, RefreshCw, Clock, Loader2, CornerDownRight } from 'lucide-react';
+import { Calendar, Play, Shuffle, RefreshCw, Clock, Loader2, CornerDownRight, Music2, Search, X } from 'lucide-react';
 
 import { usePlayNextAction } from "@/hooks/usePlayNextAction";
 type PendingPlayAction = 'play-all' | 'shuffle' | `track:${number}` | null;
 
 export function DailyRecommendView() {
-  const navigate = useNavigate();
+  const openWyLoginModal = useUiStore((s) => s.openWyLoginModal);
   const account = useWyAccountStore((s) => s.account);
   const isWyLoaded = useWyAccountStore((s) => s.isLoaded);
   const daily = useDiscoveryStore((s) => s.daily);
@@ -33,8 +32,18 @@ export function DailyRecommendView() {
   const playNext = usePlayNextAction();
   const playQueue = usePlayerStore((s) => s.playQueue);
   const [pendingPlayAction, setPendingPlayAction] = useState<PendingPlayAction>(null);
+  const [filterQuery, setFilterQuery] = useState('');
   const isPlayAllPending = pendingPlayAction === 'play-all';
   const isShufflePending = pendingPlayAction === 'shuffle';
+  const visibleDaily = useMemo(() => {
+    const keyword = filterQuery.trim().toLowerCase();
+    if (!keyword) return daily;
+    return daily.filter((song) =>
+      song.name.toLowerCase().includes(keyword)
+      || song.singer.toLowerCase().includes(keyword)
+      || (song.albumName ?? '').toLowerCase().includes(keyword),
+    );
+  }, [daily, filterQuery]);
   const dailyCoverUrl = coverSrc(daily[0]?.img || daily[0]?.picUrl || "", DETAIL_COVER_CSS_SIZE);
   const today = (() => {
     const date = new Date();
@@ -56,6 +65,10 @@ export function DailyRecommendView() {
     void initializeDaily(account?.uid ?? '');
   }, [account?.uid, initializeDaily]);
 
+  useEffect(() => {
+    setFilterQuery('');
+  }, [dailySelectedDate]);
+
   if (!isWyLoaded) {
     return (
       <div className="af-playlist-detail-view">
@@ -75,9 +88,10 @@ export function DailyRecommendView() {
           <p>请先登录网易云账号</p>
           <span>每日推荐根据你的听歌偏好生成</span>
           <button
+            type="button"
             className="af-btn-primary"
             style={{ marginTop: 16 }}
-            onClick={() => navigate('/settings')}
+            onClick={openWyLoginModal}
           >
             去登录
           </button>
@@ -129,16 +143,16 @@ export function DailyRecommendView() {
             <div className="af-playlist-actions">
               <button
                 className="af-btn-primary"
-                onClick={() => daily.length > 0 && runPlayQueueAction('play-all', daily, 0)}
-                disabled={daily.length === 0 || dailyLoading || isPlayAllPending}
+                onClick={() => visibleDaily.length > 0 && runPlayQueueAction('play-all', visibleDaily, 0)}
+                disabled={visibleDaily.length === 0 || dailyLoading || isPlayAllPending}
               >
                 {isPlayAllPending ? <Loader2 size={16} className="af-spin" /> : <Play size={16} fill="currentColor" />}
                 <span>{isPlayAllPending ? '加载中' : '播放全部'}</span>
               </button>
               <button
                 className="af-btn-secondary"
-                onClick={() => daily.length > 0 && runPlayQueueAction('shuffle', shuffleItems(daily as any), 0)}
-                disabled={daily.length === 0 || dailyLoading || isShufflePending}
+                onClick={() => visibleDaily.length > 0 && runPlayQueueAction('shuffle', shuffleItems(visibleDaily as any), 0)}
+                disabled={visibleDaily.length === 0 || dailyLoading || isShufflePending}
               >
                 {isShufflePending ? <Loader2 size={16} className="af-spin" /> : <Shuffle size={16} />}
                 <span>{isShufflePending ? '加载中' : '随机播放'}</span>
@@ -161,6 +175,15 @@ export function DailyRecommendView() {
         <div className="af-empty-state">
           <p>加载失败</p>
           <span>{dailyError}</span>
+          <button
+            type="button"
+            className="af-btn-primary"
+            style={{ marginTop: 16 }}
+            disabled={dailyLoading}
+            onClick={() => void refreshDaily()}
+          >
+            重试
+          </button>
         </div>
       )}
 
@@ -173,6 +196,35 @@ export function DailyRecommendView() {
 
       {daily.length > 0 && (
         <div className="af-playlist-songs">
+          <div className="af-list-filter-bar">
+            <Search size={15} className="af-list-filter-icon" aria-hidden="true" />
+            <input
+              type="text"
+              className="af-list-filter-input"
+              aria-label="筛选每日推荐歌曲"
+              placeholder="筛选每日推荐内的歌曲、歌手或专辑…"
+              value={filterQuery}
+              onChange={(event) => setFilterQuery(event.target.value)}
+            />
+            {filterQuery && (
+              <button
+                type="button"
+                className="af-list-filter-clear"
+                aria-label="清空推荐筛选"
+                onClick={() => setFilterQuery('')}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          {visibleDaily.length === 0 ? (
+            <div className="af-empty-state">
+              <p>没有匹配的推荐歌曲</p>
+              <span>试试更换关键词，或清空筛选查看全部 {daily.length} 首歌曲</span>
+            </div>
+          ) : (
+          <>
           <div className="af-song-list-header">
             <div className="af-col-index">#</div>
             <div className="af-col-title">标题</div>
@@ -183,11 +235,19 @@ export function DailyRecommendView() {
           </div>
 
           <div className="af-song-list-body">
-            {daily.map((song, index) => (
+            {visibleDaily.map((song, index) => (
               <div
                 key={`${song.source}-${song.id}-${index}`}
                 className="af-song-list-row"
-                onClick={() => runPlayQueueAction(`track:${index}`, daily, index)}
+                role="button"
+                tabIndex={0}
+                aria-label={`播放 ${song.name}`}
+                onKeyDown={(event) => {
+                  if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return;
+                  event.preventDefault();
+                  void runPlayQueueAction(`track:${index}`, visibleDaily, index);
+                }}
+                onClick={() => runPlayQueueAction(`track:${index}`, visibleDaily, index)}
                 title="单击播放"
               >
                 <div className="af-col-index">{index + 1}</div>
@@ -195,9 +255,11 @@ export function DailyRecommendView() {
                 <div className="af-col-title">
                   <div className="af-song-cover">
                     {song.img ? (
-                      <img src={song.img} alt={song.name} />
+                      <img src={coverSrc(song.img, ROW_COVER_CSS_SIZE)} alt={song.name} />
                     ) : (
-                      <div className="af-cover-placeholder">暂无封面</div>
+                      <div className="af-cover-placeholder">
+                        <Music2 size={16} aria-hidden="true" />
+                      </div>
                     )}
                   </div>
                   <span>{song.name}</span>
@@ -230,6 +292,8 @@ export function DailyRecommendView() {
               </div>
             ))}
           </div>
+          </>
+          )}
         </div>
       )}
     </div>

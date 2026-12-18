@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, Radio } from "lucide-react";
 import type { PlaylistInfo } from "@lx/core";
@@ -128,7 +128,7 @@ export function HomeView() {
           ) : (
             <div
               className="af-discover-grid af-discover-grid-two-rows"
-              style={{ gridTemplateColumns: `repeat(${playlistGrid.columns}, minmax(0, 1fr))` }}
+              style={{ "--af-home-grid-cols": String(playlistGrid.columns) } as CSSProperties}
             >
               {playlistGrid.items.map((playlist) => (
                 <MusicCard
@@ -166,7 +166,7 @@ export function HomeView() {
         ) : (
           <div
             className="af-discover-grid af-discover-grid-two-rows"
-            style={{ gridTemplateColumns: `repeat(${songGrid.columns}, minmax(0, 1fr))` }}
+            style={{ "--af-home-grid-cols": String(songGrid.columns) } as CSSProperties}
           >
             {songGrid.items.map((track, index) => (
               <MusicCard

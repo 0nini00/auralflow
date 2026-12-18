@@ -1,5 +1,18 @@
+import { useId, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useInRouterContext, useNavigate } from "react-router-dom";
+import { createListeningStatsIndex } from "@lx/core";
 import { BarChart3, Clock, Play, TrendingUp, Trophy, Users } from "lucide-react";
 import { useListeningStatsStore } from "@/stores/listeningStatsStore";
+
+type StatsRange = "all" | "30d" | "7d";
+
+const STATS_RANGES: Array<{ id: StatsRange; label: string; days?: number }> = [
+  { id: "all", label: "全部" },
+  { id: "30d", label: "近 30 天", days: 30 },
+  { id: "7d", label: "近 7 天", days: 7 },
+];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** 趋势区最多展示最近多少天（core 的 byDay 只含数据里出现过的天，空白天不补零）。 */
 const TREND_WINDOW_DAYS = 30;
@@ -25,10 +38,21 @@ function barWidth(value: number, max: number): string {
 }
 
 /** 本机独立收听会话；旧历史与 WebDAV 历史不冒充真实收听事件。 */
-export function StatsView() {
-  const stats = useListeningStatsStore((s) => s.getStats());
+function StatsViewContent({ onNavigateToArtist }: { onNavigateToArtist?: (artist: string) => void }) {
+  const allStats = useListeningStatsStore((s) => s.getStats());
+  const events = useListeningStatsStore((s) => s.events);
   const error = useListeningStatsStore((s) => s.error);
   const loaded = useListeningStatsStore((s) => s.loaded);
+  const [range, setRange] = useState<StatsRange>("all");
+  const tabBaseId = useId();
+
+  const stats = useMemo(() => {
+    if (range === "all") return allStats;
+    const days = range === "7d" ? 7 : 30;
+    const cutoff = Date.now() - days * DAY_MS;
+    const filtered = events.filter((event) => event.startedAt >= cutoff);
+    return createListeningStatsIndex(filtered).snapshot();
+  }, [allStats, events, range]);
 
   const topTracks = stats.topTracks.slice(0, RANK_LIMIT);
   const topArtists = stats.topArtists.slice(0, RANK_LIMIT);
@@ -40,6 +64,23 @@ export function StatsView() {
   const maxTrackValue = Math.max(0, ...topTracks.map((track) => (trackByDuration ? track.totalMs : track.plays)));
   const maxArtistValue = Math.max(0, ...topArtists.map((artist) => (artistByDuration ? artist.totalMs : artist.plays)));
   const maxDayPlays = Math.max(0, ...trend.map((day) => day.plays));
+
+  const handleTrackPlay = (index: number) => {
+    if (topTracks.length === 0) return;
+    const queue = topTracks.map((item) => item.song);
+    // 延迟导入 playerStore：避免 StatsView 仅用于渲染统计时即初始化依赖 DOM Audio 的 playerEngine。
+    void import("@/stores/playerStore").then(({ usePlayerStore }) =>
+      usePlayerStore.getState().playQueue(queue, index),
+    );
+  };
+
+  const handleRowKeyDown = (event: ReactKeyboardEvent<HTMLElement>, action: () => void) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      action();
+    }
+  };
 
   if (!loaded) {
     return (
@@ -55,7 +96,7 @@ export function StatsView() {
     );
   }
 
-  if (stats.totalPlays === 0) {
+  if (allStats.totalPlays === 0) {
     return (
       <div className="af-stats-view af-animate-slide-in">
         <header className="af-stats-head">
@@ -76,13 +117,44 @@ export function StatsView() {
   return (
     <div className="af-stats-view af-animate-slide-in">
       <header className="af-stats-head">
-        <h1 className="af-heading-1">听歌统计</h1>
+        <div className="af-stats-head-row">
+          <h1 className="af-heading-1">听歌统计</h1>
+          <div className="af-stats-range-tabs" role="tablist" aria-label="统计时间范围">
+            {STATS_RANGES.map((item) => (
+              <button
+                key={item.id}
+                id={`${tabBaseId}-tab-${item.id}`}
+                type="button"
+                role="tab"
+                aria-selected={range === item.id}
+                aria-controls={`${tabBaseId}-panel`}
+                className={`af-stats-range-tab${range === item.id ? " af-active" : ""}`}
+                onClick={() => setRange(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <p className="af-text-body">
           仅统计本机从此版本开始的真实收听；旧历史不回填，WebDAV 历史不参与统计。
         </p>
       </header>
 
       {error && <p role="alert" className="af-stats-notice">统计保存或读取失败：{error}</p>}
+      <div
+        id={`${tabBaseId}-panel`}
+        role="tabpanel"
+        aria-labelledby={`${tabBaseId}-tab-${range}`}
+      >
+      {stats.totalPlays === 0 ? (
+        <div className="af-empty-state">
+          <BarChart3 size={32} />
+          <p>所选时间范围内暂无播放记录</p>
+          <span>可切换到「全部」查看历史累计统计。</span>
+        </div>
+      ) : (
+      <>
       <section className="af-stats-cards" aria-label="总览">
         <article className="af-stats-card">
           <span className="af-stats-card-label">
@@ -105,14 +177,23 @@ export function StatsView() {
           <Trophy size={16} />Top 歌曲
         </h2>
         <p className="af-stats-panel-note">
-          按实际累计收听时长排序，每次重播分别累计。
+          按实际累计收听时长排序，每次重播分别累计；点击任意条目可直接播放。
         </p>
         {topTracks.length === 0 ? (
           <p className="af-stats-panel-empty">历史里没有可排名的歌曲。</p>
         ) : (
           <ol className="af-stats-rank-list">
             {topTracks.map((track, index) => (
-              <li className="af-stats-rank-row" key={track.key}>
+              <li
+                className="af-stats-rank-row af-stats-rank-interactive"
+                key={track.key}
+                role="button"
+                tabIndex={0}
+                aria-label={`播放 ${track.song.name}`}
+                title={`播放 ${track.song.name}`}
+                onClick={() => handleTrackPlay(index)}
+                onKeyDown={(event) => handleRowKeyDown(event, () => handleTrackPlay(index))}
+              >
                 <span className="af-stats-rank-index">{index + 1}</span>
                 <div className="af-stats-rank-body">
                   <div className="af-stats-rank-line">
@@ -141,13 +222,22 @@ export function StatsView() {
         <h2 className="af-stats-panel-title">
           <Users size={16} />Top 歌手
         </h2>
-        <p className="af-stats-panel-note">按累计时长排序；「A/B」这类合唱串整体算一个歌手，不拆分。</p>
+        <p className="af-stats-panel-note">按累计时长排序；「A/B」这类合唱串整体算一个歌手，不拆分；点击可快速搜索。</p>
         {topArtists.length === 0 ? (
           <p className="af-stats-panel-empty">历史里没有可排名的歌手（记录的歌手名可能为空）。</p>
         ) : (
           <ol className="af-stats-rank-list">
             {topArtists.map((artist, index) => (
-              <li className="af-stats-rank-row" key={artist.name}>
+              <li
+                className={`af-stats-rank-row${onNavigateToArtist ? " af-stats-rank-interactive" : ""}`}
+                key={artist.name}
+                role={onNavigateToArtist ? "button" : undefined}
+                tabIndex={onNavigateToArtist ? 0 : undefined}
+                aria-label={onNavigateToArtist ? `搜索歌手 ${artist.name}` : undefined}
+                title={onNavigateToArtist ? `搜索歌手 ${artist.name}` : artist.name}
+                onClick={onNavigateToArtist ? () => onNavigateToArtist(artist.name) : undefined}
+                onKeyDown={onNavigateToArtist ? (event) => handleRowKeyDown(event, () => onNavigateToArtist(artist.name)) : undefined}
+              >
                 <span className="af-stats-rank-index">{index + 1}</span>
                 <div className="af-stats-rank-body">
                   <div className="af-stats-rank-line">
@@ -205,6 +295,19 @@ export function StatsView() {
           </>
         )}
       </section>
+      </>
+      )}
+      </div>
     </div>
   );
+}
+
+function StatsViewWithRouter() {
+  const navigate = useNavigate();
+  return <StatsViewContent onNavigateToArtist={(name) => navigate(`/search?q=${encodeURIComponent(name)}`)} />;
+}
+
+export function StatsView() {
+  const inRouter = useInRouterContext();
+  return inRouter ? <StatsViewWithRouter /> : <StatsViewContent />;
 }

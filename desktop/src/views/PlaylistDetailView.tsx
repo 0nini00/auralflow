@@ -14,7 +14,7 @@ import { buildImportedPlaylistMarker, extractImportedPlaylistMarkers } from '@/u
 import { getPlaylistCover } from '@/utils/playlistCover';
 import { DETAIL_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
 import { canDeleteWyPlaylist, formatPlayCount, shuffleItems, type MusicInfo, type PlaylistInfo, type SourceTag } from '@lx/core';
-import { Play, Shuffle, Trash2, Clock, Loader2, CornerDownRight, Bookmark, BookmarkCheck, BookmarkX, RefreshCw, LocateFixed, ListPlus, Download } from 'lucide-react';
+import { Play, Shuffle, Trash2, Clock, Loader2, CornerDownRight, Bookmark, BookmarkCheck, BookmarkX, RefreshCw, LocateFixed, ListPlus, Download, Music2, Search, X } from 'lucide-react';
 
 import { usePlayNextAction } from "@/hooks/usePlayNextAction";
 interface PlaylistSongsRequest {
@@ -73,6 +73,7 @@ export function PlaylistDetailView() {
   const [locateScrollIndex, setLocateScrollIndex] = useState<number | undefined>(undefined);
   const [locateScrollKey, setLocateScrollKey] = useState(0);
   const [locatedSongIndex, setLocatedSongIndex] = useState<number | null>(null);
+  const [filterQuery, setFilterQuery] = useState('');
   const locateHighlightTimerRef = useRef<number | null>(null);
 
   // 逐字段订阅：播放进度每帧推送一次，整表订阅会让整个列表跟着每帧重渲染
@@ -165,6 +166,10 @@ export function PlaylistDetailView() {
   }, [requestIdentity, wyPlaylistId, remotePlaylistInfo, wyGetSongs, wyRefreshSongs]);
 
   useEffect(() => {
+    setFilterQuery('');
+  }, [requestIdentity]);
+
+  useEffect(() => {
     setActionStatus('');
     setAddMenu(null);
     setDownloadMenu(null);
@@ -200,12 +205,29 @@ export function PlaylistDetailView() {
       : null;
 
   const resolvedSongs = resolvedPlaylist?.songs ?? EMPTY_SONGS;
+  const trimmedFilter = filterQuery.trim().toLowerCase();
+  const visibleSongs = useMemo(() => {
+    if (!trimmedFilter) return resolvedSongs;
+    return resolvedSongs.filter((song) =>
+      song.name.toLowerCase().includes(trimmedFilter)
+      || song.singer.toLowerCase().includes(trimmedFilter)
+      || (song.albumName ?? '').toLowerCase().includes(trimmedFilter),
+    );
+  }, [resolvedSongs, trimmedFilter]);
+
   const currentSongIndex = useMemo(() => {
     if (!currentTrack) return -1;
     return resolvedSongs.findIndex(
       (song) => song.source === currentTrack.source && String(song.id) === String(currentTrack.id),
     );
   }, [currentTrack, resolvedSongs]);
+
+  const visibleCurrentSongIndex = useMemo(() => {
+    if (!currentTrack) return -1;
+    return visibleSongs.findIndex(
+      (song) => song.source === currentTrack.source && String(song.id) === String(currentTrack.id),
+    );
+  }, [currentTrack, visibleSongs]);
 
   useEffect(() => {
     return () => {
@@ -278,19 +300,19 @@ export function PlaylistDetailView() {
   };
 
   const handlePlayAll = () => {
-    if (songs.length > 0) {
-      void runPlayQueueAction('play-all', songs, 0);
+    if (visibleSongs.length > 0) {
+      void runPlayQueueAction('play-all', visibleSongs, 0);
     }
   };
 
   const handleShufflePlay = () => {
-    if (songs.length > 0) {
-      void runPlayQueueAction('shuffle', shuffleItems(songs), 0);
+    if (visibleSongs.length > 0) {
+      void runPlayQueueAction('shuffle', shuffleItems(visibleSongs), 0);
     }
   };
 
   const handlePlayTrack = (index: number) => {
-    void runPlayQueueAction(`track:${index}`, songs, index);
+    void runPlayQueueAction(`track:${index}`, visibleSongs, index);
   };
 
   const handleLocateCurrentSong = () => {
@@ -302,15 +324,21 @@ export function PlaylistDetailView() {
       setActionStatus('当前播放歌曲不在这个歌单里。');
       return;
     }
+    let targetIndex = visibleCurrentSongIndex;
+    if (targetIndex < 0) {
+      // 当前歌曲被筛选词隐藏时先清空筛选，确保滚动与高亮落到真实条目。
+      setFilterQuery('');
+      targetIndex = currentSongIndex;
+    }
     setActionStatus('');
-    setLocateScrollIndex(currentSongIndex);
+    setLocateScrollIndex(targetIndex);
     setLocateScrollKey((value) => value + 1);
-    setLocatedSongIndex(currentSongIndex);
+    setLocatedSongIndex(targetIndex);
     if (locateHighlightTimerRef.current != null) {
       window.clearTimeout(locateHighlightTimerRef.current);
     }
     locateHighlightTimerRef.current = window.setTimeout(() => {
-      setLocatedSongIndex((value) => (value === currentSongIndex ? null : value));
+      setLocatedSongIndex((value) => (value === targetIndex ? null : value));
       locateHighlightTimerRef.current = null;
     }, 1600);
   };
@@ -319,16 +347,13 @@ export function PlaylistDetailView() {
     playNext(song);
   };
 
-  const handleRemoveSong = (index: number) => {
+  const handleRemoveSong = (song: MusicInfo) => {
     setActionStatus('');
     if (isFavoritesPlaylist) {
-      const song = favorites[index];
-      if (song) removeFavorite(song);
+      removeFavorite(song);
       return;
     }
     if (isWyOwned) {
-      const song = songs[index];
-      if (!song) return;
       setWyActionPending(true);
       wyRemoveTracks(playlist.id, [song])
         .then(() => {
@@ -345,7 +370,12 @@ export function PlaylistDetailView() {
       return;
     }
     if (!isWyPlaylist && !isRemotePlaylist) {
-      removeSongFromPlaylist(playlist.id, index);
+      const originalIndex = songs.findIndex(
+        (item) => item.source === song.source && String(item.id) === String(song.id),
+      );
+      if (originalIndex >= 0) {
+        removeSongFromPlaylist(playlist.id, originalIndex);
+      }
     }
   };
 
@@ -445,7 +475,7 @@ export function PlaylistDetailView() {
             <button
               className="af-btn-primary"
               onClick={handlePlayAll}
-              disabled={songs.length === 0 || isPlayAllPending}
+              disabled={visibleSongs.length === 0 || isPlayAllPending}
             >
               {isPlayAllPending ? <Loader2 size={16} className="af-spin" /> : <Play size={16} fill="currentColor" />}
               <span>{isPlayAllPending ? '加载中' : '播放全部'}</span>
@@ -453,7 +483,7 @@ export function PlaylistDetailView() {
             <button
               className="af-btn-secondary"
               onClick={handleShufflePlay}
-              disabled={songs.length === 0 || isShufflePending}
+              disabled={visibleSongs.length === 0 || isShufflePending}
             >
               {isShufflePending ? <Loader2 size={16} className="af-spin" /> : <Shuffle size={16} />}
               <span>{isShufflePending ? '加载中' : '随机播放'}</span>
@@ -537,6 +567,35 @@ export function PlaylistDetailView() {
           </div>
         ) : (
           <>
+            <div className="af-list-filter-bar">
+              <Search size={15} className="af-list-filter-icon" aria-hidden="true" />
+              <input
+                type="text"
+                className="af-list-filter-input"
+                aria-label="筛选歌单歌曲"
+                placeholder="筛选歌单内的歌曲、歌手或专辑…"
+                value={filterQuery}
+                onChange={(event) => setFilterQuery(event.target.value)}
+              />
+              {filterQuery && (
+                <button
+                  type="button"
+                  className="af-list-filter-clear"
+                  aria-label="清空歌单筛选"
+                  onClick={() => setFilterQuery('')}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {visibleSongs.length === 0 ? (
+              <div className="af-empty-state">
+                <p>没有匹配的歌曲</p>
+                <span>试试更换关键词，或清空筛选查看全部 {songs.length} 首歌曲</span>
+              </div>
+            ) : (
+            <>
             <div className="af-song-list-header">
               <div className="af-col-index">#</div>
               <div className="af-col-title">标题</div>
@@ -547,7 +606,7 @@ export function PlaylistDetailView() {
             </div>
 
             <VirtualList
-              items={songs}
+              items={visibleSongs}
               rowHeight={52}
               className="af-song-list-virtual"
               scrollToIndex={locateScrollIndex}
@@ -559,12 +618,20 @@ export function PlaylistDetailView() {
               }}
               renderItem={(song, index) => {
                 const songCoverUrl = coverSrc(song.img?.trim() || song.picUrl, ROW_COVER_CSS_SIZE);
-                const isCurrentSong = currentSongIndex === index;
+                const isCurrentSong = visibleCurrentSongIndex === index;
                 const isLocatedSong = locatedSongIndex === index;
 
                 return (
                   <div
                     className={`af-song-list-row ${isCurrentSong ? 'af-current-playing' : ''} ${isLocatedSong ? 'af-locate-hit' : ''}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`播放 ${song.name}`}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return;
+                      event.preventDefault();
+                      handlePlayTrack(index);
+                    }}
                     onClick={() => handlePlayTrack(index)}
                     title="单击播放"
                   >
@@ -583,7 +650,9 @@ export function PlaylistDetailView() {
                         {songCoverUrl ? (
                           <img src={songCoverUrl} alt={song.name} />
                         ) : (
-                          <div className="af-cover-placeholder">暂无封面</div>
+                          <div className="af-cover-placeholder">
+                            <Music2 size={16} aria-hidden="true" />
+                          </div>
                         )}
                       </div>
                       <span>{song.name}</span>
@@ -631,7 +700,7 @@ export function PlaylistDetailView() {
                       {((!isWyPlaylist && !isRemotePlaylist) || isWyOwned) && (
                         <button
                           className="af-action-btn"
-                          onClick={() => handleRemoveSong(index)}
+                          onClick={() => handleRemoveSong(song)}
                           title="从歌单移除"
                           aria-label="从歌单移除"
                           disabled={wyActionPending}
@@ -644,6 +713,8 @@ export function PlaylistDetailView() {
                 );
               }}
             />
+            </>
+            )}
           </>
         )}
       </div>

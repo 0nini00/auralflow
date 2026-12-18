@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useDiscoveryStore } from '@/stores/discoveryStore';
 import { useWyAccountStore } from '@/stores/wyAccountStore';
 import { usePlayerStore } from '@/stores/playerStore';
+import { useUiStore } from '@/stores/uiStore';
 import { SongAddMenuButton } from '@/components/SongAddMenuButton';
+import { SongCommentsModal } from '@/components/SongCommentsModal';
+import { SimilarSongsModal } from '@/components/SimilarSongsModal';
+import { MvPlayerModal } from '@/components/MvPlayerModal';
 import type { MusicInfo } from '@lx/core';
 import { DETAIL_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
-import { Radio, Play, Pause, SkipForward, ThumbsDown, Loader2, Music } from 'lucide-react';
+import { Radio, Play, Pause, SkipForward, ThumbsDown, Loader2, Music, MessageSquare, Sparkles, Film } from 'lucide-react';
 
 export function PersonalFmView() {
-  const navigate = useNavigate();
+  const openWyLoginModal = useUiStore((s) => s.openWyLoginModal);
   const account = useWyAccountStore((s) => s.account);
   const isWyLoaded = useWyAccountStore((s) => s.isLoaded);
 
@@ -31,6 +34,7 @@ export function PersonalFmView() {
   const enterFmMode = usePlayerStore((s) => s.enterFmMode);
 
   const [acting, setActing] = useState(false);
+  const [communityModal, setCommunityModal] = useState<'comments' | 'similar' | 'mv' | null>(null);
   const autoStartPending = useRef(false);
   const initializedAccount = useRef<string | null | undefined>(undefined);
   const accountUid = account?.uid ?? null;
@@ -115,9 +119,10 @@ export function PersonalFmView() {
           <p>请先登录网易云账号</p>
           <span>私人 FM 根据你的听歌偏好推荐</span>
           <button
+            type="button"
             className="af-btn-primary"
             style={{ marginTop: 16 }}
-            onClick={() => navigate('/settings')}
+            onClick={openWyLoginModal}
           >
             去登录
           </button>
@@ -259,12 +264,14 @@ export function PersonalFmView() {
 
           <div className="af-fm-actions">
             <button
+              type="button"
               className="af-fm-action-secondary"
               onClick={handleDislike}
               disabled={acting}
+              aria-label="不感兴趣，从推荐中移除"
               title="不感兴趣，从推荐中移除"
             >
-              <ThumbsDown size={20} />
+              <ThumbsDown size={20} aria-hidden="true" />
             </button>
 
             <SongAddMenuButton
@@ -275,22 +282,55 @@ export function PersonalFmView() {
             />
 
             <button
+              type="button"
               className="af-fm-action-primary"
               onClick={handlePlayPause}
+              aria-label={isPlaying ? '暂停' : '播放'}
               title={isPlaying ? '暂停' : '播放'}
             >
-              {isPlaying ? <Pause size={28} fill="currentColor" /> : <Play size={28} fill="currentColor" />}
+              {isPlaying ? <Pause size={28} fill="currentColor" aria-hidden="true" /> : <Play size={28} fill="currentColor" aria-hidden="true" />}
             </button>
 
             <button
+              type="button"
               className="af-fm-action-secondary"
               onClick={handleSkip}
               disabled={acting}
+              aria-label="下一首"
               title="下一首"
             >
-              <SkipForward size={20} />
+              <SkipForward size={20} aria-hidden="true" />
             </button>
           </div>
+
+          {current.source === 'wy' && (
+            <div className="af-fm-community-actions" role="group" aria-label="歌曲扩展操作">
+              <button
+                type="button"
+                className="af-fm-chip-btn"
+                onClick={() => setCommunityModal('comments')}
+              >
+                <MessageSquare size={14} aria-hidden="true" />
+                <span>歌曲评论</span>
+              </button>
+              <button
+                type="button"
+                className="af-fm-chip-btn"
+                onClick={() => setCommunityModal('similar')}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span>相似歌曲</span>
+              </button>
+              <button
+                type="button"
+                className="af-fm-chip-btn"
+                onClick={() => setCommunityModal('mv')}
+              >
+                <Film size={14} aria-hidden="true" />
+                <span>播放 MV</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -309,12 +349,29 @@ export function PersonalFmView() {
         </div>
       )}
 
+      <SongCommentsModal
+        open={communityModal === 'comments'}
+        song={current}
+        onClose={() => setCommunityModal(null)}
+      />
+      <SimilarSongsModal
+        open={communityModal === 'similar'}
+        song={current}
+        onClose={() => setCommunityModal(null)}
+      />
+      <MvPlayerModal
+        open={communityModal === 'mv'}
+        song={current}
+        onClose={() => setCommunityModal(null)}
+      />
+
       <style>{`
         /* 横向留白由 .af-content-scroll 统一给（32px），这里只保留纵向节奏 */
         .af-fm-view {
           padding: 32px 0;
           max-width: 1200px;
           margin: 0 auto;
+          container: fm / inline-size;
         }
         .af-fm-header {
           margin-bottom: 32px;
@@ -396,7 +453,13 @@ export function PersonalFmView() {
           justify-content: center;
           border: 1px solid transparent;
           cursor: pointer;
-          transition: background, border-color, color, transform, box-shadow, opacity var(--af-transition-fast);
+          transition:
+            background var(--af-transition-fast),
+            border-color var(--af-transition-fast),
+            color var(--af-transition-fast),
+            transform var(--af-transition-fast),
+            box-shadow var(--af-transition-fast),
+            opacity var(--af-transition-fast);
         }
         .af-fm-action-secondary {
           width: 44px;
@@ -438,6 +501,36 @@ export function PersonalFmView() {
           background: var(--af-button-active-bg);
           box-shadow: var(--af-button-active-shadow);
         }
+        .af-fm-community-actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin-top: 14px;
+        }
+        .af-fm-chip-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 6px 12px;
+          border: 1px solid var(--af-border-secondary);
+          border-radius: var(--af-radius-full);
+          background: transparent;
+          color: var(--af-text-secondary);
+          font: inherit;
+          font-size: var(--af-font-size-xs);
+          font-weight: 500;
+          cursor: pointer;
+          transition: background var(--af-transition-fast), color var(--af-transition-fast), border-color var(--af-transition-fast);
+        }
+        .af-fm-chip-btn:hover {
+          background: var(--af-bg-hover);
+          border-color: var(--af-border-primary);
+          color: var(--af-text-primary);
+        }
+        .af-fm-chip-btn:focus-visible {
+          outline: 2px solid var(--af-border-focus);
+          outline-offset: 2px;
+        }
         .af-fm-upcoming h3 {
           font-size: 16px;
           font-weight: 600;
@@ -475,6 +568,26 @@ export function PersonalFmView() {
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
+        }
+        @container fm (max-width: 640px) {
+          .af-fm-stage {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 20px;
+            padding: 20px;
+          }
+          .af-fm-cover {
+            width: 180px;
+            height: 180px;
+          }
+          .af-fm-info {
+            width: 100%;
+          }
+          .af-fm-actions {
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 20px;
+          }
         }
       `}</style>
     </div>

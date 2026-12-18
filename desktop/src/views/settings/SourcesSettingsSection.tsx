@@ -49,6 +49,20 @@ export function SourcesSettingsSection({ model }: { model: SourcesSettingsModel 
   const cardRefs = useRef(new Map<string, HTMLDivElement | null>());
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropSlot, setDropSlot] = useState<number | null>(null);
+  const [testingAll, setTestingAll] = useState(false);
+
+  const enabledSources = customSources.filter((source) => source.enabled);
+  const anyTesting = testingAll || customSources.some((source) => source.testStatus === "testing");
+
+  const handleTestAllSources = async () => {
+    if (anyTesting || enabledSources.length === 0) return;
+    setTestingAll(true);
+    try {
+      await Promise.allSettled(enabledSources.map((source) => Promise.resolve(testSource(source.id))));
+    } finally {
+      setTestingAll(false);
+    }
+  };
   // 监听器只注册一次，通过 ref 读取最新的音源列表与动作，避免闭包拿到旧数据
   const dragRef = useRef({ sources: customSources, moveSource, draggingId });
   useEffect(() => {
@@ -187,6 +201,16 @@ export function SourcesSettingsSection({ model }: { model: SourcesSettingsModel 
         >
           <RefreshCw size={14} />
           检查全部更新
+        </button>
+        <button
+          type="button"
+          className="af-settings-small-button"
+          onClick={() => { void handleTestAllSources(); }}
+          disabled={anyTesting || enabledSources.length === 0}
+          title={enabledSources.length === 0 ? "请先启用至少一个自定义音源" : "测试全部已启用音源"}
+        >
+          <FlaskConical size={14} />
+          {anyTesting ? "测试中…" : "测试全部"}
         </button>
       </div>
     )}

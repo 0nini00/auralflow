@@ -1,6 +1,6 @@
-import { memo } from 'react';
+import { memo, useId, useMemo, useState } from 'react';
 import { VirtualList } from '@/components/VirtualList';
-import { AlertTriangle, Download, FolderOpen, Play, RefreshCw, Trash2, XCircle } from 'lucide-react';
+import { AlertTriangle, Download, FolderOpen, Play, RefreshCw, Search, Trash2, X, XCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useDownloadStore, type DownloadTask } from '@/stores/downloadStore';
 import { showToast } from '@/components/ui/Toast';
@@ -8,6 +8,19 @@ import { logger } from '@/services/logger';
 import { usePlayerStore } from '@/stores/playerStore';
 import { PLAYER_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
 import { formatBytes } from '@/utils/formatBytes';
+
+type DownloadFilter = 'all' | 'active' | 'completed' | 'failed';
+
+function isActiveDownload(task: DownloadTask): boolean {
+  return task.status === 'queued'
+    || task.status === 'resolving'
+    || task.status === 'downloading'
+    || task.status === 'processing';
+}
+
+function isRetryableDownload(task: DownloadTask): boolean {
+  return task.status === 'failed' || task.status === 'cancelled';
+}
 
 function statusText(task: DownloadTask): string {
   if (task.cancelRequested) return '正在取消，等待下载确认…';
@@ -85,50 +98,52 @@ const DownloadRow = memo(function DownloadRow({ task }: { task: DownloadTask }) 
 
       <div className="af-download-actions">
         {task.status === 'completed' && (
-
-          <button className="af-action-btn" onClick={() => handlePlay(task)} title="播放本地文件">
-
-            <Play size={15} fill="currentColor" />
-
+          <button
+            type="button"
+            className="af-action-btn"
+            onClick={() => handlePlay(task)}
+            aria-label="播放本地文件"
+            title="播放本地文件"
+          >
+            <Play size={15} fill="currentColor" aria-hidden="true" />
           </button>
-
         )}
 
         {(task.status === 'queued' || task.status === 'resolving' || task.status === 'downloading') && (
-
           <button
-
+            type="button"
             className="af-action-btn"
-
             onClick={() => { void cancelTask(task.id); }}
-
+            aria-label="取消下载"
             title="取消下载"
             disabled={task.cancelRequested}
-
           >
-
-            <XCircle size={15} />
-
+            <XCircle size={15} aria-hidden="true" />
           </button>
-
         )}
 
         {(task.status === 'failed' || task.status === 'cancelled') && (
-
-          <button className="af-action-btn" onClick={() => handleRetry(task)} title="重试">
-
-            <RefreshCw size={15} />
-
+          <button
+            type="button"
+            className="af-action-btn"
+            onClick={() => handleRetry(task)}
+            aria-label="重试"
+            title="重试"
+          >
+            <RefreshCw size={15} aria-hidden="true" />
           </button>
-
         )}
 
-        {task.status === 'failed' && <XCircle className="af-download-error-icon" size={16} />}
+        {task.status === 'failed' && <XCircle className="af-download-error-icon" size={16} aria-hidden="true" />}
 
-        <button className="af-action-btn" onClick={() => removeTask(task.id)} title="移除任务">
-
-          <Trash2 size={15} />
-
+        <button
+          type="button"
+          className="af-action-btn"
+          onClick={() => removeTask(task.id)}
+          aria-label="移除任务"
+          title="移除任务"
+        >
+          <Trash2 size={15} aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -144,6 +159,84 @@ export function DownloadsView() {
   const downloadDir = useDownloadStore(state => state.downloadDir);
   const chooseDownloadDir = useDownloadStore(state => state.chooseDownloadDir);
   const clearCompleted = useDownloadStore(state => state.clearCompleted);
+  const retryTask = useDownloadStore(state => state.retryTask);
+  const toLocalMusic = useDownloadStore(state => state.toLocalMusic);
+  const playQueue = usePlayerStore(state => state.playQueue);
+  const [statusFilter, setStatusFilter] = useState<DownloadFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [retryingAll, setRetryingAll] = useState(false);
+  const tabBaseId = useId();
+
+  const counts = useMemo(() => {
+    let active = 0;
+    let completed = 0;
+    let failed = 0;
+    for (const task of tasks) {
+      if (isActiveDownload(task)) active += 1;
+      else if (task.status === 'completed') completed += 1;
+      else if (isRetryableDownload(task)) failed += 1;
+    }
+    return { all: tasks.length, active, completed, failed };
+  }, [tasks]);
+
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const visibleTasks = useMemo(() => {
+    if (statusFilter === 'all' && !trimmedQuery) return tasks;
+    return tasks.filter((task) => {
+      if (statusFilter === 'active' && !isActiveDownload(task)) return false;
+      if (statusFilter === 'completed' && task.status !== 'completed') return false;
+      if (statusFilter === 'failed' && !isRetryableDownload(task)) return false;
+      if (!trimmedQuery) return true;
+      return task.music.name.toLowerCase().includes(trimmedQuery)
+        || (task.music.singer ?? '').toLowerCase().includes(trimmedQuery)
+        || task.fileName.toLowerCase().includes(trimmedQuery);
+    });
+  }, [tasks, statusFilter, trimmedQuery]);
+
+  const completedVisibleTracks = useMemo(() => {
+    const result = [];
+    for (const task of visibleTasks) {
+      if (task.status !== 'completed') continue;
+      const local = toLocalMusic(task);
+      if (local) result.push(local);
+    }
+    return result;
+  }, [visibleTasks, toLocalMusic]);
+
+  const handlePlayAllCompleted = () => {
+    if (completedVisibleTracks.length === 0) return;
+    void playQueue(completedVisibleTracks, 0).catch(() => undefined);
+  };
+
+  const handleRetryAllFailed = async () => {
+    if (retryingAll) return;
+    const targets = tasks.filter(isRetryableDownload);
+    if (targets.length === 0) return;
+    setRetryingAll(true);
+    let failedCount = 0;
+    try {
+      for (const task of targets) {
+        try {
+          await retryTask(task.id);
+        } catch (error) {
+          failedCount += 1;
+          logger.warn('[下载] 批量重试单条失败', error);
+        }
+      }
+      if (failedCount > 0) {
+        showToast(`有 ${failedCount} 个任务未能重新开始下载`, { kind: 'error' });
+      }
+    } finally {
+      setRetryingAll(false);
+    }
+  };
+
+  const filterTabs: Array<{ id: DownloadFilter; label: string; count: number }> = [
+    { id: 'all', label: '全部', count: counts.all },
+    { id: 'active', label: '进行中', count: counts.active },
+    { id: 'completed', label: '已完成', count: counts.completed },
+    { id: 'failed', label: '失败/取消', count: counts.failed },
+  ];
 
   return (
     <div className="af-downloads-view">
@@ -154,6 +247,23 @@ export function DownloadsView() {
           <p>管理当前设备上的音乐下载任务。</p>
         </div>
         <div className="af-downloads-actions">
+          {completedVisibleTracks.length > 0 && (
+            <button type="button" className="af-btn-primary" onClick={handlePlayAllCompleted}>
+              <Play size={16} fill="currentColor" aria-hidden="true" />
+              <span>播放已完成（{completedVisibleTracks.length}）</span>
+            </button>
+          )}
+          {counts.failed > 0 && (
+            <button
+              type="button"
+              className="af-btn-secondary"
+              disabled={retryingAll}
+              onClick={() => { void handleRetryAllFailed(); }}
+            >
+              <RefreshCw size={16} className={retryingAll ? 'af-spin' : undefined} aria-hidden="true" />
+              <span>{retryingAll ? '重试中…' : `重试失败（${counts.failed}）`}</span>
+            </button>
+          )}
           <button className="af-btn-secondary" onClick={() => {
             // store 返回 null 表示用户取消，保持静默；真实失败用 toast 提示原因。
             chooseDownloadDir().catch((error) => {
@@ -172,6 +282,48 @@ export function DownloadsView() {
 
       {downloadDir && <div className="af-download-dir">保存到：{downloadDir}</div>}
 
+      {tasks.length > 0 && (
+        <div className="af-downloads-toolbar">
+          <div className="af-downloads-tabs" role="tablist" aria-label="下载任务状态筛选">
+            {filterTabs.map((tab) => (
+              <button
+                key={tab.id}
+                id={`${tabBaseId}-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={statusFilter === tab.id}
+                aria-controls={`${tabBaseId}-panel`}
+                className={`af-downloads-tab${statusFilter === tab.id ? ' af-active' : ''}`}
+                onClick={() => setStatusFilter(tab.id)}
+              >
+                {tab.label}（{tab.count}）
+              </button>
+            ))}
+          </div>
+          <div className="af-list-filter-bar af-downloads-search">
+            <Search size={15} className="af-list-filter-icon" aria-hidden="true" />
+            <input
+              type="text"
+              className="af-list-filter-input"
+              aria-label="筛选下载任务"
+              placeholder="筛选歌名、歌手或文件名…"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="af-list-filter-clear"
+                aria-label="清空下载筛选"
+                onClick={() => setSearchQuery('')}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {tasks.length === 0 ? (
         <div className="af-empty-state af-download-empty">
           <Download size={40} />
@@ -181,11 +333,27 @@ export function DownloadsView() {
             <button type="button" className="af-btn-primary" onClick={() => navigate('/search')}>去搜索音乐</button>
           </div>
         </div>
+      ) : visibleTasks.length === 0 ? (
+        <div
+          id={`${tabBaseId}-panel`}
+          role="tabpanel"
+          aria-labelledby={`${tabBaseId}-tab-${statusFilter}`}
+          className="af-empty-state af-download-empty"
+        >
+          <Download size={36} />
+          <p>没有匹配的下载任务</p>
+          <span>可切换状态分类或清空搜索词查看全部 {tasks.length} 条记录。</span>
+        </div>
       ) : (
-        <VirtualList items={tasks} rowHeight={126} measureRows
-          className="af-download-list" scrollRootSelector=".af-content-scroll"
-          getItemKey={downloadKey} renderItem={renderDownload} />
-
+        <div
+          id={`${tabBaseId}-panel`}
+          role="tabpanel"
+          aria-labelledby={`${tabBaseId}-tab-${statusFilter}`}
+        >
+          <VirtualList items={visibleTasks} rowHeight={126} measureRows
+            className="af-download-list" scrollRootSelector=".af-content-scroll"
+            getItemKey={downloadKey} renderItem={renderDownload} />
+        </div>
       )}
 
       <style>{`
@@ -233,6 +401,60 @@ export function DownloadsView() {
           color: var(--af-text-secondary);
           background: var(--af-bg-secondary);
           font-size: 13px;
+        }
+
+        .af-downloads-toolbar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 12px;
+          margin-bottom: 16px;
+        }
+
+        .af-downloads-tabs {
+          display: inline-flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 4px;
+          padding: 3px;
+          border: 1px solid var(--af-border-secondary);
+          border-radius: var(--af-radius-full);
+          background: var(--af-bg-surface);
+        }
+
+        .af-downloads-tab {
+          padding: 5px 12px;
+          border: 0;
+          border-radius: var(--af-radius-full);
+          background: transparent;
+          color: var(--af-text-secondary);
+          font: inherit;
+          font-size: var(--af-font-size-xs);
+          font-weight: 500;
+          cursor: pointer;
+          transition: background var(--af-transition-fast), color var(--af-transition-fast);
+        }
+
+        .af-downloads-tab:hover {
+          color: var(--af-text-primary);
+        }
+
+        .af-downloads-tab.af-active {
+          background: rgba(var(--af-accent-primary-rgb), 0.14);
+          color: var(--af-accent-ink);
+          font-weight: 600;
+        }
+
+        .af-downloads-tab:focus-visible {
+          outline: 2px solid var(--af-border-focus);
+          outline-offset: 2px;
+        }
+
+        .af-downloads-search {
+          margin-bottom: 0;
+          min-width: 220px;
+          flex: 0 1 280px;
         }
 
         .af-download-empty {

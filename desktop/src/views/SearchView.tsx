@@ -15,6 +15,7 @@ import { formatPlaylistSearchMeta } from "@/services/neteasePlaylistUtils";
 import { RESULT_COVER_CSS_SIZE, coverSrc } from "@/utils/imageReferrerPolicy";
 import { buildImportedPlaylistMarker, extractImportedPlaylistMarkers } from "@/utils/shared";
 import { buildPlaylistDetailPath } from "@/utils/playlistRoute";
+import { parseSearchPlaylistLink } from "@/utils/searchPlaylistLink";
 import { createEmptySearchResult } from "@/services/search/searchAggregation";
 import { showToast } from "@/components/ui/Toast";
 import { createDesktopSearchSession, type DesktopSearchSnapshot } from "@/services/search/pagedSearch";
@@ -230,6 +231,7 @@ const SongResultRow = memo(function SongResultRow({ music, index, queue, play }:
       data-search-result
       role="button"
       tabIndex={0}
+      aria-label={`播放 ${music.name}`}
       onKeyDown={resultRowKeyDown}
       onClick={() => play(queue, index)}
       title="单击播放"
@@ -249,18 +251,22 @@ const SongResultRow = memo(function SongResultRow({ music, index, queue, play }:
       <div className="af-result-duration">{formatDuration(music.interval ?? 0)}</div>
       <div className="af-result-actions">
         <button
+          type="button"
           className="af-action-btn"
           onClick={(e) => { e.stopPropagation(); play(queue, index); }}
+          aria-label="播放"
           title="播放"
         >
-          <Play size={16} />
+          <Play size={16} aria-hidden="true" />
         </button>
         <button
+          type="button"
           className="af-action-btn"
           onClick={(e) => { e.stopPropagation(); usePlayerStore.getState().addToQueue(music); }}
+          aria-label="加入播放队列"
           title="加入播放队列"
         >
-          <Plus size={16} />
+          <Plus size={16} aria-hidden="true" />
         </button>
         <SongAddMenuButton
           song={music}
@@ -325,6 +331,12 @@ export function SearchView() {
   ) => {
     const keyword = normalizeSearchKeyword(term);
     if (!keyword) return;
+    const playlistLink = parseSearchPlaylistLink(keyword);
+    if (playlistLink) {
+      setSuggestionsOpen(false);
+      navigate(`/playlist/${playlistLink.playlistId}?source=${playlistLink.source}`);
+      return;
+    }
     const searchKey = buildSearchKey(keyword);
     const cached = options?.preferCache ? searchResultCache.get(searchKey) : null;
     const cachedResult = cached?.result as PagedSearchResult | undefined;
@@ -354,7 +366,7 @@ export function SearchView() {
     searchSessionRef.current = session;
     setSnapshot(session.getSnapshot());
     await session.start();
-  }, [query, setSearchParams]);
+  }, [navigate, query, setSearchParams]);
 
   useEffect(() => {
     const trimmed = normalizeSearchKeyword(initialQuery);

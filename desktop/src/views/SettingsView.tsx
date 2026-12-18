@@ -7,10 +7,12 @@ import {
   Music2,
   Palette,
   Settings2,
+  User,
   Wrench,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { AboutSettingsSection } from "@/views/settings/AboutSettingsSection";
+import { AccountSettingsSection } from "@/views/settings/AccountSettingsSection";
 import { DesktopLyricSettingsSection } from "@/views/settings/DesktopLyricSettingsSection";
 import { AppearanceSettingsSection } from "@/views/settings/AppearanceSettingsSection";
 import { DataSettingsSection } from "@/views/settings/DataSettingsSection";
@@ -23,6 +25,7 @@ import { reloadSettings, useSettingsStore } from "@/stores/settingsStore";
 
 type SettingsSectionId =
   | "appearance"
+  | "account"
   | "playback"
   | "sources"
   | "desktop-lyric"
@@ -40,6 +43,7 @@ interface SettingsTab {
 /** 顶部标签栏的分类顺序即 Tab 顺序 */
 const SETTINGS_TABS: SettingsTab[] = [
   { id: "appearance", label: "外观", icon: Palette },
+  { id: "account", label: "账号", icon: User },
   { id: "playback", label: "播放", icon: Music2 },
   { id: "sources", label: "音源", icon: Settings2 },
   { id: "desktop-lyric", label: "桌面歌词", icon: Mic2 },
@@ -164,6 +168,8 @@ function LoadedSettingsView() {
         aria-labelledby={`af-settings-tab-${activeSection}`}
       >
       {getActiveSettingsSection("appearance") && <AppearanceSettingsSection model={model} />}
+
+      {getActiveSettingsSection("account") && <AccountSettingsSection />}
 
       {getActiveSettingsSection("playback") && <PlaybackSettingsSection model={model} />}
 

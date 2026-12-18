@@ -43,6 +43,7 @@ export function PlaylistSquareView() {
   const loadPage = useCallback(async (
     nextCategory: string,
     mode: "reset" | "more",
+    options?: { clearExisting?: boolean },
   ) => {
     const reset = mode === "reset";
     if (!reset && loadingMoreRef.current) return;
@@ -53,6 +54,9 @@ export function PlaylistSquareView() {
       setMoreError("");
       offset.current = 0;
       setHasMore(true);
+      if (options?.clearExisting) {
+        setPlaylists([]);
+      }
     } else {
       loadingMoreRef.current = true;
       setLoadingMore(true);
@@ -64,7 +68,12 @@ export function PlaylistSquareView() {
       const page = await fetchWyPlaylistsByCategory(nextCategory, "hot", PAGE_SIZE, requestOffset);
       if (requestGeneration !== generation.current) return;
       offset.current = requestOffset + PAGE_SIZE;
-      setPlaylists((previous) => (reset ? page.playlists : [...previous, ...page.playlists]));
+      setPlaylists((previous) => {
+        if (reset) return page.playlists;
+        const seen = new Set(previous.map((item) => `${item.source}:${item.id}`));
+        const uniqueNext = page.playlists.filter((item) => !seen.has(`${item.source}:${item.id}`));
+        return [...previous, ...uniqueNext];
+      });
       setHasMore(page.hasMore);
       setStatus("ready");
     } catch (loadError) {
@@ -86,7 +95,7 @@ export function PlaylistSquareView() {
   }, []);
 
   useEffect(() => {
-    void loadPage(category, "reset");
+    void loadPage(category, "reset", { clearExisting: true });
   }, [category, loadPage]);
 
   // 触底自动续页。没有 IntersectionObserver（测试环境、极老内核）时按钮仍在，

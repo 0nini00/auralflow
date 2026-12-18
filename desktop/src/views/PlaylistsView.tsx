@@ -560,7 +560,8 @@ export function PlaylistsView() {
         )}
       </section>
 
-      {(showCreateDialog) && (
+      {(showCreateDialog) && (() => {
+        const dialog = (
         <div className="af-dialog-overlay" onClick={closeCreateDialog}>
           <div ref={createDialogRef} className="af-dialog" role="dialog" aria-modal={true}
             aria-label={editingPlaylist ? '编辑歌单' : '创建歌单'} onClick={(e) => e.stopPropagation()}>
@@ -607,10 +608,14 @@ export function PlaylistsView() {
             </div>
           </div>
         </div>
-      )}
+        );
+        return typeof HTMLElement !== 'undefined' && document.body instanceof HTMLElement
+          ? createPortal(dialog, document.body)
+          : dialog;
+      })()}
       {(showImportLinkDialog) && (() => {
         const parsed = importLink.trim() ? parsePlaylistLink(importLink) : null;
-        return (
+        const dialog = (
           <div className="af-dialog-overlay" onClick={closeImportLinkDialog}>
             <div ref={importDialogRef} className="af-dialog" role="dialog" aria-modal={true}
               aria-label="从链接导入歌单" onClick={(e) => e.stopPropagation()}>
@@ -629,7 +634,7 @@ export function PlaylistsView() {
                   {/* 令牌用真实存在的语义色：--af-primary / --af-danger 全仓无定义，
                       写成 var(x, 兜底) 会让提示色永远是写死的绿/红、不跟主题走。 */}
                   {importLink.trim() ? (
-                    <p className="af-link-hint" style={{ color: parsed ? 'var(--af-accent-strong)' : 'var(--af-error)' }}>
+                    <p className="af-link-hint" style={{ color: parsed ? 'var(--af-accent-strong)' : 'var(--af-error-ink)' }}>
                       {parsed
                         ? parsed.source === 'wy' ? '已识别：网易云歌单' : '已识别：QQ 音乐歌单'
                         : '无法识别链接，请检查后重试'}
@@ -665,6 +670,9 @@ export function PlaylistsView() {
             </div>
           </div>
         );
+        return typeof HTMLElement !== 'undefined' && document.body instanceof HTMLElement
+          ? createPortal(dialog, document.body)
+          : dialog;
       })()}
     </div>
   );

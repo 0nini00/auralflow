@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Cloud, Clock, Loader2, Play, RefreshCw, Shuffle, CornerDownRight, Trash2, Upload } from 'lucide-react';
+import { Cloud, Clock, Loader2, Play, RefreshCw, Shuffle, CornerDownRight, Trash2, Upload, Music2, Search, X } from 'lucide-react';
 import { cloudQualityLabel, shuffleItems } from '@lx/core';
 import { useWyAccountStore } from '@/stores/wyAccountStore';
 import { useCloudDriveStore } from '@/stores/cloudDriveStore';
 import { useCloudUploadStore } from '@/stores/cloudUploadStore';
 import { usePlayerStore } from '@/stores/playerStore';
+import { useUiStore } from '@/stores/uiStore';
 import { CloudUploadPanel } from '@/components/CloudUploadPanel';
 import { SongAddMenuButton } from '@/components/SongAddMenuButton';
 import { DownloadQualityButton } from '@/components/DownloadQualityButton';
@@ -37,7 +37,7 @@ function formatCapacity(bytes?: number): string {
  * 播放链路据此跳过网关/自定义源与试听判定（见 `services/playback/playbackResolver`）。
  */
 export function CloudDriveView() {
-  const navigate = useNavigate();
+  const openWyLoginModal = useUiStore((s) => s.openWyLoginModal);
   const account = useWyAccountStore((s) => s.account);
   const isWyLoaded = useWyAccountStore((s) => s.isLoaded);
 
@@ -57,8 +57,18 @@ export function CloudDriveView() {
   const playNext = usePlayNextAction();
   const playQueue = usePlayerStore((s) => s.playQueue);
   const [pendingPlayAction, setPendingPlayAction] = useState<PendingPlayAction>(null);
+  const [filterQuery, setFilterQuery] = useState('');
   const isPlayAllPending = pendingPlayAction === 'play-all';
   const isShufflePending = pendingPlayAction === 'shuffle';
+  const normalizedFilter = filterQuery.trim().toLowerCase();
+  const visibleSongs = useMemo(() => {
+    if (!normalizedFilter) return songs;
+    return songs.filter((song) =>
+      `${song.name} ${song.singer ?? ''} ${song.albumName ?? ''}`
+        .toLowerCase()
+        .includes(normalizedFilter),
+    );
+  }, [songs, normalizedFilter]);
 
   // 用接口给的 hasMore，而不是「已加载条数 < 总数」：映射会丢掉缺 id 的条目，
   // 两者不相等时前者才是真实结论（见 getCloudSongs 的 nextOffset 说明）。
@@ -150,9 +160,10 @@ export function CloudDriveView() {
           <p>请先登录网易云账号</p>
           <span>音乐云盘里的文件只对你自己可见，需要登录后读取</span>
           <button
+            type="button"
             className="af-btn-primary"
             style={{ marginTop: 16 }}
-            onClick={() => navigate('/settings')}
+            onClick={openWyLoginModal}
           >
             去登录
           </button>
@@ -187,16 +198,16 @@ export function CloudDriveView() {
             <div className="af-playlist-actions">
               <button
                 className="af-btn-primary"
-                onClick={() => songs.length > 0 && runPlayQueueAction('play-all', songs, 0)}
-                disabled={songs.length === 0 || loading || isPlayAllPending}
+                onClick={() => visibleSongs.length > 0 && runPlayQueueAction('play-all', visibleSongs, 0)}
+                disabled={visibleSongs.length === 0 || loading || isPlayAllPending}
               >
                 {isPlayAllPending ? <Loader2 size={16} className="af-spin" /> : <Play size={16} fill="currentColor" />}
                 <span>{isPlayAllPending ? '加载中' : '播放全部'}</span>
               </button>
               <button
                 className="af-btn-secondary"
-                onClick={() => songs.length > 0 && runPlayQueueAction('shuffle', shuffleItems(songs), 0)}
-                disabled={songs.length === 0 || loading || isShufflePending}
+                onClick={() => visibleSongs.length > 0 && runPlayQueueAction('shuffle', shuffleItems(visibleSongs), 0)}
+                disabled={visibleSongs.length === 0 || loading || isShufflePending}
               >
                 {isShufflePending ? <Loader2 size={16} className="af-spin" /> : <Shuffle size={16} />}
                 <span>{isShufflePending ? '加载中' : '随机播放'}</span>
@@ -249,27 +260,64 @@ export function CloudDriveView() {
 
       {songs.length > 0 && (
         <div className="af-playlist-songs">
-          <div className="af-song-list-header">
-            <div className="af-col-index">#</div>
-            <div className="af-col-title">标题</div>
-            <div className="af-col-artist">艺术家</div>
-            <div className="af-col-album">专辑</div>
-            <div className="af-col-duration"><Clock size={16} /></div>
-            <div className="af-col-actions"></div>
+          <div className="af-list-filter-bar">
+            <Search size={15} className="af-list-filter-icon" aria-hidden="true" />
+            <input
+              type="text"
+              className="af-list-filter-input"
+              aria-label="筛选云盘歌曲"
+              placeholder="筛选云盘内的歌曲、歌手或专辑…"
+              value={filterQuery}
+              onChange={(event) => setFilterQuery(event.target.value)}
+            />
+            {filterQuery && (
+              <button
+                type="button"
+                className="af-list-filter-clear"
+                aria-label="清空云盘筛选"
+                onClick={() => setFilterQuery('')}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
           </div>
 
-          <div className="af-song-list-body">
-            <VirtualList items={songs} rowHeight={52} scrollRootSelector=".af-content-scroll"
-              getItemKey={(song) => `${song.source}:${song.id}`} renderItem={(song, index) => {
-              const qualityLabel = cloudQualityLabel(song.cloudMeta?.bitrate);
-              const rowKey = `${song.source}-${song.id}-${index}`;
-              return (
-                <div
-                  key={rowKey}
-                  className="af-song-list-row"
-                  onClick={() => runPlayQueueAction(`track:${index}`, songs, index)}
-                  title="单击播放"
-                >
+          {visibleSongs.length === 0 ? (
+            <div className="af-empty-state">
+              <p>没有匹配的云盘歌曲</p>
+              <span>试试更换关键词，或清空筛选查看全部 {songs.length} 首歌曲</span>
+            </div>
+          ) : (
+            <>
+              <div className="af-song-list-header">
+                <div className="af-col-index">#</div>
+                <div className="af-col-title">标题</div>
+                <div className="af-col-artist">艺术家</div>
+                <div className="af-col-album">专辑</div>
+                <div className="af-col-duration"><Clock size={16} /></div>
+                <div className="af-col-actions"></div>
+              </div>
+
+              <div className="af-song-list-body">
+                <VirtualList items={visibleSongs} rowHeight={52} scrollRootSelector=".af-content-scroll"
+                  getItemKey={(song) => `${song.source}:${song.id}`} renderItem={(song, index) => {
+                  const qualityLabel = cloudQualityLabel(song.cloudMeta?.bitrate);
+                  const rowKey = `${song.source}-${song.id}-${index}`;
+                  return (
+                    <div
+                      key={rowKey}
+                      className="af-song-list-row"
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`播放 ${song.name}`}
+                      onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return;
+                        event.preventDefault();
+                        void runPlayQueueAction(`track:${index}`, visibleSongs, index);
+                      }}
+                      onClick={() => runPlayQueueAction(`track:${index}`, visibleSongs, index)}
+                      title="单击播放"
+                    >
                   <div className="af-col-index">{index + 1}</div>
 
                   <div className="af-col-title">
@@ -277,7 +325,9 @@ export function CloudDriveView() {
                       {song.picUrl || song.img ? (
                         <img src={coverSrc(song.picUrl || song.img, 48)} alt={song.name} />
                       ) : (
-                        <div className="af-cover-placeholder">暂无封面</div>
+                        <div className="af-cover-placeholder">
+                          <Music2 size={16} aria-hidden="true" />
+                        </div>
                       )}
                     </div>
                     <span>{song.name}</span>
@@ -313,6 +363,8 @@ export function CloudDriveView() {
               );
             }} />
           </div>
+          </>
+          )}
         </div>
       )}
 

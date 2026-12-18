@@ -1,20 +1,22 @@
 import { useState } from 'react';
-import { FolderOpen, Plus, RefreshCw } from 'lucide-react';
+import { FolderOpen, Plus, RefreshCw, X } from 'lucide-react';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { LocalMusicService, localSongToMusicInfo, type LocalSong } from '@/services/localMusicService';
 import { MetadataEditModal } from '@/components/MetadataEditModal';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { showToast } from '@/components/ui/Toast';
 import { LocalLibraryBrowser } from '@/components/LocalLibraryBrowser';
 import { logger } from '@/services/logger';
 
 export function LocalMusicView() {
-  const { localSongs, addSongs, removeSong, isScanning, setScanning, addScanPath, scanPaths, refreshLibrary } = useLibraryStore();
+  const { localSongs, addSongs, removeSong, isScanning, setScanning, addScanPath, removeScanPath, scanPaths, refreshLibrary } = useLibraryStore();
   // 不订阅播放进度，避免高频推送导致整库重渲染。
   const currentTrack = usePlayerStore((state) => state.current);
   const queue = usePlayerStore((state) => state.queue);
   const status = usePlayerStore((state) => state.status);
   const playQueue = usePlayerStore((state) => state.playQueue);
+  const playNext = usePlayerStore((state) => state.playNext);
   const togglePlay = usePlayerStore((state) => state.togglePlay);
   const [editingSong, setEditingSong] = useState<LocalSong | null>(null);
   const [error, setError] = useState('');
@@ -86,6 +88,24 @@ export function LocalMusicView() {
     }
   };
 
+  const handlePlayNext = (track: LocalSong) => {
+    playNext(localSongToMusicInfo(track));
+    showToast(`已将「${track.title}」设为下一首播放`);
+  };
+
+  const handleRemoveScanPath = async (path: string) => {
+    const ok = await confirmAction({
+      title: '移除扫描目录',
+      message: `确定移除扫描目录「${path}」吗？后续刷新将不再扫描此目录，已有本地歌曲保留不变。`,
+      confirmLabel: '移除',
+      danger: true,
+    });
+    if (ok) {
+      removeScanPath(path);
+      showToast('已移除扫描目录');
+    }
+  };
+
   const handleRemoveTrack = async (trackId: string) => {
     const ok = await confirmAction({
       title: "移出曲库",
@@ -109,9 +129,30 @@ export function LocalMusicView() {
           <button type="button" aria-label="添加文件" onClick={handleAddFiles} disabled={isScanning} className="af-button-primary"><Plus size={16} />添加文件</button>
         </div>
       </header>
+      {scanPaths.length > 0 && (
+        <div className="af-local-scan-paths" aria-label="已扫描文件夹">
+          <span className="af-local-scan-paths-label">扫描目录：</span>
+          {scanPaths.map((path) => (
+            <span key={path} className="af-local-scan-path-chip" title={path}>
+              <FolderOpen size={12} aria-hidden="true" />
+              <span className="af-local-scan-path-text">{path}</span>
+              <button
+                type="button"
+                className="af-local-scan-path-remove"
+                aria-label={`移除扫描目录 ${path}`}
+                title="移除扫描目录"
+                disabled={isScanning}
+                onClick={() => { void handleRemoveScanPath(path); }}
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       {error && <p className="af-local-error" role="alert">{error}</p>}
       <LocalLibraryBrowser localSongs={localSongs} currentTrack={currentTrack} isPlaying={status === 'playing'}
-        onPlay={handleTrackClick} onEdit={setEditingSong} onRemove={handleRemoveTrack} />
+        onPlay={handleTrackClick} onPlayNext={handlePlayNext} onEdit={setEditingSong} onRemove={handleRemoveTrack} />
       <MetadataEditModal song={editingSong} onClose={() => setEditingSong(null)} />
     </div>
   );

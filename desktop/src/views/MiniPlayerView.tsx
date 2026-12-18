@@ -29,21 +29,8 @@ export function MiniPlayerView() {
 
   const current = usePlaybackMirrorStore((s) => s.current);
   const status = usePlaybackMirrorStore((s) => s.status);
-  const progress = usePlaybackMirrorStore((s) => s.progress);
-  const progressSampledAt = usePlaybackMirrorStore((s) => s.progressSampledAt);
-  const duration = usePlaybackMirrorStore((s) => s.duration);
-  const playbackRate = usePlaybackMirrorStore((s) => s.playbackRate);
-
-  const time = useInterpolatedPlaybackProgress({
-    status,
-    progress,
-    progressSampledAt,
-    duration,
-    playbackRate,
-  });
   const playing = status === "playing";
   const cover = coverSrc(current?.img || current?.picUrl || "", 48);
-  const percent = duration > 0 ? Math.min(100, Math.max(0, (time / duration) * 100)) : 0;
 
   const pressRef = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
   const lastClickRef = useRef(0);
@@ -130,9 +117,7 @@ export function MiniPlayerView() {
       onPointerCancel={handlePointerUp}
       onDoubleClick={restoreMainWindow}
     >
-      <div className="af-mini-player-progress" aria-hidden="true">
-        <span style={{ width: `${percent}%` }} />
-      </div>
+      <MiniPlayerProgress />
       <div className="af-mini-player-body">
         <div className="af-mini-player-cover">
           {cover ? (
@@ -143,9 +128,7 @@ export function MiniPlayerView() {
         </div>
         <div className="af-mini-player-meta">
           <p className="af-mini-player-title">{current?.name ?? "未在播放"}</p>
-          <p className="af-mini-player-subtitle">
-            {current ? [current.singer, formatTime(time)].filter(Boolean).join(" · ") : "托盘里待命"}
-          </p>
+          <MiniPlayerSubtitle singer={current?.singer} hasTrack={Boolean(current)} />
         </div>
         <div className="af-mini-player-actions">
           <button
@@ -178,10 +161,48 @@ export function MiniPlayerView() {
         </div>
       </div>
 
-      {/* 只在迷你播放器窗口生效的样式：窗口本身透明，条是本组件画的。
-          与桌面歌词同样的做法（inline style 块），避免污染主窗口的全局背景。
-          配色一律取主题变量，所以跟随明暗与强调色，不再是一块固定黑。 */}
-      <style>{`
+      {/* 只在迷你播放器窗口生效的样式：提成模块常量避免播放时反复重建模板字符串。 */}
+      <style>{MINI_PLAYER_STYLE}</style>
+    </div>
+  );
+}
+
+function useMiniPlayerTime(): { time: number; duration: number } {
+  const status = usePlaybackMirrorStore((s) => s.status);
+  const progress = usePlaybackMirrorStore((s) => s.progress);
+  const progressSampledAt = usePlaybackMirrorStore((s) => s.progressSampledAt);
+  const duration = usePlaybackMirrorStore((s) => s.duration);
+  const playbackRate = usePlaybackMirrorStore((s) => s.playbackRate);
+  const time = useInterpolatedPlaybackProgress({
+    status,
+    progress,
+    progressSampledAt,
+    duration,
+    playbackRate,
+  });
+  return { time, duration };
+}
+
+function MiniPlayerProgress() {
+  const { time, duration } = useMiniPlayerTime();
+  const percent = duration > 0 ? Math.min(100, Math.max(0, (time / duration) * 100)) : 0;
+  return (
+    <div className="af-mini-player-progress" aria-hidden="true">
+      <span style={{ width: `${percent}%` }} />
+    </div>
+  );
+}
+
+function MiniPlayerSubtitle({ singer, hasTrack }: { singer?: string; hasTrack: boolean }) {
+  const { time } = useMiniPlayerTime();
+  return (
+    <p className="af-mini-player-subtitle">
+      {hasTrack ? [singer, formatTime(time)].filter(Boolean).join(" · ") : "托盘里待命"}
+    </p>
+  );
+}
+
+const MINI_PLAYER_STYLE = `
         html, body, #root {
           background: transparent !important;
           margin: 0;
@@ -211,7 +232,6 @@ export function MiniPlayerView() {
           display: block;
           height: 100%;
           background: var(--af-accent-primary);
-          transition: width 0.2s linear;
         }
         .af-mini-player-body {
           flex: 1;
@@ -300,7 +320,4 @@ export function MiniPlayerView() {
         .af-mini-player-play:hover:not(:disabled) {
           background: var(--af-accent-hover, var(--af-accent-primary));
         }
-      `}</style>
-    </div>
-  );
-}
+      `;
