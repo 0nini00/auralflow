@@ -37,6 +37,7 @@ import {
   releaseInflightPlayRequest,
   setEngineTargetKey,
 } from "./playRequestState";
+import { scheduleAutoSkipOnFailure } from "./autoSkip";
 import type { PlayerGet, PlayerSet, PlayerStore } from "./types";
 
 /** 本地曲目按曲库最新资料取用；引擎同步与曲库订阅共用这一份查找。 */
@@ -160,6 +161,7 @@ export function createPlay(set: PlayerSet, get: PlayerGet): PlayerStore["play"] 
       setEngineTargetKey(null);
       playerEngine.stop();
       set({ status: "error", error: message });
+      scheduleAutoSkipOnFailure(set, get, ownerId, message);
     };
 
     const requestId = beginPlayRequest(requestKey);

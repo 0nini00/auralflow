@@ -8,20 +8,12 @@ import { invalidateCachedPlaybackUrl } from "@/services/persistentCache";
 import { invalidatePrefetchedTrack } from "@/services/playback/prefetchService";
 import { playerEngine } from "@/services/playerEngine";
 import { finishListeningStats, pauseListeningStats, registerListeningStatsSampler, startListeningStats, sampleListeningStats } from "@/stores/listeningStatsStore";
-import { useSettingsStore } from "@/stores/settingsStore";
 import { useSleepTimerStore } from "@/stores/sleepTimerStore";
+import { isPlaybackFailedAutoNextEnabled, scheduleAutoSkipOnFailure } from "./autoSkip";
 import { getLocalPlaybackMusic, invalidatePersistentPlaybackCache } from "./playbackPipeline";
-import { buildPlayRequestKey, getCurrentPlayRequestId, getEngineTargetKey, getInflightPlayRequest, isActivePlayRequest, isEnginePausedByUser, notePlaybackProgress, recoverActivePlayback, setEngineTargetKey } from "./playRequestState";
+import { buildPlayRequestKey, getCurrentPlayRequestId, getEngineTargetKey, getInflightPlayRequest, hasHealthyPlayback, isActivePlayRequest, isEnginePausedByUser, notePlaybackProgress, recoverActivePlayback, resetConsecutiveAutoSkips, setEngineTargetKey } from "./playRequestState";
 import { playNextFmTrack } from "./queueNavigation";
 import type { PlayerGet, PlayerSet, PlayerStore } from "./types";
-
-/**
- * 播放失败自动下一首（设置项）；FM 模式连播不受此开关影响。
- * 设置还没读到时按「不自动切」处理：没有用户的明确选择，就不替用户切歌。
- */
-function isPlaybackFailedAutoNextEnabled(): boolean {
-  return useSettingsStore.getState().settings?.playbackFailedAutoNext === true;
-}
 
 export const syncEngineToStore = (set: PlayerSet, get: PlayerGet) => {
   registerListeningStatsSampler(() => {
@@ -30,7 +22,6 @@ export const syncEngineToStore = (set: PlayerSet, get: PlayerGet) => {
   });
   /** Previous engine status: detect mid-play error vs resolve failure */
   let previousEngineStatus: PlayerStore["status"] | "idle" = "idle";
-  let autoSkipTimer: ReturnType<typeof setTimeout> | null = null;
   let listeningKey: string | null = null;
   let recoveryRequestId: number | null = null;
 
@@ -93,7 +84,12 @@ export const syncEngineToStore = (set: PlayerSet, get: PlayerGet) => {
     // 一次引擎推送，旧代码用它覆盖 current/progress/duration，实测症状就是重启后进度全丢。
     // 真正的清空路径（stop / clearQueue / 换曲）都在 store 侧显式 set，不依赖这次同步。
     const engineHasTrack = engineState.currentMusic != null;
-    if (engineHasTrack && engineState.status === 'playing') notePlaybackProgress(engineState.currentTime);
+    if (engineHasTrack && engineState.status === 'playing') {
+      notePlaybackProgress(engineState.currentTime);
+      // 仅在持续推进达到健康播放门槛（≥5s）后才清零自动跳歌计数，
+      // 防止「能起播 0.2s 后即断流报错」的坏链击穿连续失败熔断上限。
+      if (hasHealthyPlayback()) resetConsecutiveAutoSkips();
+    }
     // 用户在 loading 期间已按暂停：引擎随后推来的 loading（如 loadedmetadata）不得把
     // status 拉回 loading（否则界面永远转圈），其余字段（duration / progress 等）照常同步。
     const enginePaused = isEnginePausedByUser();
@@ -131,8 +127,9 @@ export const syncEngineToStore = (set: PlayerSet, get: PlayerGet) => {
         void recovery.then(recovered => {
           if (recoveryRequestId === requestId) recoveryRequestId = null;
           if (recovered || !isActivePlayRequest(requestId) || get().status !== 'error') return;
-          if (get().fmMode) { void playNextFmTrack(set, get); return; }
-          if (isPlaybackFailedAutoNextEnabled()) void get().next().catch(() => undefined);
+          // 普通队列的失败自动跳歌已在 failPlayback -> scheduleAutoSkipOnFailure 中统一调度（含熔断上限），
+          // 这里只补齐 FM 模式的连播续进。
+          if (get().fmMode) { void playNextFmTrack(set, get); }
         });
         return;
       }
@@ -151,23 +148,21 @@ export const syncEngineToStore = (set: PlayerSet, get: PlayerGet) => {
       ((prevStatus === "playing" && (fmMode || isPlaybackFailedAutoNextEnabled())) ||
         (prevStatus === "loading" && fmMode));
     if (shouldAutoSkip) {
-      if (autoSkipTimer) clearTimeout(autoSkipTimer);
-      autoSkipTimer = setTimeout(() => {
-        autoSkipTimer = null;
-        const store = get();
-        if (store.status !== "error") return;
-        if (store.fmMode) {
-          void playNextFmTrack(set, get);
-          return;
-        }
-        store.next().catch(() => undefined);
-      }, 250);
+      scheduleAutoSkipOnFailure(
+        set,
+        get,
+        getCurrentPlayRequestId(),
+        engineState.error ?? "播放失败",
+        { triggerFmNext: () => playNextFmTrack(set, get) },
+      );
     }
   });
 
   playerEngine.onEnded(() => {
     finishListeningStats();
     listeningKey = null;
+    // 整曲正常播完（含不足 5 秒的短曲）同样视为健康播放，重置连续自动跳歌计数。
+    resetConsecutiveAutoSkips();
     const { repeatMode, queue, currentIndex, fmMode } = get();
     // 定时关闭（按时间）：曲结束时若定时器到期直接停，不进入下一首
     const sleep = useSleepTimerStore.getState();

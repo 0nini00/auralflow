@@ -8,7 +8,7 @@ import { debugLog } from "@lx/tauri-bridge";
 import { playerEngine } from "@/services/playerEngine";
 import { useDiscoveryStore } from "@/stores/discoveryStore";
 import { playAndDidFail } from "./playbackPipeline";
-import { finishQueuedSwitchStep, requestSwitchStep, getSwitchStepGeneration, getCurrentPlayRequestId, isActivePlayRequest } from "./playRequestState";
+import { clearAutoSkipMark, finishQueuedSwitchStep, requestSwitchStep, getSwitchStepGeneration, getCurrentPlayRequestId, isActivePlayRequest } from "./playRequestState";
 import type { PlayerGet, PlayerSet, PlayerStore } from "./types";
 
 /** 当前切歌完成后消费连点补跳（只补一次，防止循环）。 */
@@ -63,10 +63,13 @@ export function createQueueNavigation(set: PlayerSet, get: PlayerGet): Pick<Play
       try {
         const playback = playAndDidFail(get, queue[index]);
         requestId = getCurrentPlayRequestId();
-        const failed = await playback;
-        if (failed && ownsQueue()) set({ currentIndex: previousIndex });
+        await playback;
       } catch {
-        if (ownsQueue()) set({ currentIndex: previousIndex });
+        // 仅当 play() 未切到目标曲就意外抛错时才回滚索引；已落定为目标曲 error 时保持
+        // current 与 currentIndex 一致，避免队列高亮与播放条分裂。
+        if (ownsQueue() && get().current && buildSongKey(get().current!) !== buildSongKey(queue[index])) {
+          set({ currentIndex: previousIndex });
+        }
       }
     },
 
@@ -146,17 +149,16 @@ export function createQueueNavigation(set: PlayerSet, get: PlayerGet): Pick<Play
           set({ currentIndex: nextIndex });
           const playback = playAndDidFail(get, queue[nextIndex]);
           requestId = getCurrentPlayRequestId();
-          const failed = await playback;
-          if (failed && ownsQueue()) {
-            set({ currentIndex: prevIndex, playHistory: previousPlayHistory });
-          }
+          await playback;
         } catch {
           if (!ownsQueue()) return;
-          // play 失败时回滚 index，避免 UI 指向未成功播放的曲目
-          set({ currentIndex: prevIndex, playHistory: previousPlayHistory });
-          debugLog(`[player] next 失败，已回滚到 index=${prevIndex}`);
+          if (!get().current || buildSongKey(get().current!) !== buildSongKey(queue[nextIndex])) {
+            set({ currentIndex: prevIndex, playHistory: previousPlayHistory });
+            debugLog(`[player] next 异常，已回滚到 index=${prevIndex}`);
+          }
         }
       } finally {
+        clearAutoSkipMark();
         completeQueuedSwitchStep(get, stepGeneration, ownsQueue());
       }
     },
@@ -203,14 +205,13 @@ export function createQueueNavigation(set: PlayerSet, get: PlayerGet): Pick<Play
           set({ currentIndex: prevIndex });
           const playback = playAndDidFail(get, queue[prevIndex]);
           requestId = getCurrentPlayRequestId();
-          const failed = await playback;
-          if (failed && ownsQueue()) {
-            set({ currentIndex: savedIndex, playHistory: savedPlayHistory });
-          }
+          await playback;
         } catch {
           if (!ownsQueue()) return;
-          set({ currentIndex: savedIndex, playHistory: savedPlayHistory });
-          debugLog(`[player] prev 失败，已回滚到 index=${savedIndex}`);
+          if (!get().current || buildSongKey(get().current!) !== buildSongKey(queue[prevIndex])) {
+            set({ currentIndex: savedIndex, playHistory: savedPlayHistory });
+            debugLog(`[player] prev 异常，已回滚到 index=${savedIndex}`);
+          }
         }
       } finally {
         completeQueuedSwitchStep(get, stepGeneration, ownsQueue());

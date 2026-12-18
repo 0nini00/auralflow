@@ -58,6 +58,42 @@ let playbackRecovery: PlaybackRecovery | null = null;
 let previousPlaybackPosition: number | null = null;
 let healthyPlaybackSeconds = 0;
 
+/** 连续失败自动跳歌熔断上限（对齐移动端 playbackFailurePolicy）。 */
+export const MAX_CONSECUTIVE_AUTO_SKIPS = 3;
+let consecutiveAutoSkips = 0;
+let pendingAutoSkip = false;
+let autoSkipTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function clearAutoSkipTimer(): void {
+  if (autoSkipTimer !== null) {
+    clearTimeout(autoSkipTimer);
+    autoSkipTimer = null;
+  }
+}
+
+export function setAutoSkipTimer(timer: ReturnType<typeof setTimeout>): void {
+  clearAutoSkipTimer();
+  autoSkipTimer = timer;
+}
+
+export function resetConsecutiveAutoSkips(): void {
+  consecutiveAutoSkips = 0;
+}
+
+export function consumeAutoSkipBudget(): boolean {
+  if (consecutiveAutoSkips >= MAX_CONSECUTIVE_AUTO_SKIPS) return false;
+  consecutiveAutoSkips += 1;
+  return true;
+}
+
+export function markNextPlayAsAutoSkip(): void {
+  pendingAutoSkip = true;
+}
+
+export function clearAutoSkipMark(): void {
+  pendingAutoSkip = false;
+}
+
 export function resetPlaybackHealth(): void {
   previousPlaybackPosition = null;
   healthyPlaybackSeconds = 0;
@@ -88,6 +124,12 @@ export function buildPlayRequestKey(music: MusicInfo): string {
 /** 开启新一代播放请求，并把它的曲目登记为引擎应当接管的目标；返回本次请求的代次。 */
 export function beginPlayRequest(requestKey: string): number {
   activePlayController.abort();
+  clearAutoSkipTimer();
+  if (pendingAutoSkip) {
+    pendingAutoSkip = false;
+  } else {
+    consecutiveAutoSkips = 0;
+  }
   playbackRecovery = null;
   resetPlaybackHealth();
   activePlayController = new AbortController();
@@ -151,6 +193,9 @@ export function setEngineTargetKey(key: string | null): void {
 
 export function invalidatePlayRequest(preserveRecovery = false): void {
   activePlayController.abort();
+  clearAutoSkipTimer();
+  pendingAutoSkip = false;
+  consecutiveAutoSkips = 0;
   activePlayRequestId += 1;
   inflightPlayRequest = null;
   if (!preserveRecovery) playbackRecovery = null;
