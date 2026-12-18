@@ -164,9 +164,11 @@ test('历史独立页面有标题、返回按钮和迷你播放器', async t => 
   const mocks = {
     react: React,
     'react-native': { View: 'View', StatusBar: 'StatusBar', StyleSheet: { create: x => x },
-      BackHandler: { addEventListener: () => ({ remove() {} }) } },
+      BackHandler: { addEventListener: () => ({ remove() {} }) },
+      Keyboard: { addListener: () => ({ remove() {} }) } },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 16 }) },
     '@/stores/themeStore': { useThemeStore: select => select({}), getResolvedTheme: () => 'light', getThemePalette: () => ({}) },
+    '@/stores/playerStore': { usePlayerStore: select => select({ currentSong: { id: '1', source: 'wy', name: 'Song', singer: 'S' } }) },
     '@/navigation/navigationRef': { navigationRef: {
       getRootState: () => ({ index: 1, routes: [{ name: 'MainTabs' }, { name: 'History' }] }),
       isReady: () => true, canGoBack: () => true, goBack: () => { backs++; }, addListener: () => () => {},

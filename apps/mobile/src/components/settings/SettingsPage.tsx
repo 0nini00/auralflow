@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSharedValue } from "react-native-reanimated";
 
 import { ScreenScaffold, ScreenScrollView } from "@/components/ScreenScaffold";
@@ -26,6 +27,7 @@ export interface SettingsPageProps {
  * 拖到边缘时程序化滚页。
  */
 export function SettingsPage({ title, description, children }: SettingsPageProps) {
+  const insets = useSafeAreaInsets();
   const mode = useThemeStore((state) => state.mode);
   const systemTheme = useThemeStore((state) => state.systemTheme);
   const accentColor = useThemeStore((state) => state.accentColor);
@@ -68,7 +70,7 @@ export function SettingsPage({ title, description, children }: SettingsPageProps
           <ScreenScrollView
             innerRef={scrollRef}
             accessibilityLabel={`${title}，${description}`}
-            contentContainerStyle={styles.container}
+            contentContainerStyle={[styles.container, { paddingBottom: spacing.s + insets.bottom }]}
             keyboardShouldPersistTaps="handled"
             scrollEnabled={!scrollLocked}
             scrollEventThrottle={16}

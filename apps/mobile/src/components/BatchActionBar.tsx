@@ -36,6 +36,8 @@ export interface BatchActionBarProps {
   /** 批量任务进行中（禁用 header 与网格操作） */
   busy?: boolean;
   actions: BatchActionItem[];
+  /** 是否计入系统底部安全区（上方已由 playerDock / BottomTabBar 消费时传 false，避免双重留白） */
+  applyBottomInset?: boolean;
   /** 外层定位由调用方控制 */
   style?: StyleProp<ViewStyle>;
 }
@@ -55,6 +57,7 @@ export function BatchActionBar({
   onExit,
   busy = false,
   actions,
+  applyBottomInset = true,
   style,
 }: BatchActionBarProps) {
   const insets = useSafeAreaInsets();
@@ -62,6 +65,7 @@ export function BatchActionBar({
   const systemTheme = useThemeStore((state) => state.systemTheme);
   const accentColor = useThemeStore((state) => state.accentColor);
   const palette = getThemePalette(getResolvedTheme(mode, systemTheme), accentColor);
+  const effectiveBottomInset = applyBottomInset ? insets.bottom : 0;
 
   return (
     <View
@@ -70,7 +74,7 @@ export function BatchActionBar({
         {
           backgroundColor: palette.surface,
           borderColor: withAlpha(palette.border, 0.8),
-          paddingBottom: Math.max(insets.bottom, spacing.s) + spacing.xs,
+          paddingBottom: Math.max(effectiveBottomInset, spacing.s) + spacing.xs,
         },
         style,
       ]}
@@ -101,6 +105,7 @@ export function BatchActionBar({
               }}
               disabled={busy}
               activeScale={0.96}
+              hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={allSelected ? "取消全选" : selectAllLabel}
             >
@@ -126,6 +131,7 @@ export function BatchActionBar({
             }}
             disabled={busy}
             activeScale={0.96}
+            hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="退出多选"
           >

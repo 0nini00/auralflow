@@ -6,6 +6,7 @@ import { capturePlaybackHandoff, restorePlaybackHandoff } from '@/services/playb
 import { uploadPlaybackHandoff, downloadPlaybackHandoff } from '@/services/webdavSyncService';
 import { Button } from './ui/Button';
 import { SettingsCard } from './settings/SettingsCard';
+import { sheet } from '@/theme/sheetTokens';
 
 export function PlaybackHandoffControls({ palette, disabled, prepare }: {
   palette: ThemePalette; disabled: boolean; prepare: () => Promise<boolean>;
@@ -78,5 +79,5 @@ export function PlaybackHandoffControls({ palette, disabled, prepare }: {
   </SettingsCard>;
 }
 const styles = StyleSheet.create({ actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  overlay: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.45)' },
+  overlay: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: sheet.scrim },
   card: { borderRadius: 20, padding: 20, gap: 12, maxHeight: '85%' }, title: { fontSize: 20, fontWeight: '600' } });

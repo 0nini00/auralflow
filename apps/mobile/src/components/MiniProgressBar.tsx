@@ -3,9 +3,10 @@ import { Animated, Easing, StyleSheet, View } from "react-native";
 import { usePlayerStore } from "@/stores/playerStore";
 import { useThemeStore, getResolvedTheme, getThemePalette } from "@/stores/themeStore";
 
-export function MiniProgressBar() {
-  const position = usePlayerStore((state) => state.position);
-  const duration = usePlayerStore((state) => state.duration);
+export function MiniProgressBar({ active = true }: { active?: boolean } = {}) {
+  // 隐藏/失焦时不再订阅 4Hz 进度变化（selector 返回恒定 0），避免堆叠页面下重复渲染。
+  const position = usePlayerStore((state) => (active ? state.position : 0));
+  const duration = usePlayerStore((state) => (active ? state.duration : 0));
   const trackKey = usePlayerStore((state) =>
     state.currentSong ? `${state.currentSong.source}:${state.currentSong.id}` : "",
   );
@@ -19,10 +20,18 @@ export function MiniProgressBar() {
   // 跳变比较只需最近的播放 tick，无需让原生动画逐帧回传 JS。
   const progressRef = useRef(progress);
   const lastTrackKeyRef = useRef(trackKey);
+  const wasActiveRef = useRef(active);
 
   useEffect(() => {
-    // 切歌直接归位：上一首停在中间时，新曲不能从那个位置滑回开头。
-    if (lastTrackKeyRef.current !== trackKey) {
+    if (!active) {
+      wasActiveRef.current = false;
+      progressAnim.stopAnimation();
+      return;
+    }
+    const resumed = !wasActiveRef.current;
+    wasActiveRef.current = true;
+    // 切歌或从后台恢复直接归位：上一首停在中间或刚回到前台时，不从旧位置滑行。
+    if (resumed || lastTrackKeyRef.current !== trackKey) {
       lastTrackKeyRef.current = trackKey;
       progressAnim.stopAnimation();
       progressAnim.setValue(progress);
@@ -42,7 +51,7 @@ export function MiniProgressBar() {
     });
     animation.start();
     return () => animation.stop();
-  }, [progress, trackKey, progressAnim]);
+  }, [active, progress, trackKey, progressAnim]);
 
   return (
     <View

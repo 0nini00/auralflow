@@ -12,7 +12,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Check, Cloud, FolderHeart, ListMusic, Plus, X } from "lucide-react-native";
+import { Check, Cloud, FolderHeart, Heart, ListMusic, Plus, X } from "lucide-react-native";
 import { buildSongKey, type MusicInfo } from "@lx/core";
 
 import { CachedImage } from "@/components/CachedImage";
@@ -24,7 +24,9 @@ import {
   getAddToLocalPlaylistEmptyText,
 } from "@/services/localPlaylistSelectionModel";
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
+import { useFavoritesStore } from "@/stores/favoritesStore";
 import { usePlaylistStore } from "@/stores/playlistStore";
+import { showToast } from "@/components/ui/Toast";
 import { radius, spacing, typography } from "@/theme/tokens";
 import { Touchable } from "@/components/Touchable";
 import { withAlpha } from "@/services/themePaletteModel";
@@ -55,12 +57,21 @@ export function AddToLocalPlaylistModal({
   const addSongsToLocalPlaylist = usePlaylistStore((state) => state.addSongsToLocalPlaylist);
   const addSongToWyPlaylist = usePlaylistStore((state) => state.addSongToWyPlaylist);
   const createLocalPlaylistWithSongs = usePlaylistStore((state) => state.createLocalPlaylistWithSongs);
+  const favorites = useFavoritesStore((state) => state.favorites);
+  const toggleFavorite = useFavoritesStore((state) => state.toggleFavorite);
 
   const targetSongs = useMemo(() => songs ?? (song ? [song] : []), [song, songs]);
   const primarySong = targetSongs[0];
+  const isSingleSong = targetSongs.length === 1 && Boolean(primarySong);
+  const isPrimaryFavorite = useMemo(() => {
+    if (!isSingleSong || !primarySong) return false;
+    const key = buildSongKey(primarySong);
+    return favorites.some((item) => buildSongKey(item) === key);
+  }, [favorites, isSingleSong, primarySong]);
 
   const [addingPlaylistId, setAddingPlaylistId] = useState<string | null>(null);
   const [addingWyPlaylistId, setAddingWyPlaylistId] = useState<string | null>(null);
+  const [togglingFavorite, setTogglingFavorite] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [creating, setCreating] = useState(false);
   const [showCreateInput, setShowCreateInput] = useState(false);
@@ -101,6 +112,21 @@ export function AddToLocalPlaylistModal({
     : primarySong
     ? getAddToWyPlaylistEmptyText(wyOptions, primarySong)
     : "没有可添加的歌曲";
+
+  const handleToggleFavorite = async () => {
+    if (!primarySong || togglingFavorite) return;
+    setTogglingFavorite(true);
+    hapticLight();
+    const wasFavorite = isPrimaryFavorite;
+    try {
+      await toggleFavorite(primarySong);
+      showToast(wasFavorite ? "已取消喜欢" : "已添加到我喜欢的音乐");
+    } catch (error) {
+      Alert.alert("操作失败", error instanceof Error ? error.message : String(error));
+    } finally {
+      setTogglingFavorite(false);
+    }
+  };
 
   const handleAdd = async (playlistId: string) => {
     if (addingPlaylistId || addingWyPlaylistId) return;
@@ -188,7 +214,7 @@ export function AddToLocalPlaylistModal({
           </View>
 
           {/* 标题栏 */}
-          <View style={styles.header}>
+          <View style={[styles.header, { borderBottomColor: palette.border }]}>
             <View style={styles.titleGroup}>
               <Text style={[styles.title, { color: palette.text }]}>添加到歌单</Text>
               {subtitle ? (
@@ -200,6 +226,7 @@ export function AddToLocalPlaylistModal({
             <Touchable
               style={[styles.closeIconButton, { backgroundColor: palette.surfaceMuted }]}
               onPress={onClose}
+              hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="关闭"
             >
@@ -213,6 +240,62 @@ export function AddToLocalPlaylistModal({
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
+            {/* 单曲模式：提供直接收藏 / 取消收藏到「我喜欢的音乐」的入口，避免竖屏全屏播放页无法取消喜欢 */}
+            {isSingleSong && primarySong ? (
+              <Touchable
+                style={[
+                  styles.createEntryCard,
+                  {
+                    backgroundColor: isPrimaryFavorite
+                      ? withAlpha(palette.primaryInk, 0.1)
+                      : palette.surfaceMuted,
+                    borderColor: isPrimaryFavorite
+                      ? withAlpha(palette.primaryInk, 0.28)
+                      : palette.border,
+                  },
+                ]}
+                onPress={() => void handleToggleFavorite()}
+                disabled={togglingFavorite}
+                activeScale={0.98}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isPrimaryFavorite, busy: togglingFavorite }}
+                accessibilityLabel={isPrimaryFavorite ? "从我喜欢的音乐移除" : "添加到我喜欢的音乐"}
+              >
+                <View
+                  style={[
+                    styles.plusCircle,
+                    {
+                      backgroundColor: isPrimaryFavorite
+                        ? palette.actionFill
+                        : withAlpha(palette.primaryInk, 0.14),
+                    },
+                  ]}
+                >
+                  {togglingFavorite ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={isPrimaryFavorite ? palette.onActionFill : palette.primaryInk}
+                    />
+                  ) : (
+                    <Heart
+                      size={18}
+                      color={isPrimaryFavorite ? palette.onActionFill : palette.primaryInk}
+                      fill={isPrimaryFavorite ? palette.onActionFill : "none"}
+                    />
+                  )}
+                </View>
+                <View style={styles.createEntryInfo}>
+                  <Text style={[styles.createEntryTitle, { color: palette.text }]}>
+                    我喜欢的音乐
+                  </Text>
+                  <Text style={[styles.createEntrySubtitle, { color: palette.textMuted }]}>
+                    {isPrimaryFavorite ? "已喜欢 · 点击取消喜欢" : "收藏到我的喜欢列表"}
+                  </Text>
+                </View>
+                {isPrimaryFavorite ? <Check size={18} color={palette.primaryInk} /> : null}
+              </Touchable>
+            ) : null}
+
             {/* 新建歌单按钮 / 输入面板 */}
             {!showCreateInput ? (
               <Touchable
@@ -499,7 +582,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.l,
     paddingBottom: spacing.s,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(0,0,0,0.06)",
   },
   titleGroup: {
     flex: 1,

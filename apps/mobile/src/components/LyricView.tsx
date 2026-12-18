@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useMemo, useCallback, useState } from "react";
 import {
+  AccessibilityInfo,
   Animated,
   FlatList,
   PanResponder,
@@ -96,6 +97,22 @@ export const LyricView = React.memo(function LyricView({
   const [localFontSize, setLocalFontSize] = useState(fontSize);
   const localFontSizeRef = useRef(fontSize);
 
+  const [reduceMotion, setReduceMotion] = useState(false);
+  useEffect(() => {
+    if (typeof AccessibilityInfo?.isReduceMotionEnabled !== "function") return;
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => { if (alive) setReduceMotion(Boolean(enabled)); })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.("reduceMotionChanged", (enabled) => {
+      if (alive) setReduceMotion(Boolean(enabled));
+    });
+    return () => {
+      alive = false;
+      sub?.remove?.();
+    };
+  }, []);
+
   // store 字号变化（设置页修改）时同步本地值
   useEffect(() => {
     setLocalFontSize(fontSize);
@@ -130,6 +147,7 @@ export const LyricView = React.memo(function LyricView({
           return;
         }
 
+        if (pinchStartDistRef.current <= 0) return;
         const scale = dist / pinchStartDistRef.current;
         const newSize = Math.round(pinchStartFontSizeRef.current * scale);
         const clamped = Math.max(LYRIC_FONT_SIZE_MIN, Math.min(LYRIC_FONT_SIZE_MAX, newSize));
@@ -164,8 +182,8 @@ export const LyricView = React.memo(function LyricView({
   // 高亮行在插入空白后的真实索引
   const targetIndex = currentLineIndex >= 0 ? currentLineIndex + SPACING_ROWS : -1;
   const animationModel = useMemo(
-    () => buildLyricAnimationModel({ enabled: enableAnimation, intensity: animationIntensity }),
-    [enableAnimation, animationIntensity]
+    () => buildLyricAnimationModel({ enabled: enableAnimation && !reduceMotion, intensity: animationIntensity }),
+    [enableAnimation, reduceMotion, animationIntensity]
   );
 
   // ── 动态行高（onLayout 记录每行真实高度，滚动偏移按累计高度计算，解决译文行高度不一的偏移）──
@@ -492,19 +510,22 @@ const AnimatedLyricLine = React.memo(function AnimatedLyricLine({
     <AnimatedView style={animatedStyle} onLayout={(event: { nativeEvent: { layout: { height: number } } }) => onLayout(index, event.nativeEvent.layout.height)}>
       <Pressable
         onPress={() => onSeek?.(item.time)}
-        style={[styles.lineWrap, typography.lineWrapStyle]}
+        style={({ pressed }) => [styles.lineWrap, typography.lineWrapStyle, pressed && !!onSeek && { opacity: 0.7 }]}
         disabled={!onSeek}
+        accessibilityRole="button"
+        accessibilityLabel={item.text}
+        accessibilityState={{ selected: isActive }}
       >
-        <Text numberOfLines={2} style={[styles.lineText, typography.lineTextStyle as TextStyle]}>
+        <Text style={[styles.lineText, typography.lineTextStyle as TextStyle]}>
           {convertChineseText(item.text, chineseConversion)}
         </Text>
         {hasTranslation && (
-          <Text numberOfLines={1} style={[styles.translation, typography.translationStyle as TextStyle]}>
+          <Text style={[styles.translation, typography.translationStyle as TextStyle]}>
             {convertChineseText(item.tr!, chineseConversion)}
           </Text>
         )}
         {hasRoma && (
-          <Text numberOfLines={1} style={[styles.translation, typography.translationStyle as TextStyle]}>
+          <Text style={[styles.translation, typography.translationStyle as TextStyle]}>
             {item.roma!}
           </Text>
         )}

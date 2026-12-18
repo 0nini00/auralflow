@@ -16,16 +16,21 @@ import { usePlayerStore } from "@/stores/playerStore";
  */
 export function AppTabBar({
   keyboardVisible,
+  active = true,
   ...props
-}: BottomTabBarProps & { keyboardVisible: boolean }) {
+}: BottomTabBarProps & { keyboardVisible: boolean; active?: boolean }) {
   const currentSong = usePlayerStore((state) => state.currentSong);
-  const showMiniPlayer = Boolean(currentSong) && !keyboardVisible;
+  // 软键盘弹出时整块收起（含 BottomTabBar）：Android adjustResize 下若继续渲染 TabBar，
+  // 64dp+ 的导航栏会被顶在键盘上方，严重挤压搜索页等输入区域。
+  if (keyboardVisible) return null;
+
+  const showMiniPlayer = Boolean(currentSong);
 
   return (
     <View>
       {showMiniPlayer ? (
         <View style={{ paddingBottom: MINI_PLAYER_GAP }}>
-          <PlayerBar onOpen={openPlayerScreen} />
+          <PlayerBar onOpen={openPlayerScreen} active={active} />
         </View>
       ) : null}
       <BottomTabBar {...props} />

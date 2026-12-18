@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { type NavigationState } from "@react-navigation/native";
-import { BackHandler, StatusBar, StyleSheet, View } from "react-native";
+import { BackHandler, Keyboard, StatusBar, StyleSheet, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBackground } from "@/components/AppBackground";
@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { PlayerBar } from "@/components/PlayerBar";
 import { ToastHost } from "@/components/ui/Toast";
 import { navigationRef, openPlayerScreen } from "@/navigation/navigationRef";
+import { usePlayerStore } from "@/stores/playerStore";
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
 
 /** push 页标题：只用于顶栏，不参与路由 */
@@ -147,11 +148,30 @@ export interface AppShellProps {
 export function AppShell({ children }: AppShellProps) {
   const insets = useSafeAreaInsets();
   const shellState = useAppShellController();
+  const hasCurrentSong = usePlayerStore((state) => Boolean(state.currentSong));
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener("keyboardDidShow", () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  // MV 全屏页面自行按安全区排布控制栏，视频本体铺满整屏（不留左右挖孔黑边）。
+  const safeAreaEdges: ("top" | "left" | "right")[] = !shellState.showChrome
+    ? []
+    : shellState.applyTopSafeArea
+      ? ["top", "left", "right"]
+      : ["left", "right"];
+  const renderPlayerDock = shellState.showPlayerBar && hasCurrentSong && !keyboardVisible;
 
   return (
     <SafeAreaView
       style={[styles.safe, { backgroundColor: shellState.chromeBackground }]}
-      edges={shellState.applyTopSafeArea ? ["top", "left", "right"] : ["left", "right"]}
+      edges={safeAreaEdges}
     >
       <StatusBar barStyle={shellState.statusBar} />
       <BackgroundPlaybackGuard />
@@ -166,8 +186,8 @@ export function AppShell({ children }: AppShellProps) {
           ) : null}
           <View style={styles.content}>{children}</View>
           {/* 底部安全区只在这里加一次：padding = 手势条 + 8px 呼吸位。
-              卡片自身不再叠一层 marginBottom（那会变成 2 倍 inset）。 */}
-          {shellState.showPlayerBar ? (
+              无歌或键盘弹出时 PlayerBar 返回 null，这里一并不占位避免底部出现空白条。 */}
+          {renderPlayerDock ? (
             <View style={[styles.playerDock, { paddingBottom: insets.bottom + 8 }]}>
               <PlayerBar onOpen={openPlayerScreen} />
             </View>

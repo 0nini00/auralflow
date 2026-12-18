@@ -4,6 +4,7 @@ import { buildDiagnosticReport } from '@lx/core';
 import { readRecentLog } from '@/services/logger';
 import { CURRENT_VERSION } from '@/services/mobileVersion';
 import type { ThemePalette } from '@/stores/themeStore';
+import { sheet } from '@/theme/sheetTokens';
 import { Button } from './ui/Button';
 
 export function DiagnosticReport({ palette }: { palette: ThemePalette }) {
@@ -38,6 +39,6 @@ export function DiagnosticReport({ palette }: { palette: ThemePalette }) {
     </Modal>
   </View>;
 }
-const styles = StyleSheet.create({ overlay: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.45)' },
+const styles = StyleSheet.create({ overlay: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: sheet.scrim },
   card: { padding: 20, gap: 12, borderRadius: 20, maxHeight: '85%' }, title: { fontSize: 20, fontWeight: '700' },
   content: { flexShrink: 1 }, actions: { flexDirection: 'row', gap: 12, justifyContent: 'flex-end' } });

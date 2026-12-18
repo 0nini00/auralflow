@@ -386,7 +386,7 @@ export function PlaylistsSection() {
             accessibilityLabel="关闭"
           />
           <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
             style={styles.createModalKeyboardWrap}
           >
             <View
@@ -401,7 +401,7 @@ export function PlaylistsSection() {
               <View style={styles.sheetHandleContainer}>
                 <View style={[styles.sheetHandle, { backgroundColor: palette.border }]} />
               </View>
-              <View style={styles.sheetHeader}>
+              <View style={[styles.sheetHeader, { borderBottomColor: palette.border }]}>
                 <View style={styles.titleWithIcon}>
                   <FolderPlus size={18} color={palette.primaryInk} />
                   <Text style={[styles.createModalTitle, { color: palette.text }]}>
@@ -409,8 +409,9 @@ export function PlaylistsSection() {
                   </Text>
                 </View>
                 <Pressable
-                  style={[styles.closeIconButton, { backgroundColor: palette.surfaceMuted }]}
+                  style={({ pressed }) => [styles.closeIconButton, { backgroundColor: palette.surfaceMuted }, pressed && { opacity: 0.7 }]}
                   onPress={closeLocalPlaylistEditor}
+                  hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="关闭"
                 >
@@ -450,23 +451,28 @@ export function PlaylistsSection() {
                 />
                 <View style={styles.createModalActions}>
                   <Pressable
-                    style={[styles.cancelModalButton, { backgroundColor: palette.surfaceMuted }]}
+                    style={({ pressed }) => [styles.cancelModalButton, { backgroundColor: palette.surfaceMuted }, pressed && { opacity: 0.75 }]}
                     onPress={closeLocalPlaylistEditor}
                     disabled={creatingLocalPlaylist}
+                    accessibilityRole="button"
+                    accessibilityLabel="取消"
                   >
                     <Text style={[styles.createModalButtonText, { color: palette.textMuted }]}>取消</Text>
                   </Pressable>
                   <Pressable
-                    style={[
+                    style={({ pressed }) => [
                       styles.confirmModalButton,
                       {
                         backgroundColor: localPlaylistName.trim()
                           ? palette.actionFill
                           : palette.border,
                       },
+                      pressed && { opacity: 0.8 },
                     ]}
                     onPress={handleCreateLocalPlaylist}
                     disabled={creatingLocalPlaylist || !localPlaylistName.trim()}
+                    accessibilityRole="button"
+                    accessibilityLabel={editingLocalPlaylistId ? "保存本地歌单" : "创建本地歌单"}
                   >
                     {creatingLocalPlaylist ? (
                       <ActivityIndicator color={palette.onActionFill} size="small" />
@@ -507,7 +513,7 @@ export function PlaylistsSection() {
             accessibilityLabel="关闭"
           />
           <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
             style={styles.createModalKeyboardWrap}
           >
             <View
@@ -522,7 +528,7 @@ export function PlaylistsSection() {
               <View style={styles.sheetHandleContainer}>
                 <View style={[styles.sheetHandle, { backgroundColor: palette.border }]} />
               </View>
-              <View style={styles.sheetHeader}>
+              <View style={[styles.sheetHeader, { borderBottomColor: palette.border }]}>
                 <View style={styles.titleWithIcon}>
                   <Cloud size={18} color={palette.primaryInk} />
                   <Text style={[styles.createModalTitle, { color: palette.text }]}>
@@ -530,8 +536,9 @@ export function PlaylistsSection() {
                   </Text>
                 </View>
                 <Pressable
-                  style={[styles.closeIconButton, { backgroundColor: palette.surfaceMuted }]}
+                  style={({ pressed }) => [styles.closeIconButton, { backgroundColor: palette.surfaceMuted }, pressed && { opacity: 0.7 }]}
                   onPress={closeWyPlaylistEditor}
+                  hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="关闭"
                 >
@@ -571,23 +578,28 @@ export function PlaylistsSection() {
                 />
                 <View style={styles.createModalActions}>
                   <Pressable
-                    style={[styles.cancelModalButton, { backgroundColor: palette.surfaceMuted }]}
+                    style={({ pressed }) => [styles.cancelModalButton, { backgroundColor: palette.surfaceMuted }, pressed && { opacity: 0.75 }]}
                     onPress={closeWyPlaylistEditor}
                     disabled={creatingWyPlaylist}
+                    accessibilityRole="button"
+                    accessibilityLabel="取消"
                   >
                     <Text style={[styles.createModalButtonText, { color: palette.textMuted }]}>取消</Text>
                   </Pressable>
                   <Pressable
-                    style={[
+                    style={({ pressed }) => [
                       styles.confirmModalButton,
                       {
                         backgroundColor: wyPlaylistName.trim()
                           ? palette.actionFill
                           : palette.border,
                       },
+                      pressed && { opacity: 0.8 },
                     ]}
                     onPress={handleCreateWyPlaylist}
                     disabled={creatingWyPlaylist || !wyPlaylistName.trim()}
+                    accessibilityRole="button"
+                    accessibilityLabel={editingWyPlaylistId ? "保存网易云歌单" : "创建网易云歌单"}
                   >
                     {creatingWyPlaylist ? (
                       <ActivityIndicator color={palette.onActionFill} size="small" />
@@ -628,7 +640,7 @@ export function PlaylistsSection() {
             accessibilityLabel="关闭"
           />
           <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
             style={styles.createModalKeyboardWrap}
           >
             <View
@@ -643,14 +655,15 @@ export function PlaylistsSection() {
               <View style={styles.sheetHandleContainer}>
                 <View style={[styles.sheetHandle, { backgroundColor: palette.border }]} />
               </View>
-              <View style={styles.sheetHeader}>
+              <View style={[styles.sheetHeader, { borderBottomColor: palette.border }]}>
                 <View style={styles.titleWithIcon}>
                   <FileJson size={18} color={palette.primaryInk} />
                   <Text style={[styles.createModalTitle, { color: palette.text }]}>导入本地歌单</Text>
                 </View>
                 <Pressable
-                  style={[styles.closeIconButton, { backgroundColor: palette.surfaceMuted }]}
+                  style={({ pressed }) => [styles.closeIconButton, { backgroundColor: palette.surfaceMuted }, pressed && { opacity: 0.7 }]}
                   onPress={() => setShowImportLocalPlaylistModal(false)}
+                  hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="关闭"
                 >
@@ -676,23 +689,28 @@ export function PlaylistsSection() {
                 />
                 <View style={styles.createModalActions}>
                   <Pressable
-                    style={[styles.cancelModalButton, { backgroundColor: palette.surfaceMuted }]}
+                    style={({ pressed }) => [styles.cancelModalButton, { backgroundColor: palette.surfaceMuted }, pressed && { opacity: 0.75 }]}
                     onPress={() => setShowImportLocalPlaylistModal(false)}
                     disabled={importingLocalPlaylists}
+                    accessibilityRole="button"
+                    accessibilityLabel="取消"
                   >
                     <Text style={[styles.createModalButtonText, { color: palette.textMuted }]}>取消</Text>
                   </Pressable>
                   <Pressable
-                    style={[
+                    style={({ pressed }) => [
                       styles.confirmModalButton,
                       {
                         backgroundColor: localPlaylistImportJson.trim()
                           ? palette.actionFill
                           : palette.border,
                       },
+                      pressed && { opacity: 0.8 },
                     ]}
                     onPress={handleImportLocalPlaylists}
                     disabled={importingLocalPlaylists || !localPlaylistImportJson.trim()}
+                    accessibilityRole="button"
+                    accessibilityLabel="导入本地歌单"
                   >
                     {importingLocalPlaylists ? (
                       <ActivityIndicator color={palette.onActionFill} size="small" />
@@ -905,7 +923,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.l,
     paddingBottom: spacing.s,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(0, 0, 0, 0.06)",
   },
   titleWithIcon: {
     flexDirection: "row",

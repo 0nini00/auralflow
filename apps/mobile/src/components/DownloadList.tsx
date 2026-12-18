@@ -44,6 +44,11 @@ type DownloadItem = DownloadState["downloads"][number] | DownloadState["download
 type DownloadKind = "active" | "failed" | "completed";
 type DownloadSection = { kind: DownloadKind; data: readonly DownloadItem[] };
 const EMPTY_FAILED: DownloadState["failedDownloads"] = [];
+const SECTION_TITLES: Record<DownloadKind, string> = {
+  active: "下载中",
+  failed: "下载失败",
+  completed: "已完成",
+};
 
 export function DownloadList({ downloads, downloading, failedDownloads = EMPTY_FAILED, onNavigateToPlayer, ListHeaderComponent, contentContainerStyle }: DownloadListProps) {
   const mode = useThemeStore((state) => state.mode);
@@ -78,12 +83,26 @@ export function DownloadList({ downloads, downloading, failedDownloads = EMPTY_F
   ], [downloading, failedDownloads, downloads]);
   const renderItem = React.useCallback(({ item, section }: { item: DownloadItem; section: DownloadSection }) =>
     <DownloadRow item={item} kind={section.kind} onPlay={handlePlay} />, [handlePlay]);
+  const renderSectionHeader = React.useCallback(({ section }: { section: DownloadSection }) => {
+    if (section.data.length === 0) return null;
+    return (
+      <View style={styles.sectionHeader}>
+        <Text
+          style={[styles.sectionHeaderText, { color: palette.textMuted }]}
+          accessibilityRole="header"
+        >
+          {`${SECTION_TITLES[section.kind]}（${section.data.length}）`}
+        </Text>
+      </View>
+    );
+  }, [palette.textMuted]);
   const empty = sections.every(section => section.data.length === 0);
   return <SectionList<DownloadItem, DownloadSection>
     style={styles.list}
     sections={sections}
     keyExtractor={item => [item.song.source, item.song.id, item.quality ?? item.song.quality ?? "320k"].join(":")}
     renderItem={renderItem}
+    renderSectionHeader={renderSectionHeader}
     ListHeaderComponent={<>{ListHeaderComponent}<PlaybackErrorState message={playbackError} onDismiss={() => setPlaybackError(null)} />
       {failedDownloads.length > 0 ? <ActionButton label={`重试失败或中断任务（${failedDownloads.length}）`}
         accessibilityLabel="重试全部失败或中断下载" onPress={() => void retryAll()} loading={retrying} /> : null}
@@ -325,6 +344,15 @@ const styles = StyleSheet.create({
   downloadList: {
     gap: spacing.xs,
   },
+  sectionHeader: {
+    paddingTop: spacing.s,
+    paddingBottom: spacing.xxs,
+    paddingHorizontal: spacing.xxs,
+  },
+  sectionHeaderText: {
+    fontSize: typography.caption,
+    fontWeight: "600",
+  },
   downloadItem: {
     width: "100%",
     minHeight: layout.songRowMinHeight,
@@ -357,7 +385,7 @@ const styles = StyleSheet.create({
     gap: spacing.xxs,
   },
   downloadSongName: {
-    fontSize: typography.title,
+    fontSize: typography.body,
     fontWeight: "600",
   },
   downloadMeta: {
@@ -367,7 +395,7 @@ const styles = StyleSheet.create({
     fontSize: typography.caption,
   },
   downloadDetail: {
-    fontSize: 11,
+    fontSize: typography.caption,
   },
   progressBlock: {
     gap: 4,
@@ -389,7 +417,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   speedText: {
-    fontSize: 11,
+    fontSize: typography.caption,
     fontWeight: "600",
   },
   downloadActions: {

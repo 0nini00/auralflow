@@ -66,7 +66,7 @@ export function Chip({
       accessibilityLabel={rest.accessibilityLabel ?? label}
       accessibilityState={{ ...accessibilityState, disabled: disabled === true, selected }}
       disabled={disabled}
-      hitSlop={{ top: 6, bottom: 6 }}
+      hitSlop={size === "compact" ? { top: 8, bottom: 8 } : { top: 6, bottom: 6 }}
       style={({ pressed }) => [
         styles.base,
         {

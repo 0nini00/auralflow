@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, StyleSheet, ActivityIndicator, Alert, InteractionManager, useWindowDimensions, FlatList, type StyleProp, type ViewStyle, type RefreshControlProps, type NativeSyntheticEvent, type NativeScrollEvent } from "react-native";
 import type { MusicInfo } from "@lx/core";
 import { buildSongKey, getSongVariants } from "@lx/core";
@@ -160,12 +160,29 @@ export function SongList({
   // 仅短列表的 legacy 宿主需要分批挂载；虚拟列表由 FlatList 控制窗口。
   const [mountedCount, setMountedCount] = useState(INITIAL_MOUNT_COUNT);
   useEffect(() => {
+    if (!virtualized) setMountedCount(INITIAL_MOUNT_COUNT);
+  }, [songs, virtualized]);
+  useEffect(() => {
     if (virtualized || mountedCount >= songs.length) return;
     const task = InteractionManager.runAfterInteractions(() => {
       setMountedCount((count) => Math.min(count + MOUNT_BATCH_SIZE, songs.length));
     });
     return () => task.cancel();
   }, [mountedCount, songs.length, virtualized]);
+
+  // 稳定行键：唯一曲目直接使用 source:id（增删其他行时不破坏单元格复用），
+  // 同歌重复出现时按出现序号追加后缀保证唯一性。
+  const songKeys = useMemo(() => {
+    const counts = new Map<string, number>();
+    const keys: string[] = new Array(songs.length);
+    for (let i = 0; i < songs.length; i += 1) {
+      const base = buildSongKey(songs[i]!);
+      const seen = counts.get(base) ?? 0;
+      counts.set(base, seen + 1);
+      keys[i] = seen === 0 ? base : `${base}#${seen}`;
+    }
+    return keys;
+  }, [songs]);
 
   // ---- 稳定回调：让 memo 行组件在父级重渲染（切歌/选择）时真正跳过 ----
   const handleRowPress = useCallback(
@@ -225,6 +242,12 @@ export function SongList({
   const flatListRef = useRef<FlatList<MusicInfo> | null>(null);
   // onScrollToIndexFailed 的补偿重试定时器：卸载时清理，避免悬挂回调
   const scrollRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (scrollRetryTimer.current) {
+      clearTimeout(scrollRetryTimer.current);
+      scrollRetryTimer.current = null;
+    }
+  }, []);
   const renderSongRow = useCallback(
     ({ item: song, index }: { item: MusicInfo; index: number }) => {
       const key = buildSongKey(song);
@@ -405,7 +428,7 @@ export function SongList({
             offset: headerHeight + layout.songRowMinHeight * index,
             index,
           })}
-          keyExtractor={(item, index) => `${item.source}-${item.id}-${index}`}
+          keyExtractor={(item, index) => songKeys[index] ?? `${item.source}-${item.id}-${index}`}
           renderItem={renderSongRow}
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={
@@ -494,7 +517,7 @@ export function SongList({
         const key = buildSongKey(song);
         return (
           <SongItem
-            key={`${song.source}-${song.id}-${index}`}
+            key={songKeys[index] ?? `${song.source}-${song.id}-${index}`}
             index={index}
             song={song}
             onRowPress={handleRowPress}

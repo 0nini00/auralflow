@@ -93,8 +93,8 @@ export function AccountInfo({
             {user.nickname}
           </Text>
           {showVipBadge ? (
-            <View style={[styles.vipBadge, { backgroundColor: withAlpha("#ff9800", 0.16) }]}>
-              <Text style={[styles.vipText, { color: "#f57c00" }]}>VIP</Text>
+            <View style={[styles.vipBadge, { backgroundColor: withAlpha(palette.primaryInk, 0.14) }]}>
+              <Text style={[styles.vipText, { color: palette.primaryInk }]}>VIP</Text>
             </View>
           ) : null}
         </View>

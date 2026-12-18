@@ -16,7 +16,10 @@ import { radius } from "@/theme/tokens";
 const LONG_PRESS_MS = 350;
 const GAP_ANIMATION_MS = 120;
 
-export interface QueueListHandle { cancelDrag: () => void }
+export interface QueueListHandle {
+  cancelDrag: () => void;
+  scrollToCurrent?: () => void;
+}
 interface Props {
   queue: MusicInfo[];
   currentIndex: number;
@@ -83,7 +86,16 @@ export const DraggableQueueList = forwardRef<QueueListHandle, Props>(function Dr
     dragFrom.current = -1;
     setLifted(null);
   }, [session, gestureId, active, from, to]);
-  useImperativeHandle(ref, () => ({ cancelDrag }), [cancelDrag]);
+  const scrollToCurrent = useCallback(() => {
+    if (!hasCurrentTrack) return;
+    const targetRow = Math.max(0, currentIndex - centeredLeadRows);
+    try {
+      listRef.current?.scrollToIndex({ index: targetRow, animated: true, viewPosition: 0 });
+    } catch {
+      listRef.current?.scrollToOffset({ offset: targetRow * QUEUE_ROW_HEIGHT, animated: true });
+    }
+  }, [hasCurrentTrack, currentIndex, centeredLeadRows, listRef]);
+  useImperativeHandle(ref, () => ({ cancelDrag, scrollToCurrent }), [cancelDrag, scrollToCurrent]);
   useLayoutEffect(() => {
     mounted.current = true;
     return () => {
@@ -181,7 +193,22 @@ export const DraggableQueueList = forwardRef<QueueListHandle, Props>(function Dr
     transform: [{ translateY: from.value * QUEUE_ROW_HEIGHT + translation.value - startScroll.value }, { scale: 1.015 }],
   }));
 
-  const renderSong = (entry: QueueEntry, index: number) => (
+  const handleRowPress = useCallback((_song: MusicInfo, row: number) => {
+    if (dragFrom.current < 0) onPlayItem(row);
+  }, [onPlayItem]);
+
+  const handleMoveByAction = useCallback((index: number, actionName: string) => {
+    if (!enabled || count <= 1) return;
+    const target = actionName === "moveUp" ? index - 1 : actionName === "moveDown" ? index + 1 : -1;
+    if (target < 0 || target >= count) return;
+    if (usePlayerStore.getState().reorderQueue(queue, index, target)) {
+      setEntryState({ queue: usePlayerStore.getState().queue, entries: moveQueueItem(entries, index, target) });
+      hapticLight();
+      AccessibilityInfo.announceForAccessibility("已移至第 " + (target + 1) + " 首");
+    }
+  }, [enabled, count, queue, entries]);
+
+  const renderSong = useCallback((entry: QueueEntry, index: number) => (
     <View style={[styles.songRow, {
       backgroundColor: index === currentIndex ? withAlpha(palette.primaryInk, 0.08) : "transparent",
     }]}>
@@ -189,7 +216,7 @@ export const DraggableQueueList = forwardRef<QueueListHandle, Props>(function Dr
         <View pointerEvents="none" style={[styles.currentIndicator, { backgroundColor: palette.primaryInk }]} />
       ) : null}
       <View style={styles.song}>
-        <SongItem song={entry.song} index={index} onRowPress={(_song, row) => { if (dragFrom.current < 0) onPlayItem(row); }}
+        <SongItem song={entry.song} index={index} onRowPress={handleRowPress}
           isPlaying={index === currentIndex} activeStyle="text" showCover={false} showIndexColumn hideMeta={index !== currentIndex}
           hideSourceTag showLikeAction={false} showDuration={false} showMoreAction={false} />
       </View>
@@ -197,14 +224,33 @@ export const DraggableQueueList = forwardRef<QueueListHandle, Props>(function Dr
         style={styles.remove}
         accessibilityRole="button"
         accessibilityLabel="从队列移除"
+        accessibilityHint={`从队列移除 ${entry.song.name}`}
         onPress={() => { if (dragFrom.current < 0) onRemoveItem(index); }}
       >
         <X size={16} color={palette.textSubtle} strokeWidth={1.5} />
       </Touchable>
-      <View style={styles.handle} accessible accessibilityLabel="长按拖动排序">
+      <View
+        style={styles.handle}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={`调整 ${entry.song.name} 的顺序`}
+        accessibilityHint={enabled && count > 1 ? "长按拖动排序，或使用无障碍操作上移、下移" : undefined}
+        accessibilityActions={enabled && count > 1 ? [
+          ...(index > 0 ? [{ name: "moveUp", label: "上移一位" }] : []),
+          ...(index < count - 1 ? [{ name: "moveDown", label: "下移一位" }] : []),
+        ] : undefined}
+        onAccessibilityAction={(event) => handleMoveByAction(index, event.nativeEvent.actionName)}
+      >
         <GripVertical size={16} color={palette.textSubtle} strokeWidth={1.5} />
       </View>
     </View>
+  ), [currentIndex, palette.primaryInk, palette.textSubtle, handleRowPress, onRemoveItem, enabled, count, handleMoveByAction]);
+
+  const renderQueueItem = useCallback(
+    ({ item, index }: { item: QueueEntry; index: number }) => (
+      <QueueRow index={index} from={from} to={to}>{renderSong(item, index)}</QueueRow>
+    ),
+    [from, to, renderSong],
   );
 
   return (
@@ -215,7 +261,7 @@ export const DraggableQueueList = forwardRef<QueueListHandle, Props>(function Dr
       }}>
         <GestureDetector gesture={scrollGesture}>
           <Animated.FlatList ref={listRef} data={entries} keyExtractor={item => String(item.key)}
-            renderItem={({ item, index }) => <QueueRow index={index} from={from} to={to}>{renderSong(item, index)}</QueueRow>}
+            renderItem={renderQueueItem}
             getItemLayout={(_data, index) => ({ length: QUEUE_ROW_HEIGHT, offset: index * QUEUE_ROW_HEIGHT, index })}
             initialScrollIndex={initialRowIndex}
             onScroll={onScroll} scrollEventThrottle={16} scrollEnabled={!lifted}

@@ -35,7 +35,7 @@ export type IconButtonControlSize = keyof typeof control.iconButton;
 export type IconButtonTone = "default" | "muted" | "inverse" | "danger" | "translucent" | "accent";
 export type ChipSize = keyof typeof control.chip;
 
-export function controlHitSlop(size: IconButtonControlSize, minTarget = 44) {
+export function controlHitSlop(size: IconButtonControlSize, minTarget = 48) {
   const inset = Math.max(0, (minTarget - control.iconButton[size].size) / 2);
   return { top: inset, bottom: inset, left: inset, right: inset };
 }

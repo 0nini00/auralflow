@@ -42,7 +42,7 @@ export function ScrobbleSettings() {
           value={enableScrobble}
           onValueChange={(val) => void setEnableScrobble(val)}
           trackColor={{ false: palette.surfaceMuted, true: palette.actionFill }}
-          thumbColor="#FFFFFF"
+          thumbColor={enableScrobble ? palette.onActionFill : palette.surface}
           accessibilityLabel="同步听歌量到网易云开关"
         />
       </View>

@@ -36,6 +36,8 @@ function renderModal(targetSongs, playlists) {
     '@/components/Touchable': { Touchable: props => React.createElement('Touchable', props) },
     '@/hooks/useWyPlaylistSongOptions': { useWyPlaylistSongOptions: () => ({ options: [], loading: false, error: null, loginRequired: false, retry() {} }) },
     '@/stores/playlistStore': createPlaylistStore(playlists),
+    '@/stores/favoritesStore': { useFavoritesStore: selector => selector({ favorites: [], toggleFavorite: async () => {} }) },
+    '@/components/ui/Toast': { showToast() {} },
     '@/stores/themeStore': { useThemeStore: selector => selector({ mode: 'light', systemTheme: 'light', accentColor: 'green' }), getResolvedTheme: () => 'light', getThemePalette: () => ({}) },
     '@/services/themePaletteModel': { withAlpha: () => '#fff' },
     '@/services/hapticService': { hapticLight() {} },

@@ -102,6 +102,21 @@ export function QueueModal({
             </View>
           </View>
           <View style={styles.actions}>
+            {currentItemIndex >= 0 ? (
+              <Touchable
+                style={styles.clearButton}
+                onPress={() => {
+                  listRef.current?.cancelDrag();
+                  listRef.current?.scrollToCurrent?.();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="定位当前歌曲"
+              >
+                <Text style={[styles.clearText, { color: palette.primaryInk }]} maxFontSizeMultiplier={1.3}>
+                  定位
+                </Text>
+              </Touchable>
+            ) : null}
             <Touchable
               style={[
                 styles.clearButton,

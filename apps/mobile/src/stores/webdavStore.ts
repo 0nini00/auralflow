@@ -30,6 +30,8 @@ interface WebdavState {
   syncing: boolean;
   /** 最近一次操作的消息（成功/失败提示） */
   message: string;
+  /** 最近一次操作的消息语义，避免界面靠子串匹配判断成功/失败 */
+  messageKind: "success" | "error" | null;
 }
 
 interface WebdavActions {
@@ -67,6 +69,7 @@ export const useWebdavStore = create<WebdavStore>((set, get) => ({
   loaded: false,
   syncing: false,
   message: "",
+  messageKind: null,
 
   loadConfig: async () => {
     if (loadConfigPromise) return loadConfigPromise;
@@ -130,7 +133,7 @@ export const useWebdavStore = create<WebdavStore>((set, get) => ({
       Boolean(state.username.trim()) &&
       Boolean(state.password);
     if (enabled && !hasCompleteConfig) {
-      set({ autoSyncPlaylists: false, message: "请先填写 WebDAV 地址、用户名和密码" });
+      set({ autoSyncPlaylists: false, message: "请先填写 WebDAV 地址、用户名和密码", messageKind: "error" });
       return;
     }
 
@@ -147,13 +150,15 @@ export const useWebdavStore = create<WebdavStore>((set, get) => ({
   autoSyncPlaylistsOnce: () => {
     if (autoSyncPromise) return autoSyncPromise;
     autoSyncPromise = (async () => {
-      set({ syncing: true, message: "" });
+      set({ syncing: true, message: "", messageKind: null });
       let message = "歌单历史自动同步成功";
+      let messageKind: "success" | "error" = "success";
       try {
         await autoSyncPlaylistsService();
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         message = `WebDAV 网络同步失败：${detail}`;
+        messageKind = "error";
         if (!autoSyncFailureNotified) {
           autoSyncFailureNotified = true;
           showToast(message, { kind: "error" });
@@ -161,40 +166,44 @@ export const useWebdavStore = create<WebdavStore>((set, get) => ({
       } finally {
         // 完成后重置单飞缓存：仅防并发重入；首次失败（如启动时离线）后允许下次重试
         autoSyncPromise = null;
-        set({ syncing: false, message });
+        set({ syncing: false, message, messageKind });
       }
     })();
     return autoSyncPromise;
   },
 
-  clearMessage: () => set({ message: "" }),
+  clearMessage: () => set({ message: "", messageKind: null }),
 
   testSync: async () => {
-    set({ syncing: true, message: "" });
+    set({ syncing: true, message: "", messageKind: null });
     try {
       const result = await testSyncService();
+      const ok = result === "连接正常";
       set({
         syncing: false,
-        message: result === "连接正常" ? result : `WebDAV 网络连接测试失败：${result}`,
+        message: ok ? result : `WebDAV 网络连接测试失败：${result}`,
+        messageKind: ok ? "success" : "error",
       });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       set({
         syncing: false,
         message: `WebDAV 网络连接测试失败：${detail}`,
+        messageKind: "error",
       });
     }
   },
 
   uploadPlaylists: async (force) => {
-    set({ syncing: true, message: "" });
+    set({ syncing: true, message: "", messageKind: null });
     try {
       await uploadPlaylistsSync({ force });
-      set({ syncing: false, message: "歌单上传成功" });
+      set({ syncing: false, message: "歌单上传成功", messageKind: "success" });
     } catch (error) {
       set({
         syncing: false,
         message: formatSyncFailure(error, "上传"),
+        messageKind: "error",
       });
       // 重新抛出，供 UI 识别“云端较新”并引导强制上传
       throw error;
@@ -202,14 +211,15 @@ export const useWebdavStore = create<WebdavStore>((set, get) => ({
   },
 
   downloadPlaylists: async (force) => {
-    set({ syncing: true, message: "" });
+    set({ syncing: true, message: "", messageKind: null });
     try {
       await downloadPlaylistsSync({ force });
-      set({ syncing: false, message: "歌单下载成功" });
+      set({ syncing: false, message: "歌单下载成功", messageKind: "success" });
     } catch (error) {
       set({
         syncing: false,
         message: formatSyncFailure(error, "下载"),
+        messageKind: "error",
       });
       // 重新抛出，供 UI 识别“云端较旧”并引导强制下载
       throw error;
@@ -217,14 +227,15 @@ export const useWebdavStore = create<WebdavStore>((set, get) => ({
   },
 
   uploadSources: async (force) => {
-    set({ syncing: true, message: "" });
+    set({ syncing: true, message: "", messageKind: null });
     try {
       await uploadSourcesSync({ force });
-      set({ syncing: false, message: "音源上传成功" });
+      set({ syncing: false, message: "音源上传成功", messageKind: "success" });
     } catch (error) {
       set({
         syncing: false,
         message: formatSyncFailure(error, "上传"),
+        messageKind: "error",
       });
       // 重新抛出，供 UI 识别“云端较新”并引导强制上传
       throw error;
@@ -232,14 +243,15 @@ export const useWebdavStore = create<WebdavStore>((set, get) => ({
   },
 
   downloadSources: async (force) => {
-    set({ syncing: true, message: "" });
+    set({ syncing: true, message: "", messageKind: null });
     try {
       await downloadSourcesSync({ force });
-      set({ syncing: false, message: "音源下载成功" });
+      set({ syncing: false, message: "音源下载成功", messageKind: "success" });
     } catch (error) {
       set({
         syncing: false,
         message: formatSyncFailure(error, "下载"),
+        messageKind: "error",
       });
       // 重新抛出，供 UI 识别“云端较旧”并引导强制下载
       throw error;

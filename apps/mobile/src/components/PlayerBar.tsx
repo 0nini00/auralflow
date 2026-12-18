@@ -8,6 +8,7 @@ import {
   Text,
   View,
 } from "react-native";
+import type { LyricLine } from "@lx/core";
 import { Music2, Pause, Play, SkipForward } from "lucide-react-native";
 
 import { CachedImage } from "@/components/CachedImage";
@@ -28,7 +29,11 @@ import { radius, spacing, typography } from "@/theme/tokens";
 
 export interface PlayerBarProps {
   onOpen: () => void;
+  /** 是否处于当前可见路由；false 时暂停 4Hz 进度与歌词行定时更新 */
+  active?: boolean;
 }
+
+const EMPTY_LYRICS: LyricLine[] = [];
 
 function showActionError(title: string, error: unknown) {
   Alert.alert(title, error instanceof Error ? error.message : String(error));
@@ -46,7 +51,7 @@ function showActionError(title: string, error: unknown) {
  * - 队列入口收敛到播放页，避免 64px 内塞四个按钮。
  * - 保留长按/上滑打开播放页、歌词行与封面测量。
  */
-export function PlayerBar({ onOpen }: PlayerBarProps) {
+export function PlayerBar({ onOpen, active = true }: PlayerBarProps) {
   const currentSong = usePlayerStore((state) => state.currentSong);
   const coverUrl = usePlayerStore(selectPlaybackArtwork);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
@@ -165,7 +170,7 @@ export function PlayerBar({ onOpen }: PlayerBarProps) {
         },
       ]}
     >
-      <MiniProgressBar />
+      <MiniProgressBar active={active} />
 
       <View style={styles.content}>
         <Touchable
@@ -205,11 +210,12 @@ export function PlayerBar({ onOpen }: PlayerBarProps) {
             </Text>
             {/* 第二行的优先级：跨源注记（约 10s）> 当前歌词 > 歌手 */}
             {playbackNotice ? (
-              <Text style={[styles.trackNotice, { color: palette.primaryInk }]} numberOfLines={1}>
+              <Text style={[styles.trackNotice, { color: palette.primaryInk }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                 {playbackNotice}
               </Text>
             ) : (
               <MiniLyricStatus
+                active={active}
                 color={palette.textMuted}
                 fallbackText={currentSong.singer?.trim() || "未知歌手"}
               />
@@ -253,6 +259,8 @@ export function PlayerBar({ onOpen }: PlayerBarProps) {
 }
 
 interface MiniLyricStatusProps {
+  /** 是否处于可见前台；false 时停用行切换调度 */
+  active: boolean;
   /** 歌词行文字颜色（迷你栏第二行） */
   color: string;
   /** 没有歌词或不在播放时占位显示的内容（歌手名） */
@@ -267,7 +275,7 @@ interface MiniLyricStatusProps {
  * - 只有这一行 Text 随行切换重渲染，整个 PlayerBar（封面、按钮）不再随进度重建；
  * - 悬浮歌词由常驻同步服务维护，迷你栏隐藏不影响原生窗口。
  */
-function MiniLyricStatus({ color, fallbackText }: MiniLyricStatusProps) {
+function MiniLyricStatus({ active, color, fallbackText }: MiniLyricStatusProps) {
   const lyrics = usePlayerStore((state) => state.lyrics);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const loading = usePlayerStore((state) => state.loading);
@@ -276,7 +284,7 @@ function MiniLyricStatus({ color, fallbackText }: MiniLyricStatusProps) {
   const chineseConversion = useLyricSettingsStore((s) => s.chineseConversion);
 
   // 统一行号源：与沉浸屏共用同一钩子，避免两套行号在行边界附近不同步
-  const currentIndex = useLyricLineIndex(lyrics, manualOffsetMs);
+  const currentIndex = useLyricLineIndex(active ? lyrics : EMPTY_LYRICS, manualOffsetMs);
   const convertText = useCallback(
     (text: string) => convertChineseText(text, chineseConversion),
     [chineseConversion],
@@ -290,7 +298,7 @@ function MiniLyricStatus({ color, fallbackText }: MiniLyricStatusProps) {
       : fallbackText;
 
   return (
-    <Text style={[styles.trackArtist, { color }]} numberOfLines={1}>
+    <Text style={[styles.trackArtist, { color }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
       {displayText}
     </Text>
   );

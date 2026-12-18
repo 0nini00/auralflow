@@ -125,7 +125,7 @@ export function ImportPlaylistLinkModal({
             </View>
 
             {/* 标题栏 */}
-            <View style={styles.header}>
+            <View style={[styles.header, { borderBottomColor: palette.border }]}>
               <View style={styles.titleGroup}>
                 <View style={styles.titleWithIcon}>
                   <Link2 size={18} color={palette.primaryInk} />
@@ -138,6 +138,7 @@ export function ImportPlaylistLinkModal({
               <Touchable
                 style={[styles.closeIconButton, { backgroundColor: palette.surfaceMuted }]}
                 onPress={onClose}
+                hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel="关闭"
               >
@@ -319,7 +320,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.l,
     paddingBottom: spacing.s,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(0, 0, 0, 0.06)",
   },
   titleGroup: {
     flex: 1,
