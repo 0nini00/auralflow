@@ -268,13 +268,14 @@ function mvFixture() {
     useEffect: (effect, deps) => { const memo = slot(() => ({})); if (!equal(memo.deps, deps)) { memo.deps = deps; pendingEffects.push(() => { memo.cleanup?.(); memo.cleanup = effect(); }); } },
   };
   const native = {
-    ActivityIndicator: 'ActivityIndicator', StatusBar: 'StatusBar', Text: 'Text', View: 'View',
+    ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', StatusBar: 'StatusBar', Text: 'Text', View: 'View',
     BackHandler: { addEventListener: () => ({ remove() {} }) },
     StyleSheet: { create: value => value, absoluteFill: {} },
     useWindowDimensions: () => ({ width: 390, height: 844 }),
   };
   const mocks = {
     react: { __esModule: true, default: React, ...React }, 'react-native': native,
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     'react-native-video': { __esModule: true, default: 'Video' },
     'react-native-keep-awake': { __esModule: true, default: 'KeepAwake' },
     'lucide-react-native': {}, '@/components/IconButton': { IconButton: 'IconButton' },

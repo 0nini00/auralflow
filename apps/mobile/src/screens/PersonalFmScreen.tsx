@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -16,6 +16,7 @@ import {
   Play,
   Radio,
   SkipForward,
+  Sparkles,
   Trash2,
 } from "lucide-react-native";
 
@@ -26,6 +27,7 @@ import { SectionHeader } from "@/components/SectionHeader";
 import { SongList } from "@/components/SongList";
 import { Touchable } from "@/components/Touchable";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ScreenState";
+import { openSimilarSongsScreen } from "@/navigation/navigationRef";
 import { useAccountStore } from "@/stores/accountStore";
 import { usePlayerStore } from "@/stores/playerStore";
 import { useFavoritesStore } from "@/stores/favoritesStore";
@@ -56,8 +58,11 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
   const themeMode = useThemeStore((state) => state.mode);
   const systemTheme = useThemeStore((state) => state.systemTheme);
   const accentColor = useThemeStore((state) => state.accentColor);
-  const palette = getThemePalette(getResolvedTheme(themeMode, systemTheme), accentColor);
-  const styles = makeStyles(palette);
+  const palette = useMemo(
+    () => getThemePalette(getResolvedTheme(themeMode, systemTheme), accentColor),
+    [themeMode, systemTheme, accentColor],
+  );
+  const styles = useMemo(() => makeStyles(palette), [palette]);
 
   const currentSong = usePlayerStore((state) => state.currentSong);
   const playbackContext = usePlayerStore((state) => state.playbackContext);
@@ -66,10 +71,6 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const playerLoading = usePlayerStore((state) => state.loading);
   const pause = usePlayerStore((state) => state.pause);
-
-  // 心形收藏（对齐桌面端本地收藏）
-  const isLiked = useFavoritesStore((state) => state.isFavorite(currentSong));
-  const toggleFavorite = useFavoritesStore((state) => state.toggleFavorite);
 
   const [previewSongs, setPreviewSongs] = useState<MusicInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -80,13 +81,26 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
   const [addToPlaylistVisible, setAddToPlaylistVisible] = useState(false);
 
   const isFmPlaying = playbackContext.type === "personalFm" && !!currentSong;
-  const fmSongs =
-    playbackContext.type === "personalFm"
-      ? [
-          ...queue.slice(currentIndex),
-          ...playbackContext.buffer,
-        ]
-      : previewSongs;
+  const fmSongs = useMemo(
+    () => (
+      playbackContext.type === "personalFm"
+        ? [
+            ...queue.slice(currentIndex),
+            ...playbackContext.buffer,
+          ]
+        : previewSongs
+    ),
+    [playbackContext, queue, currentIndex, previewSongs],
+  );
+  const activeSong = isFmPlaying ? currentSong : previewSongs[0] || null;
+  const upcomingSongs = useMemo(
+    () => fmSongs.slice(isFmPlaying ? 1 : 0),
+    [fmSongs, isFmPlaying],
+  );
+
+  // 心形收藏始终对应页面正在展示的 FM 歌曲（未起播时为 previewSongs[0]，播放中为 currentSong）
+  const isLiked = useFavoritesStore((state) => state.isFavorite(activeSong));
+  const toggleFavorite = useFavoritesStore((state) => state.toggleFavorite);
 
   const loadPreviewSongs = useCallback(
     async (isMounted: () => boolean = () => true) => {
@@ -136,20 +150,19 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
     };
   }, [loadPreviewSongs]);
 
-  const activeSong = isFmPlaying ? currentSong : previewSongs[0] || null;
   const artwork = activeSong?.picUrl || activeSong?.img;
   const personalFmMeta = buildPersonalFmMeta(isLoggedIn, user);
   const showBackButton = shouldShowNestedBackButton(onBack);
 
-  const startFmWithPreview = async (startIndex = 0) => {
+  const startFmWithPreview = useCallback(async (startIndex = 0) => {
     if (previewSongs.length > 0) {
       await startPersonalFmWithSongs(previewSongs, true, startIndex);
     } else {
       await startPersonalFm();
     }
-  };
+  }, [previewSongs]);
 
-  const handleStart = async (startIndex = 0) => {
+  const handleStart = useCallback(async (startIndex = 0) => {
     setStarting(true);
     setError(null);
     try {
@@ -160,7 +173,7 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
     } finally {
       setStarting(false);
     }
-  };
+  }, [startFmWithPreview, onNavigateToPlayer]);
 
   const handleTogglePlay = async () => {
     hapticLight();
@@ -180,7 +193,7 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
     void loadPreviewSongs();
   };
 
-  const handleFmSongPress = async (_song: MusicInfo, index: number) => {
+  const handleFmSongPress = useCallback(async (_song: MusicInfo, index: number) => {
     if (!isFmPlaying) {
       await handleStart(index);
       return;
@@ -197,7 +210,12 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
     } finally {
       setStarting(false);
     }
-  };
+  }, [isFmPlaying, handleStart, fmSongs, onNavigateToPlayer]);
+
+  const isFmSongPressable = useCallback(
+    () => (isFmPlaying ? true : previewSongs.length > 0),
+    [isFmPlaying, previewSongs.length],
+  );
 
   const handleNext = async () => {
     hapticLight();
@@ -236,9 +254,9 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
   };
 
   const handleLike = () => {
-    if (!currentSong) return;
+    if (!activeSong) return;
     hapticLight();
-    void toggleFavorite(currentSong).catch((error) => {
+    void toggleFavorite(activeSong).catch((error) => {
       Alert.alert("收藏失败", error instanceof Error ? error.message : "无法保存收藏");
     });
   };
@@ -364,6 +382,22 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
                 <FolderPlus size={16} color={palette.textMuted} />
                 <Text style={[styles.utilityText, { color: palette.textMuted }]}>歌单</Text>
               </Touchable>
+
+              {activeSong.source === "wy" && (
+                <Touchable
+                  style={[styles.utilityChip, { backgroundColor: palette.surfaceMuted }]}
+                  onPress={() => {
+                    hapticLight();
+                    openSimilarSongsScreen({ songId: activeSong.id, songName: activeSong.name });
+                  }}
+                  activeScale={0.95}
+                  accessibilityRole="button"
+                  accessibilityLabel="发现相似歌曲"
+                >
+                  <Sparkles size={16} color={palette.textMuted} />
+                  <Text style={[styles.utilityText, { color: palette.textMuted }]}>相似</Text>
+                </Touchable>
+              )}
             </View>
 
             {/* 极简圆形电台控制器（垃圾桶 + 播放圆钮 + 下一首） */}
@@ -372,7 +406,7 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
               <Touchable
                 style={[styles.sideBtn, { backgroundColor: palette.surfaceMuted }]}
                 onPress={() => void handleDislike()}
-                disabled={starting || skipping || (!isFmPlaying && previewSongs.length === 0)}
+                disabled={starting || skipping || disliking || (!isFmPlaying && previewSongs.length === 0)}
                 activeScale={0.92}
                 accessibilityRole="button"
                 accessibilityLabel="不喜欢这首歌"
@@ -414,7 +448,7 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
               <Touchable
                 style={[styles.sideBtn, { backgroundColor: palette.surfaceMuted }]}
                 onPress={() => void handleNext()}
-                disabled={starting || disliking || (!isFmPlaying && previewSongs.length === 0)}
+                disabled={starting || skipping || disliking || (!isFmPlaying && previewSongs.length === 0)}
                 activeScale={0.92}
                 accessibilityRole="button"
                 accessibilityLabel="跳到下一首"
@@ -429,10 +463,10 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
           </View>
         )}
 
-        {currentSong && (
+        {activeSong && (
           <AddToLocalPlaylistModal
             visible={addToPlaylistVisible}
-            song={currentSong}
+            song={activeSong}
             onClose={() => setAddToPlaylistVisible(false)}
           />
         )}
@@ -449,14 +483,12 @@ export function PersonalFmScreen({ onNavigateToPlayer, onBack }: PersonalFmScree
           <View style={styles.section}>
             <SectionHeader title={isFmPlaying ? "接下来播放" : "备选推荐"} />
             <SongList
-              songs={fmSongs.slice(isFmPlaying ? 1 : 0)}
+              songs={upcomingSongs}
               onPlay={handleFmSongPress}
               hideSourceTag
               showLikeAction={false}
               showMoreAction={false}
-              isSongPressable={(_song, index) =>
-                isFmPlaying ? true : previewSongs.length > 0
-              }
+              isSongPressable={isFmSongPressable}
             />
           </View>
         )}

@@ -30,6 +30,7 @@ export interface ImmersiveCommentsSheetProps {
   onClose: () => void;
   song?: MusicInfo | null;
   palette: ThemePalette;
+  insetsBottom?: number;
 }
 
 const PAGE_SIZE = 20;
@@ -107,6 +108,7 @@ export function ImmersiveCommentsSheet({
   onClose,
   song,
   palette,
+  insetsBottom = 0,
 }: ImmersiveCommentsSheetProps) {
   // 仅网易云（wy）曲目有真实评论 ID：wy 的 song.id 即网易云歌曲 ID
   // （gateway.trackId 是播放 url_id，可能非歌曲 ID，不作评论资源用）。
@@ -249,8 +251,13 @@ export function ImmersiveCommentsSheet({
         style={styles.overlay}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <Pressable style={StyleSheet.absoluteFill} onPress={() => { void handleClose(); }} />
-        <View style={[styles.sheet, { backgroundColor: palette.surface }]}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={() => { void handleClose(); }}
+          accessibilityRole="button"
+          accessibilityLabel="关闭评论弹窗"
+        />
+        <View style={[styles.sheet, { backgroundColor: palette.surface, paddingBottom: Math.max(insetsBottom, 16) + 8 }]}>
           <View style={styles.header}>
             <View style={styles.headerTitleWrap}>
               <MessageCircle size={18} color={palette.primaryInk} />
@@ -261,7 +268,13 @@ export function ImmersiveCommentsSheet({
                 <Text style={[styles.count, { color: palette.textMuted }]}>({total})</Text>
               ) : null}
             </View>
-            <Pressable onPress={() => { void handleClose(); }} hitSlop={8} accessibilityRole="button" accessibilityLabel="关闭评论">
+            <Pressable
+              onPress={() => { void handleClose(); }}
+              hitSlop={14}
+              style={({ pressed }) => [pressed && { opacity: 0.65 }]}
+              accessibilityRole="button"
+              accessibilityLabel="关闭评论"
+            >
               <X size={20} color={palette.textMuted} />
             </Pressable>
           </View>
@@ -273,7 +286,7 @@ export function ImmersiveCommentsSheet({
                 <Pressable
                   key={value}
                   onPress={() => setSort(value)}
-                  style={styles.tabButton}
+                  style={({ pressed }) => [styles.tabButton, pressed && { opacity: 0.7 }]}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: active }}
                   accessibilityLabel={`${label}评论`}
@@ -311,7 +324,10 @@ export function ImmersiveCommentsSheet({
               <Text style={[styles.errorText, { color: palette.textMuted }]}>{error}</Text>
               <Pressable
                 onPress={() => void load(0, false)}
-                style={[styles.retryButton, { borderColor: palette.border }]}
+                hitSlop={8}
+                style={({ pressed }) => [styles.retryButton, { borderColor: palette.border }, pressed && { opacity: 0.7 }]}
+                accessibilityRole="button"
+                accessibilityLabel="重试加载评论"
               >
                 <Text style={[styles.retryText, { color: palette.primaryInk }]}>重试</Text>
               </Pressable>
@@ -325,7 +341,10 @@ export function ImmersiveCommentsSheet({
               {sort === "hot" && items.length > 0 ? (
                 <Pressable
                   onPress={() => setSort("latest")}
-                  style={[styles.retryButton, { borderColor: palette.border }]}
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.retryButton, { borderColor: palette.border }, pressed && { opacity: 0.7 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="查看最新评论"
                 >
                   <Text style={[styles.retryText, { color: palette.primaryInk }]}>查看最新评论</Text>
                 </Pressable>
@@ -364,6 +383,7 @@ export function ImmersiveCommentsSheet({
                 onChangeText={setInputText}
                 placeholder="说点什么…"
                 placeholderTextColor={palette.textSubtle}
+                accessibilityLabel="发表评论"
                 multiline
                 maxLength={500}
                 onSubmitEditing={() => void handleSendComment()}
@@ -371,7 +391,8 @@ export function ImmersiveCommentsSheet({
               <Pressable
                 onPress={() => void handleSendComment()}
                 disabled={sending || !inputText.trim()}
-                hitSlop={6}
+                hitSlop={14}
+                style={({ pressed }) => [pressed && { opacity: 0.65 }]}
                 accessibilityRole="button"
                 accessibilityLabel="发送评论"
               >
@@ -400,7 +421,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: sheet.radius,
     borderTopRightRadius: sheet.radius,
     paddingTop: 12,
-    paddingBottom: 24,
     overflow: "hidden",
   },
   header: {

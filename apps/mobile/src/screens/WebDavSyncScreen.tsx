@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
   TextInput,
+  Pressable,
   StyleSheet,
   Alert,
   Switch,
 } from "react-native";
+import { Eye, EyeOff } from "lucide-react-native";
 import { ActionButton } from "@/components/ActionButton";
 import { SettingsCard } from "@/components/settings/SettingsCard";
 import { useWebdavStore } from "@/stores/webdavStore";
@@ -35,6 +37,7 @@ export function WebDavSyncScreen() {
   const autoSyncPlaylists = useWebdavStore((state) => state.autoSyncPlaylists);
   const webdavSyncing = useWebdavStore((state) => state.syncing);
   const webdavMessage = useWebdavStore((state) => state.message);
+  const webdavMessageKind = useWebdavStore((state) => state.messageKind);
   const webdavLoadConfig = useWebdavStore((state) => state.loadConfig);
   const webdavSetConfig = useWebdavStore((state) => state.setConfig);
   const setAutoSyncPlaylists = useWebdavStore((state) => state.setAutoSyncPlaylists);
@@ -51,8 +54,14 @@ export function WebDavSyncScreen() {
   const [formUrl, setFormUrl] = useState("");
   const [formUsername, setFormUsername] = useState("");
   const [formPassword, setFormPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
-  const actionInProgress = savingConfig || webdavSyncing;
+  const [activeAction, setActiveAction] = useState<
+    "save" | "test" | "uploadPlaylists" | "downloadPlaylists" | "uploadSources" | "downloadSources" | null
+  >(null);
+  const usernameInputRef = useRef<TextInput>(null);
+  const passwordInputRef = useRef<TextInput>(null);
+  const actionInProgress = savingConfig || webdavSyncing || activeAction !== null;
   // 配置未加载完成时禁用所有会写回凭据的按钮/开关，避免用空表单覆盖已存配置
   const actionsDisabled = actionInProgress || !webdavLoaded;
 
@@ -89,14 +98,24 @@ export function WebDavSyncScreen() {
   };
 
   const handleSaveConfig = async () => {
-    if (await persistForm()) {
-      Alert.alert("已保存", "WebDAV 配置已保存");
+    setActiveAction("save");
+    try {
+      if (await persistForm()) {
+        Alert.alert("已保存", "WebDAV 配置已保存");
+      }
+    } finally {
+      setActiveAction(null);
     }
   };
 
   const handleTestSync = async () => {
-    if (!(await persistForm())) return;
-    await webdavTestSync();
+    setActiveAction("test");
+    try {
+      if (!(await persistForm())) return;
+      await webdavTestSync();
+    } finally {
+      setActiveAction(null);
+    }
   };
 
   const handleAutoSyncChange = async (enabled: boolean) => {
@@ -118,8 +137,9 @@ export function WebDavSyncScreen() {
 
   /** 上传歌单历史；若云端较新或无法判定新旧被拦截，引导用户强制上传（对齐桌面端）。 */
   const runUploadPlaylists = async (force?: boolean) => {
-    if (!(await persistForm())) return;
+    setActiveAction("uploadPlaylists");
     try {
+      if (!(await persistForm())) return;
       await webdavUploadPlaylists(force);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
@@ -133,6 +153,8 @@ export function WebDavSyncScreen() {
           },
         ]);
       }
+    } finally {
+      setActiveAction(null);
     }
   };
 
@@ -152,8 +174,9 @@ export function WebDavSyncScreen() {
 
   /** 下载歌单历史；若云端数据较旧被拦截，引导用户强制下载（对齐桌面端）。 */
   const runDownloadPlaylists = async (force?: boolean) => {
-    if (!(await persistForm())) return;
+    setActiveAction("downloadPlaylists");
     try {
+      if (!(await persistForm())) return;
       await webdavDownloadPlaylists(force);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
@@ -166,6 +189,8 @@ export function WebDavSyncScreen() {
           },
         ]);
       }
+    } finally {
+      setActiveAction(null);
     }
   };
 
@@ -185,8 +210,9 @@ export function WebDavSyncScreen() {
 
   /** 上传自定义音源；若云端较新或无法判定新旧被拦截，引导用户强制上传（对齐桌面端）。 */
   const runUploadSources = async (force?: boolean) => {
-    if (!(await persistForm())) return;
+    setActiveAction("uploadSources");
     try {
+      if (!(await persistForm())) return;
       await webdavUploadSources(force);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
@@ -200,6 +226,8 @@ export function WebDavSyncScreen() {
           },
         ]);
       }
+    } finally {
+      setActiveAction(null);
     }
   };
 
@@ -219,8 +247,9 @@ export function WebDavSyncScreen() {
 
   /** 下载自定义音源；若云端数据较旧被拦截，引导用户强制下载（对齐桌面端）。 */
   const runDownloadSources = async (force?: boolean) => {
-    if (!(await persistForm())) return;
+    setActiveAction("downloadSources");
     try {
+      if (!(await persistForm())) return;
       await webdavDownloadSources(force);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
@@ -233,6 +262,8 @@ export function WebDavSyncScreen() {
           },
         ]);
       }
+    } finally {
+      setActiveAction(null);
     }
   };
 
@@ -250,8 +281,7 @@ export function WebDavSyncScreen() {
     );
   };
 
-  const messageIsSuccess =
-    webdavMessage.includes("成功") || webdavMessage.includes("正常");
+  const messageIsSuccess = webdavMessageKind === "success";
 
   return (
     <View style={styles.inlineContent}>
@@ -283,6 +313,8 @@ export function WebDavSyncScreen() {
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
+          returnKeyType="next"
+          onSubmitEditing={() => usernameInputRef.current?.focus()}
           accessibilityLabel="WebDAV 地址"
           accessibilityHint="输入 WebDAV 服务地址，例如 https://dav.jianguoyun.com/dav/"
         />
@@ -291,6 +323,7 @@ export function WebDavSyncScreen() {
           用户名
         </Text>
         <TextInput
+          ref={usernameInputRef}
           style={[
             styles.input,
             {
@@ -305,6 +338,8 @@ export function WebDavSyncScreen() {
           placeholderTextColor={palette.textSubtle}
           autoCapitalize="none"
           autoCorrect={false}
+          returnKeyType="next"
+          onSubmitEditing={() => passwordInputRef.current?.focus()}
           accessibilityLabel="WebDAV 用户名"
           accessibilityHint="输入 WebDAV 用户名或邮箱"
         />
@@ -312,25 +347,44 @@ export function WebDavSyncScreen() {
         <Text style={[styles.label, { color: palette.textMuted }]}>
           密码 / 应用密码
         </Text>
-        <TextInput
+        <View
           style={[
-            styles.input,
+            styles.passwordWrap,
             {
               backgroundColor: palette.surfaceMuted,
-              color: palette.text,
               borderColor: palette.border,
             },
           ]}
-          value={formPassword}
-          onChangeText={setFormPassword}
-          placeholder="应用密码"
-          placeholderTextColor={palette.textSubtle}
-          autoCapitalize="none"
-          autoCorrect={false}
-          secureTextEntry
-          accessibilityLabel="WebDAV 密码或应用密码"
-          accessibilityHint="安全输入 WebDAV 密码或应用密码，输入内容将被隐藏"
-        />
+        >
+          <TextInput
+            ref={passwordInputRef}
+            style={[styles.passwordInput, { color: palette.text }]}
+            value={formPassword}
+            onChangeText={setFormPassword}
+            placeholder="应用密码"
+            placeholderTextColor={palette.textSubtle}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="done"
+            secureTextEntry={!showPassword}
+            accessibilityLabel="WebDAV 密码或应用密码"
+            accessibilityHint={showPassword ? "密码当前明文显示" : "安全输入 WebDAV 密码或应用密码，输入内容将被隐藏"}
+          />
+          <Pressable
+            onPress={() => setShowPassword((prev) => !prev)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={showPassword ? "隐藏密码" : "显示密码"}
+            accessibilityState={{ selected: showPassword }}
+            style={({ pressed }) => [styles.passwordToggle, pressed && { opacity: 0.65 }]}
+          >
+            {showPassword ? (
+              <EyeOff size={18} color={palette.textMuted} />
+            ) : (
+              <Eye size={18} color={palette.textMuted} />
+            )}
+          </Pressable>
+        </View>
 
         <View style={styles.buttonRow}>
           <ActionButton
@@ -339,7 +393,7 @@ export function WebDavSyncScreen() {
             variant="brand"
             label="保存配置"
             disabled={actionsDisabled}
-            loading={savingConfig}
+            loading={activeAction === "save"}
             onPress={() => void handleSaveConfig()}
             accessibilityLabel="保存 WebDAV 配置"
           />
@@ -348,7 +402,7 @@ export function WebDavSyncScreen() {
             small
             label="测试连接"
             disabled={actionsDisabled}
-            loading={webdavSyncing}
+            loading={activeAction === "test"}
             onPress={() => void handleTestSync()}
             accessibilityLabel="测试 WebDAV 连接"
           />
@@ -382,7 +436,7 @@ export function WebDavSyncScreen() {
             }}
             style={styles.switchControl}
             trackColor={{ false: palette.border, true: palette.actionFill }}
-            thumbColor={palette.onActionFill}
+            thumbColor={autoSyncPlaylists ? palette.onActionFill : palette.surface}
           />
         </View>
 
@@ -391,7 +445,7 @@ export function WebDavSyncScreen() {
             shrink
             small
             label="上传歌单历史"
-            loading={webdavSyncing}
+            loading={activeAction === "uploadPlaylists"}
             disabled={actionsDisabled}
             onPress={() => void handleUploadPlaylists()}
             accessibilityLabel="上传歌单历史到 WebDAV"
@@ -400,6 +454,7 @@ export function WebDavSyncScreen() {
             shrink
             small
             label="下载歌单历史"
+            loading={activeAction === "downloadPlaylists"}
             disabled={actionsDisabled}
             onPress={handleDownloadPlaylists}
             accessibilityLabel="从 WebDAV 下载歌单历史"
@@ -421,6 +476,7 @@ export function WebDavSyncScreen() {
             shrink
             small
             label="上传音源"
+            loading={activeAction === "uploadSources"}
             disabled={actionsDisabled}
             onPress={() => void handleUploadSources()}
             accessibilityLabel="上传音源到 WebDAV"
@@ -429,6 +485,7 @@ export function WebDavSyncScreen() {
             shrink
             small
             label="下载音源"
+            loading={activeAction === "downloadSources"}
             disabled={actionsDisabled}
             onPress={handleDownloadSources}
             accessibilityLabel="从 WebDAV 下载音源"
@@ -488,11 +545,33 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xxs,
   },
   input: {
+    minHeight: touch.minTarget,
     borderWidth: 1,
     borderRadius: radius.sm,
     paddingHorizontal: spacing.s,
     paddingVertical: spacing.xs,
     fontSize: typography.body,
+  },
+  passwordWrap: {
+    minHeight: touch.minTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    paddingLeft: spacing.s,
+    paddingRight: spacing.xxs,
+  },
+  passwordInput: {
+    flex: 1,
+    minHeight: touch.minTarget,
+    paddingVertical: spacing.xs,
+    fontSize: typography.body,
+  },
+  passwordToggle: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
   },
   switchRow: {
     minHeight: touch.minTarget,

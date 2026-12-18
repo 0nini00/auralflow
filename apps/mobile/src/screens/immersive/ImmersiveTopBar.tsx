@@ -58,6 +58,7 @@ export function ImmersiveTopBar({
           onPress={onPressArtist}
           disabled={!onPressArtist}
           hitSlop={8}
+          style={({ pressed }) => [pressed && !!onPressArtist && { opacity: 0.7 }]}
           accessibilityRole={onPressArtist ? "button" : "text"}
           accessibilityLabel={onPressArtist ? `查看歌手 ${artist}` : undefined}
         >

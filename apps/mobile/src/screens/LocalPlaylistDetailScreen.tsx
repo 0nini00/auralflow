@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
-import { Alert, FlatList, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useHeaderReveal } from "@/hooks/useHeaderReveal";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { buildSongKey, type MusicInfo } from "@lx/core";
@@ -8,8 +8,10 @@ import {
   FolderPlus,
   ListMusic,
   ListStart,
+  Search,
   SquareCheckBig,
   Trash2,
+  X,
 } from "lucide-react-native";
 
 import { ActionButton } from "@/components/ActionButton";
@@ -36,7 +38,7 @@ import { useDownloadStore, type DownloadQuality, type DownloadSongResult } from 
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
 import { withAlpha } from "@/services/themePaletteModel";
 import { hapticLight } from "@/services/hapticService";
-import { layout, spacing, typography } from "@/theme/tokens";
+import { layout, radius, spacing, typography } from "@/theme/tokens";
 
 interface LocalPlaylistDetailScreenProps {
   playlistId: string;
@@ -72,7 +74,9 @@ export function LocalPlaylistDetailScreen({
   const downloadSong = useDownloadStore((state) => state.downloadSong);
 
   const [locatedSongIndex, setLocatedSongIndex] = useState<number | null>(null);
+  const pendingLocateIndexRef = useRef<number | null>(null);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [filterQuery, setFilterQuery] = useState("");
 
   // 批量选择状态
   const [selectionMode, setSelectionMode] = useState(false);
@@ -80,6 +84,7 @@ export function LocalPlaylistDetailScreen({
   const [addToPlaylistVisible, setAddToPlaylistVisible] = useState(false);
   const [downloadVisible, setDownloadVisible] = useState(false);
   const [pendingQuality, setPendingQuality] = useState<DownloadQuality | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
   const [batchDownloadProgress, setBatchDownloadProgress] = useState<{ processed: number; total: number } | null>(null);
 
   React.useEffect(() => {
@@ -90,13 +95,52 @@ export function LocalPlaylistDetailScreen({
   }, []);
 
   const songs = useMemo(() => playlist?.songs ?? [], [playlist]);
+  const trimmedQuery = filterQuery.trim().toLowerCase();
+  const visibleSongs = useMemo(() => {
+    if (!trimmedQuery) return songs;
+    return songs.filter((song) =>
+      song.name.toLowerCase().includes(trimmedQuery)
+      || song.singer.toLowerCase().includes(trimmedQuery)
+      || (song.albumName ?? "").toLowerCase().includes(trimmedQuery),
+    );
+  }, [songs, trimmedQuery]);
+
+  useEffect(() => {
+    setFilterQuery("");
+    setLocatedSongIndex(null);
+    pendingLocateIndexRef.current = null;
+  }, [playlistId]);
+
+  // 裁剪基准始终是全量歌单 songs，而非筛选结果 visibleSongs：
+  // 多选期间输入筛选词不能永久丢弃被暂时隐藏的已选歌曲。
+  useEffect(() => {
+    const availableKeys = new Set(songs.map(buildSongKey));
+    setSelectedKeys((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set([...prev].filter((key) => availableKeys.has(key)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [songs]);
+
+  useEffect(() => {
+    if (!trimmedQuery && pendingLocateIndexRef.current != null) {
+      const targetIndex = pendingLocateIndexRef.current;
+      pendingLocateIndexRef.current = null;
+      if (targetIndex >= 0 && targetIndex < visibleSongs.length) {
+        setLocatedSongIndex(targetIndex);
+        listRef.current?.scrollToIndex({ index: targetIndex, animated: true, viewPosition: 0 });
+      }
+      return;
+    }
+    setLocatedSongIndex(null);
+  }, [trimmedQuery, visibleSongs.length]);
 
   const selectedSongs = useMemo(() => {
     if (selectedKeys.size === 0) return [];
     return songs.filter((song) => selectedKeys.has(buildSongKey(song)));
   }, [songs, selectedKeys]);
 
-  const allSelected = songs.length > 0 && selectedKeys.size === songs.length;
+  const allSelected = visibleSongs.length > 0 && visibleSongs.every((song) => selectedKeys.has(buildSongKey(song)));
 
   const toggleSelectSong = useCallback((song: MusicInfo) => {
     const key = buildSongKey(song);
@@ -112,20 +156,58 @@ export function LocalPlaylistDetailScreen({
   }, []);
 
   const toggleSelectAll = useCallback(() => {
-    if (allSelected) {
-      setSelectedKeys(new Set());
-    } else {
-      setSelectedKeys(new Set(songs.map(buildSongKey)));
-    }
-  }, [allSelected, songs]);
+    const visibleKeys = visibleSongs.map(buildSongKey);
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        for (const key of visibleKeys) next.delete(key);
+      } else {
+        for (const key of visibleKeys) next.add(key);
+      }
+      return next;
+    });
+  }, [allSelected, visibleSongs]);
 
   const exitSelectionMode = useCallback(() => {
+    if (batchRunningRef.current) return;
     setSelectionMode(false);
     setSelectedKeys(new Set());
   }, []);
 
-  const detailActions = buildPlaylistDetailActions(songs.length);
-  const currentSongIndex = playlist ? findPlaylistCurrentSongIndex(songs, currentSong) : -1;
+  const enterSelectionMode = useCallback((song: MusicInfo) => {
+    hapticLight();
+    setSelectionMode(true);
+    setSelectedKeys(new Set([buildSongKey(song)]));
+  }, []);
+
+  const runPlayback = useCallback(async (action: () => Promise<void>) => {
+    setPlaybackError(null);
+    const result = await runPlaybackUiAction(action);
+    if (!result.ok) {
+      setPlaybackError(result.message);
+      return;
+    }
+  }, []);
+
+  const handlePlay = useCallback(async (_song: MusicInfo, index: number) => {
+    if (selectionMode) {
+      const target = visibleSongs[index];
+      if (target) toggleSelectSong(target);
+      return;
+    }
+    await runPlayback(() => playQueue(visibleSongs, index));
+  }, [selectionMode, visibleSongs, toggleSelectSong, runPlayback]);
+
+  const handleRemoveSong = useCallback((song: MusicInfo) => {
+    if (!playlist) return;
+    void removeSongFromLocalPlaylist(playlist.id, song).catch((error) => {
+      Alert.alert("移除失败", error instanceof Error ? error.message : String(error));
+    });
+  }, [playlist, removeSongFromLocalPlaylist]);
+
+  const detailActions = buildPlaylistDetailActions(visibleSongs.length);
+  const currentSongIndex = playlist ? findPlaylistCurrentSongIndex(visibleSongs, currentSong) : -1;
+  const currentSongInAllIndex = playlist ? findPlaylistCurrentSongIndex(songs, currentSong) : -1;
 
   if (!playlist) {
     return (
@@ -145,32 +227,22 @@ export function LocalPlaylistDetailScreen({
   // 封面智能解析：无显式封面时自动回退取第一首歌曲的封面
   const coverUrl = resolveLocalPlaylistCover(playlist);
 
-  const runPlayback = async (action: () => Promise<void>) => {
-    setPlaybackError(null);
-    const result = await runPlaybackUiAction(action);
-    if (!result.ok) {
-      setPlaybackError(result.message);
-      return;
-    }
-  };
-
-  const handlePlay = async (_song: MusicInfo, index: number) => {
-    if (selectionMode) {
-      toggleSelectSong(songs[index]!);
-      return;
-    }
-    await runPlayback(() => playQueue(songs, index));
-  };
-
   const handlePlayAll = async () => {
-    if (songs.length === 0) return;
-    await runPlayback(() => playQueue(songs, 0));
+    if (visibleSongs.length === 0) return;
+    await runPlayback(() => playQueue(visibleSongs, 0));
   };
 
   const handleLocateCurrentSong = () => {
-    if (currentSongIndex < 0) return;
-    setLocatedSongIndex(currentSongIndex);
-    listRef.current?.scrollToIndex({ index: currentSongIndex, animated: true, viewPosition: 0 });
+    if (currentSongIndex >= 0) {
+      pendingLocateIndexRef.current = null;
+      setLocatedSongIndex(currentSongIndex);
+      listRef.current?.scrollToIndex({ index: currentSongIndex, animated: true, viewPosition: 0 });
+      return;
+    }
+    if (currentSongInAllIndex >= 0 && trimmedQuery) {
+      pendingLocateIndexRef.current = currentSongInAllIndex;
+      setFilterQuery("");
+    }
   };
 
   const handleDeletePlaylist = () => {
@@ -188,12 +260,6 @@ export function LocalPlaylistDetailScreen({
         },
       },
     ]);
-  };
-
-  const handleRemoveSong = (song: MusicInfo) => {
-    void removeSongFromLocalPlaylist(playlist.id, song).catch((error) => {
-      Alert.alert("移除失败", error instanceof Error ? error.message : String(error));
-    });
   };
 
   // 批量操作处理
@@ -231,6 +297,7 @@ export function LocalPlaylistDetailScreen({
   const handleBatchDownload = async (quality: DownloadQuality) => {
     if (batchRunningRef.current || selectedSongs.length === 0) return;
     batchRunningRef.current = true;
+    setBatchBusy(true);
     const targets = [...selectedSongs];
     const counts: Record<DownloadSongResult["status"], number> = {
       completed: 0,
@@ -257,6 +324,7 @@ export function LocalPlaylistDetailScreen({
       }
     } finally {
       batchRunningRef.current = false;
+      if (mountedRef.current) setBatchBusy(false);
     }
 
     if (!mountedRef.current) return;
@@ -288,10 +356,11 @@ export function LocalPlaylistDetailScreen({
         onScroll={handleScroll}
         scrollEventThrottle={16}
         listRef={listRef}
-        songs={songs}
+        songs={visibleSongs}
         onPlay={handlePlay}
-        onDelete={(song) => handleRemoveSong(song)}
-        highlightedIndex={locatedSongIndex}
+        onDelete={handleRemoveSong}
+        onLongPressSong={enterSelectionMode}
+        highlightedIndex={locatedSongIndex ?? (currentSongIndex >= 0 ? currentSongIndex : null)}
         hideSourceTag
         selectionMode={selectionMode}
         selectedKeys={selectedKeys}
@@ -321,7 +390,7 @@ export function LocalPlaylistDetailScreen({
                     grow
                     variant="secondary"
                     label="定位"
-                    disabled={currentSongIndex < 0}
+                    disabled={currentSongInAllIndex < 0}
                     onPress={handleLocateCurrentSong}
                   />
                   <ActionButton
@@ -337,9 +406,9 @@ export function LocalPlaylistDetailScreen({
             <View style={styles.songSection}>
               <SectionHeader
                 title="歌曲"
-                description={`${songs.length} 首`}
+                description={trimmedQuery ? `匹配 ${visibleSongs.length} / ${songs.length} 首` : `${songs.length} 首`}
                 action={
-                  songs.length > 0 && !selectionMode ? (
+                  visibleSongs.length > 0 && !selectionMode ? (
                     <Touchable
                       style={[
                         styles.selectButton,
@@ -353,6 +422,7 @@ export function LocalPlaylistDetailScreen({
                         setSelectionMode(true);
                       }}
                       activeScale={0.96}
+                      hitSlop={9}
                       accessibilityRole="button"
                       accessibilityLabel="批量选择歌曲"
                     >
@@ -362,20 +432,50 @@ export function LocalPlaylistDetailScreen({
                   ) : undefined
                 }
               />
+              {songs.length > 0 ? (
+                <View style={[styles.filterBar, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+                  <Search size={15} color={palette.textMuted} />
+                  <TextInput
+                    style={[styles.filterInput, { color: palette.text }]}
+                    value={filterQuery}
+                    onChangeText={setFilterQuery}
+                    placeholder="搜索歌单内歌曲、歌手或专辑"
+                    placeholderTextColor={palette.textMuted}
+                    accessibilityLabel="筛选本地歌单歌曲"
+                    returnKeyType="search"
+                  />
+                  {filterQuery.length > 0 ? (
+                    <Pressable
+                      onPress={() => setFilterQuery("")}
+                      hitSlop={10}
+                      accessibilityRole="button"
+                      accessibilityLabel="清空本地歌单筛选"
+                    >
+                      <X size={15} color={palette.textMuted} />
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           </>
         }
         ListFooterComponent={
           <>
-            {songs.length > 0 ? null : (
+            {visibleSongs.length > 0 ? null : songs.length > 0 && trimmedQuery ? (
+              <EmptyState
+                icon={Search}
+                title="没有匹配的歌曲"
+                description="换个关键词试试，或清空筛选条件。"
+              />
+            ) : (
               <EmptyState
                 title="还没有歌曲"
-                description="点击添加歌曲，导入本地音乐。"
+                description="在歌曲列表或播放页点击「添加到歌单」即可收藏到这里。"
               />
             )}
             {/* 选择模式下让出底部工具栏的高度 —— 同 PlaylistDetailScreen，
                 必须用 ListFooterComponent：getItemLayout 不把 paddingBottom 计入 contentSize。 */}
-            {selectionMode ? <View style={{ height: batchToolbarReservedHeight(insets.bottom) }} /> : null}
+            {selectionMode ? <View style={{ height: batchToolbarReservedHeight(currentSong ? 0 : insets.bottom) }} /> : null}
           </>
         }
       />
@@ -383,6 +483,7 @@ export function LocalPlaylistDetailScreen({
       {selectionMode ? (
         <BatchActionBar
           style={batchToolbarPositionStyle()}
+          applyBottomInset={!currentSong}
           headerText={
             batchDownloadProgress
               ? `已处理 ${batchDownloadProgress.processed}/${batchDownloadProgress.total}`
@@ -392,7 +493,7 @@ export function LocalPlaylistDetailScreen({
           allSelected={allSelected}
           onToggleSelectAll={toggleSelectAll}
           onExit={exitSelectionMode}
-          busy={batchRunningRef.current}
+          busy={batchBusy}
           actions={[
             {
               key: "next",
@@ -444,7 +545,7 @@ export function LocalPlaylistDetailScreen({
             : null
         }
         pendingQuality={pendingQuality}
-        onClose={() => setDownloadVisible(false)}
+        onClose={() => { if (!batchRunningRef.current) setDownloadVisible(false); }}
         onDownload={handleBatchDownload}
       />
     </ScreenScaffold>
@@ -465,6 +566,22 @@ const styles = StyleSheet.create({
   },
   songSection: {
     gap: spacing.s,
+    marginBottom: spacing.xs,
+  },
+  filterBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    minHeight: 40,
+    paddingHorizontal: spacing.s,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  filterInput: {
+    flex: 1,
+    minHeight: 36,
+    paddingVertical: 6,
+    fontSize: typography.body,
   },
   selectButton: {
     height: 30,
@@ -482,11 +599,11 @@ const styles = StyleSheet.create({
   },
   selectionScrollContent: {
     paddingHorizontal: layout.pagePadding,
-    paddingTop: spacing.xs,
+    paddingTop: layout.headerHeight,
   },
   listContent: {
     paddingHorizontal: layout.pagePadding,
-    paddingTop: spacing.xs,
+    paddingTop: layout.headerHeight,
     paddingBottom: spacing.l,
   },
 });

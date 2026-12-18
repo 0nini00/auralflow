@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, RefreshControl, StyleSheet, Text, View } from "react-native";
 import type { MusicInfo } from "@lx/core";
 import { CalendarDays, Download, Folder, LayoutGrid, Music2, Pause, Play, Radio, Trophy, User } from "lucide-react-native";
 import { AlbumRail, HomeQuickActions, HomeSectionError, PlaylistRail } from "@/components/HomeFeedSections";
@@ -28,6 +28,8 @@ import { radius, spacing, typography } from "@/theme/tokens";
 interface HomeScreenProps {
   onNavigateToSearch: () => void;
   onNavigateToFm: () => void;
+  /** 是否处于当前可见页签；false 时暂停继续收听卡 4Hz 进度订阅 */
+  active?: boolean;
 }
 
 const SONG_PREVIEW_LIMIT = 5;
@@ -53,7 +55,7 @@ function formatClock(seconds: number): string {
   return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
-export function HomeScreen({ onNavigateToSearch: _onNavigateToSearch, onNavigateToFm }: HomeScreenProps) {
+export function HomeScreen({ onNavigateToSearch: _onNavigateToSearch, onNavigateToFm, active = true }: HomeScreenProps) {
   const isLoggedIn = useAccountStore((state) => state.isLoggedIn);
   const user = useAccountStore((state) => state.user);
   const userId = useAccountStore((state) => state.user?.userId ?? null);
@@ -69,7 +71,24 @@ export function HomeScreen({ onNavigateToSearch: _onNavigateToSearch, onNavigate
   const accentColor = useThemeStore((state) => state.accentColor);
   const palette = getThemePalette(getResolvedTheme(themeMode, systemTheme), accentColor);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => new Date());
   const context = useMemo(() => ({ scopeKey: getHomeFeedScope(userId), isLoggedIn, userId }), [isLoggedIn, userId]);
+
+  useEffect(() => {
+    if (active) setNow(new Date());
+  }, [active]);
+
+  useEffect(() => {
+    if (typeof AppState?.addEventListener !== "function") return;
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        setNow(new Date());
+      }
+    });
+    return () => {
+      subscription?.remove?.();
+    };
+  }, []);
 
   useEffect(() => { void load(context); }, [context, load]);
 
@@ -113,12 +132,15 @@ export function HomeScreen({ onNavigateToSearch: _onNavigateToSearch, onNavigate
     refreshLeaderboards();
   }, [refreshLeaderboards]);
 
-  const runPlayback = async (songs: MusicInfo[], index: number) => {
+  const runPlayback = useCallback(async (songs: MusicInfo[], index: number) => {
     if (songs.length === 0) return;
     setPlaybackError(null);
     const result = await runPlaybackUiAction(() => playQueue(songs, index));
     if (!result.ok) { setPlaybackError(result.message); return; }
-  };
+  }, []);
+  const handlePlayDaily = useCallback((_song: MusicInfo, index: number) => {
+    if (dailySongs?.items?.length) void runPlayback(dailySongs.items, index);
+  }, [dailySongs, runPlayback]);
   // 登录时四个发现入口；未登录时前两格换成不依赖账号的「本地音乐 / 下载」，
   // 保持 4 格布局不塌陷，也不对未登录用户做「登录后可用」的宣传。
   const quickActionIconColor = palette.text;
@@ -144,6 +166,7 @@ export function HomeScreen({ onNavigateToSearch: _onNavigateToSearch, onNavigate
     if (id === "square") { openPlaylistSquareScreen(); return; }
   };
   const handleRefresh = async () => {
+    setNow(new Date());
     await refreshAll(context, { force: true });
     refreshLeaderboards();
   };
@@ -154,8 +177,8 @@ export function HomeScreen({ onNavigateToSearch: _onNavigateToSearch, onNavigate
     <ScreenScaffold>
       <ScreenScrollView contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={refreshing} tintColor={palette.primary} colors={[palette.primary]} onRefresh={() => void handleRefresh()} />}>
         <LargeHeader
-          eyebrow={formatHomeEyebrow(new Date())}
-          title={getGreeting(new Date().getHours())}
+          eyebrow={formatHomeEyebrow(now)}
+          title={getGreeting(now.getHours())}
           style={styles.header}
           right={(
             <Touchable
@@ -191,6 +214,7 @@ export function HomeScreen({ onNavigateToSearch: _onNavigateToSearch, onNavigate
           )}
         />
         <ContinueListeningCard
+          active={active}
           palette={palette}
           styles={styles}
           onOpen={openPlayerScreen}
@@ -205,7 +229,7 @@ export function HomeScreen({ onNavigateToSearch: _onNavigateToSearch, onNavigate
         <View style={styles.section}><SectionHeader title="排行榜" action={<SectionAction label="更多" onPress={openLeaderboardScreen} />} />{leaderboardLoading ? renderLoading("正在加载排行榜") : null}
         {!leaderboardLoading && leaderboardError ? <HomeSectionError message={leaderboardError} loading={false} onRetry={refreshLeaderboards} /> : null}
         {leaderboardSongs.length > 0 ? <AlbumRail items={leaderboardSongs.map((song) => ({ id: song.id, name: song.name, artistName: song.singer, coverImgUrl: song.picUrl || song.img }))} onPress={(id) => { const index = leaderboardSongs.findIndex((song) => song.id === id); if (index >= 0) void runPlayback(leaderboardSongs, index); }} /> : null}</View>
-        {isLoggedIn ? <View style={styles.section}><SectionHeader title="每日推荐" action={<SectionAction label="查看全部" onPress={openDailyRecommendScreen} />} />{!dailySongs && (!loaded || refreshing || sectionLoading.dailySongs) ? renderLoading("正在加载每日推荐") : null}{dailySongs?.items?.length ? <SongList songs={dailySongs.items.slice(0, SONG_PREVIEW_LIMIT)} hideSourceTag onPlay={(_song, index) => void runPlayback(dailySongs.items, index)} /> : null}{renderSectionError(dailySongs, "dailySongs")}</View> : null}
+        {isLoggedIn ? <View style={styles.section}><SectionHeader title="每日推荐" action={<SectionAction label="查看全部" onPress={openDailyRecommendScreen} />} />{!dailySongs && (!loaded || refreshing || sectionLoading.dailySongs) ? renderLoading("正在加载每日推荐") : null}{dailySongs?.items?.length ? <SongList songs={dailySongs.items.slice(0, SONG_PREVIEW_LIMIT)} hideSourceTag onPlay={handlePlayDaily} /> : null}{renderSectionError(dailySongs, "dailySongs")}</View> : null}
       </ScreenScrollView>
     </ScreenScaffold>
   );
@@ -222,11 +246,13 @@ function SectionAction({ label, onPress }: { label: string; onPress: () => void 
  * 不会带着首页的 rail / 列表一起重建。
  */
 function ContinueListeningCard({
+  active = true,
   palette,
   styles,
   onOpen,
   onError,
 }: {
+  active?: boolean;
   palette: ReturnType<typeof getThemePalette>;
   styles: ReturnType<typeof createStyles>;
   onOpen: () => void;
@@ -235,8 +261,9 @@ function ContinueListeningCard({
   const currentSong = usePlayerStore((state) => state.currentSong);
   const coverUrl = usePlayerStore(selectPlaybackArtwork);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
-  const position = usePlayerStore((state) => state.position);
-  const duration = usePlayerStore((state) => state.duration);
+  // 首页不可见（切到其他 Tab 或推入播放页/详情页）时暂停订阅 4Hz 进度，避免后台无效重渲染
+  const position = usePlayerStore((state) => (active ? state.position : 0));
+  const duration = usePlayerStore((state) => (active ? state.duration : 0));
   const pause = usePlayerStore((state) => state.pause);
 
   if (!currentSong) return null;
@@ -293,7 +320,17 @@ function ContinueListeningCard({
           {`${singer} · ${formatClock(position)} / ${formatClock(duration)}`}
         </Text>
         <View style={[styles.continueBar, { backgroundColor: palette.surfaceStrong }]}>
-          <View style={[styles.continueBarFill, { width: `${progress * 100}%`, backgroundColor: palette.primary }]} />
+          <View
+            style={[
+              styles.continueBarFill,
+              {
+                width: "100%",
+                transform: [{ scaleX: progress }],
+                transformOrigin: "left",
+                backgroundColor: palette.primary,
+              },
+            ]}
+          />
         </View>
       </View>
       <Touchable

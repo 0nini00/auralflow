@@ -1,5 +1,15 @@
 import React, { useRef, useEffect, useState } from "react";
-import { Animated, Easing, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle } from "react-native";
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  ScrollView,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type StyleProp,
+  type TextStyle,
+} from "react-native";
 
 export interface MarqueeProps {
   text: string;
@@ -10,9 +20,12 @@ export interface MarqueeProps {
 }
 
 /**
- * 超长文本跑马灯：文本宽度超过容器时滚动，否则静止。
- * 只渲染一份文本，用 translateX 滚出后瞬移归位循环；
- * 文本不超长时始终只显示一份（修复短标题显示两次的问题）。
+ * 超长文本跑马灯：文本宽度超过容器时滚动，否则静止居中/截断。
+ *
+ * 1. 使用不可手滑的横向 ScrollView 测量文本真实宽度，避免 Text 被父级 width + numberOfLines={1}
+ *    提前截断导致 textWidth <= containerWidth 无法触发滚动。
+ * 2. 切回短标题或开启系统减弱动效时立刻复位 translateX(0)，防止文字停留在屏幕外。
+ * 3. 外层容器显式暴露 accessible + accessibilityLabel={text}，确保 TalkBack 正常播报当前曲名。
  */
 export function Marquee({
   text,
@@ -22,26 +35,54 @@ export function Marquee({
   pauseDuration = 1200,
 }: MarqueeProps) {
   const translateX = useRef(new Animated.Value(0)).current;
-  const textWidthRef = useRef(0);
-  const containerWidthRef = useRef(0);
-  const [scrolling, setScrolling] = useState(false);
+  const [measuredText, setMeasuredText] = useState<{ text: string; width: number }>({
+    text,
+    width: 0,
+  });
+  const [containerWidthState, setContainerWidthState] = useState(width);
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (active) setReduceMotion(Boolean(enabled));
+      })
+      .catch(() => {
+        if (active) setReduceMotion(true);
+      });
+    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
+      if (active) setReduceMotion(Boolean(enabled));
+    });
+    return () => {
+      active = false;
+      sub?.remove?.();
+    };
+  }, []);
+
+  const containerWidth = containerWidthState > 0 ? containerWidthState : width;
+  // 切歌后在最新文本完成 onLayout 测量前不使用上一首的旧宽度，防止两首长标题互切时滚距错位。
+  const textWidth = measuredText.text === text ? measuredText.width : 0;
+  const scrolling = textWidth > containerWidth;
 
   const onTextLayout = (e: LayoutChangeEvent) => {
-    textWidthRef.current = e.nativeEvent.layout.width;
-    setScrolling(textWidthRef.current > containerWidthRef.current);
+    const nextWidth = e.nativeEvent.layout.width;
+    setMeasuredText((prev) =>
+      prev.text === text && prev.width === nextWidth ? prev : { text, width: nextWidth },
+    );
   };
 
   const onContainerLayout = (e: LayoutChangeEvent) => {
-    containerWidthRef.current = e.nativeEvent.layout.width;
-    // 容器宽度变化（如标题区变宽）后重新评估是否滚动，避免 stale 状态
-    setScrolling(textWidthRef.current > containerWidthRef.current);
+    const nextWidth = e.nativeEvent.layout.width;
+    setContainerWidthState((prev) => (prev === nextWidth ? prev : nextWidth));
   };
 
   useEffect(() => {
-    if (!scrolling || containerWidthRef.current <= 0) return;
-    const distance = textWidthRef.current - containerWidthRef.current + 40; // 40 = 首尾间隔
-    if (distance <= 0) return;
+    // 无论本次是否滚动（包括切到短歌名或开启减弱动效），都必须先归零避免旧偏移残留。
     translateX.setValue(0);
+    if (reduceMotion || !scrolling || containerWidth <= 0) return;
+    const distance = textWidth - containerWidth + 40; // 40 = 首尾间隔
+    if (distance <= 0) return;
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(translateX, {
@@ -60,20 +101,34 @@ export function Marquee({
     );
     loop.start();
     return () => loop.stop();
-  }, [scrolling, text, width, duration, pauseDuration, translateX]);
+  }, [scrolling, reduceMotion, text, textWidth, containerWidth, duration, pauseDuration, translateX]);
 
   return (
-    <View style={{ width, overflow: "hidden" }} onLayout={onContainerLayout}>
-      <Animated.View style={{ transform: [{ translateX }] }}>
-        <Text
-          style={style}
-          numberOfLines={1}
-          onLayout={onTextLayout}
-          accessible={false}
-        >
-          {text}
-        </Text>
-      </Animated.View>
+    <View
+      style={{ width, overflow: "hidden" }}
+      onLayout={onContainerLayout}
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel={text}
+    >
+      <ScrollView
+        horizontal
+        scrollEnabled={false}
+        showsHorizontalScrollIndicator={false}
+        pointerEvents="none"
+        contentContainerStyle={{ minWidth: width }}
+      >
+        <Animated.View style={{ transform: [{ translateX }] }}>
+          <Text
+            style={style}
+            numberOfLines={1}
+            onLayout={onTextLayout}
+            accessible={false}
+          >
+            {text}
+          </Text>
+        </Animated.View>
+      </ScrollView>
     </View>
   );
 }

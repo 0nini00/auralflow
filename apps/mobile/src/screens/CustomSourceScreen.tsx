@@ -8,6 +8,9 @@ import {
   Switch,
   Alert,
   Linking,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
 } from "react-native";
 import { ActionButton } from "@/components/ActionButton";
 import { SettingsCard } from "@/components/settings/SettingsCard";
@@ -223,48 +226,58 @@ export function CustomSourceScreen() {
         animationType="fade"
         onRequestClose={() => setImportModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: palette.surface }]}>
-            <Text style={[styles.modalTitle, { color: palette.text }]}>导入自定义音源</Text>
-            <Text style={[styles.modalHint, { color: palette.textMuted }]}>
-              粘贴完整的 LX Music 自定义音源脚本（以 /* @name ... */ 开头的 JS 文本）
-            </Text>
-            <TextInput
-              style={[
-                styles.textArea,
-                {
-                  backgroundColor: palette.surfaceMuted,
-                  color: palette.text,
-                  borderColor: palette.border,
-                },
-              ]}
-              value={scriptInput}
-              onChangeText={setScriptInput}
-              placeholder="在此粘贴脚本文本…"
-              placeholderTextColor={palette.textSubtle}
-              multiline
-              textAlignVertical="top"
-              autoFocus
-            />
-            <View style={styles.modalActions}>
-              <ActionButton
-                small
-                label="取消"
-                onPress={() => {
-                  setImportModalVisible(false);
-                  setScriptInput("");
-                }}
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
+          <ScrollView
+            contentContainerStyle={styles.modalScrollContent}
+            keyboardShouldPersistTaps="handled"
+            bounces={false}
+          >
+            <View style={[styles.modalCard, { backgroundColor: palette.surface }]}>
+              <Text style={[styles.modalTitle, { color: palette.text }]}>导入自定义音源</Text>
+              <Text style={[styles.modalHint, { color: palette.textMuted }]}>
+                粘贴完整的 LX Music 自定义音源脚本（以 /* @name ... */ 开头的 JS 文本）
+              </Text>
+              <TextInput
+                style={[
+                  styles.textArea,
+                  {
+                    backgroundColor: palette.surfaceMuted,
+                    color: palette.text,
+                    borderColor: palette.border,
+                  },
+                ]}
+                value={scriptInput}
+                onChangeText={setScriptInput}
+                placeholder="在此粘贴脚本文本…"
+                placeholderTextColor={palette.textSubtle}
+                accessibilityLabel="自定义音源脚本代码"
+                multiline
+                textAlignVertical="top"
+                autoFocus
               />
-              <ActionButton
-                small
-                variant="brand"
-                label="确认导入"
-                loading={importing}
-                onPress={() => void handleImport()}
-              />
+              <View style={styles.modalActions}>
+                <ActionButton
+                  small
+                  label="取消"
+                  onPress={() => {
+                    setImportModalVisible(false);
+                    setScriptInput("");
+                  }}
+                />
+                <ActionButton
+                  small
+                  variant="brand"
+                  label="确认导入"
+                  loading={importing}
+                  onPress={() => void handleImport()}
+                />
+              </View>
             </View>
-          </View>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -383,7 +396,11 @@ function SourceCard({
               styles.statusText,
               {
                 color:
-                  source.testStatus === "ok" ? palette.onActionFill : palette.textMuted,
+                  source.testStatus === "ok"
+                    ? palette.onActionFill
+                    : source.testStatus === "failed"
+                      ? palette.dangerInk
+                      : palette.textMuted,
               },
             ]}
             numberOfLines={2}
@@ -594,8 +611,11 @@ const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: sheet.scrim,
-    justifyContent: "center",
     padding: 20,
+  },
+  modalScrollContent: {
+    flexGrow: 1,
+    justifyContent: "center",
   },
   modalCard: {
     borderRadius: radius.md,

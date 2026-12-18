@@ -257,10 +257,10 @@ const styles = StyleSheet.create({
     fontSize: typography.meta,
     fontWeight: "600",
   },
-  // 对齐 ScreenScrollView 的页面内边距约定（虚拟化列表本体即滚动容器）
+  // 对齐 ScreenScrollView 的页面内边距约定，并为 FloatingDetailHeader 预留顶部空间
   listContent: {
     paddingHorizontal: layout.pagePadding,
-    paddingTop: spacing.xs,
+    paddingTop: layout.headerHeight,
     paddingBottom: spacing.l,
   },
 });

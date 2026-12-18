@@ -128,7 +128,7 @@ export function ImmersiveMoreMenu({
           </View>
 
           {/* 标题栏 */}
-          <View style={styles.header}>
+          <View style={[styles.header, { borderBottomColor: palette.border }]}>
             <View style={styles.titleWithIcon}>
               <MoreHorizontal size={18} color={palette.primaryInk} />
               <Text style={[styles.title, { color: palette.text }]}>更多选项</Text>
@@ -136,6 +136,7 @@ export function ImmersiveMoreMenu({
             <Touchable
               style={[styles.closeIconButton, { backgroundColor: palette.surfaceMuted }]}
               onPress={onClose}
+              hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="关闭"
             >
@@ -244,7 +245,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.l,
     paddingBottom: spacing.s,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(0, 0, 0, 0.06)",
   },
   titleWithIcon: {
     flexDirection: "row",

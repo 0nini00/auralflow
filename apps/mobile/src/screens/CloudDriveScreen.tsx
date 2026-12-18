@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, RefreshControl, StyleSheet, Text, View } from "react-native";
-import { Cloud } from "lucide-react-native";
+import { Alert, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
+import { Cloud, Search, X } from "lucide-react-native";
 import { cloudQualityLabel, type MusicInfo } from "@lx/core";
 
 import { ActionButton } from "@/components/ActionButton";
@@ -19,6 +19,7 @@ import { runPlaybackUiAction } from "@/services/playbackUiAction";
 import { useAccountStore } from "@/stores/accountStore";
 import { useCloudDriveStore } from "@/stores/cloudDriveStore";
 import { useCloudUploadStore } from "@/stores/cloudUploadStore";
+import { usePlayerStore } from "@/stores/playerStore";
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
 import { layout, radius, spacing, typography } from "@/theme/tokens";
 import { afterModalDismiss } from "@/utils/modalSequence";
@@ -72,8 +73,27 @@ export function CloudDriveScreen({ onNavigateToPlayer: _onNavigateToPlayer }: Cl
   const loadMore = useCloudDriveStore((state) => state.loadMore);
   const refresh = useCloudDriveStore((state) => state.refresh);
   const uploadRunning = useCloudUploadStore((state) => state.running);
+  const currentSong = usePlayerStore((state) => state.currentSong);
 
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [filterQuery, setFilterQuery] = useState("");
+
+  const trimmedQuery = filterQuery.trim().toLowerCase();
+  const visibleSongs = useMemo(() => {
+    if (!trimmedQuery) return songs;
+    return songs.filter((song) =>
+      song.name.toLowerCase().includes(trimmedQuery)
+      || song.singer.toLowerCase().includes(trimmedQuery)
+      || (song.albumName ?? "").toLowerCase().includes(trimmedQuery),
+    );
+  }, [songs, trimmedQuery]);
+
+  const currentSongIndex = useMemo(() => {
+    if (!currentSong) return -1;
+    return visibleSongs.findIndex(
+      (song) => song.source === currentSong.source && song.id === currentSong.id,
+    );
+  }, [visibleSongs, currentSong]);
 
   // 账号变化（含退出登录）才重新判定归属：store 自己按 uid 决定复用还是重拉。
   useEffect(() => {
@@ -103,20 +123,20 @@ export function CloudDriveScreen({ onNavigateToPlayer: _onNavigateToPlayer }: Cl
 
   const handlePlay = useCallback(
     async (_song: MusicInfo, index: number) => {
-      await runPlayback(() => playQueue(songs, index));
+      await runPlayback(() => playQueue(visibleSongs, index));
     },
-    [runPlayback, songs],
+    [runPlayback, visibleSongs],
   );
 
   const handlePlayAll = useCallback(() => {
-    if (songs.length === 0) return;
-    void runPlayback(() => playQueue(songs, 0));
-  }, [runPlayback, songs]);
+    if (visibleSongs.length === 0) return;
+    void runPlayback(() => playQueue(visibleSongs, 0));
+  }, [runPlayback, visibleSongs]);
 
   const handleShufflePlay = useCallback(() => {
-    if (songs.length === 0) return;
-    void runPlayback(() => playShuffledQueue(songs));
-  }, [runPlayback, songs]);
+    if (visibleSongs.length === 0) return;
+    void runPlayback(() => playShuffledQueue(visibleSongs));
+  }, [runPlayback, visibleSongs]);
 
   const handleLoadMore = useCallback(() => {
     void loadMore();
@@ -249,7 +269,11 @@ export function CloudDriveScreen({ onNavigateToPlayer: _onNavigateToPlayer }: Cl
       {isLoggedIn && (
         <SectionHeader
           title="歌曲列表"
-          description={`${songs.length} 首${hasMore ? `，还有 ${Math.max(count - songs.length, 0)} 首未加载` : ""}`}
+          description={
+            trimmedQuery
+              ? `匹配 ${visibleSongs.length} / ${songs.length} 首`
+              : `${songs.length} 首${hasMore ? `，还有 ${Math.max(count - songs.length, 0)} 首未加载` : ""}`
+          }
           action={
             <ActionButton
               small
@@ -262,6 +286,34 @@ export function CloudDriveScreen({ onNavigateToPlayer: _onNavigateToPlayer }: Cl
           }
           style={styles.listHeader}
         />
+      )}
+
+      {isLoggedIn && songs.length > 0 && (
+        <View style={[styles.searchRow, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+          <Search size={16} color={palette.textMuted} />
+          <TextInput
+            value={filterQuery}
+            onChangeText={setFilterQuery}
+            placeholder="筛选云盘歌曲、歌手或专辑"
+            placeholderTextColor={palette.textSubtle}
+            accessibilityLabel="筛选云盘歌曲"
+            returnKeyType="search"
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[styles.searchInput, { color: palette.text }]}
+          />
+          {filterQuery.length > 0 && (
+            <Pressable
+              onPress={() => setFilterQuery("")}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="清空云盘筛选"
+              style={styles.clearButton}
+            >
+              <X size={16} color={palette.textMuted} />
+            </Pressable>
+          )}
+        </View>
       )}
 
       {!isLoggedIn && !showLoading && (
@@ -303,15 +355,16 @@ export function CloudDriveScreen({ onNavigateToPlayer: _onNavigateToPlayer }: Cl
     <ScreenScaffold>
       <SongList
         virtualized
-        songs={songs}
+        songs={visibleSongs}
         onPlay={handlePlay}
-        emptyText="云盘为空"
+        emptyText={trimmedQuery ? "没有匹配的云盘歌曲" : "云盘为空"}
+        highlightedIndex={currentSongIndex}
         hideSourceTag
         getExtraMetadata={getExtraMetadata}
         getExtraMenuItems={getExtraMenuItems}
         ListHeaderComponent={listHeader}
         ListFooterComponent={listFooter}
-        onEndReached={handleLoadMore}
+        onEndReached={trimmedQuery ? undefined : handleLoadMore}
         refreshControl={
           isLoggedIn ? (
             <RefreshControl
@@ -373,6 +426,25 @@ function makeStyles(palette: ReturnType<typeof getThemePalette>) {
     },
     listHeader: {
       marginTop: 4,
+    },
+    searchRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.xs,
+      minHeight: 44,
+      paddingHorizontal: spacing.s,
+      marginBottom: spacing.s,
+      borderRadius: radius.md,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    searchInput: {
+      flex: 1,
+      minHeight: 40,
+      fontSize: typography.body,
+      paddingVertical: 0,
+    },
+    clearButton: {
+      padding: spacing.xxs,
     },
     section: {
       marginBottom: spacing.l,

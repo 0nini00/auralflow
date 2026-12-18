@@ -1,5 +1,6 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ScreenScaffold, ScreenScrollView } from "@/components/ScreenScaffold";
 import { SettingsRow } from "@/components/settings/SettingsRow";
@@ -26,6 +27,7 @@ const SETTINGS_GROUPS: readonly { title: string; items: readonly SettingsCategor
  * 分类切换走 settingsCategoryStore，不依赖嵌套导航栈。
  */
 export function SettingsHomeScreen() {
+  const insets = useSafeAreaInsets();
   const requestCategory = useSettingsCategoryStore((state) => state.requestCategory);
   const mode = useThemeStore((state) => state.mode);
   const systemTheme = useThemeStore((state) => state.systemTheme);
@@ -34,7 +36,9 @@ export function SettingsHomeScreen() {
 
   return (
     <ScreenScaffold>
-      <ScreenScrollView contentContainerStyle={styles.container}>
+      <ScreenScrollView
+        contentContainerStyle={[styles.container, { paddingBottom: spacing.xxl + insets.bottom }]}
+      >
         {SETTINGS_GROUPS.map((group) => (
           <View key={group.title} style={styles.group}>
             <Text style={[styles.groupTitle, { color: palette.textMuted }]}>{group.title}</Text>

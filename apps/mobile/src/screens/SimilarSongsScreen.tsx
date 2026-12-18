@@ -42,25 +42,36 @@ export function SimilarSongsScreen({ songId, songName, onBack }: SimilarSongsScr
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const requestIdRef = useRef(0);
 
   const detailActions = buildPlaylistDetailActions(songs.length);
   const currentSongIndex = findPlaylistCurrentSongIndex(songs, currentSong);
 
   const loadData = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     try {
       const list = await getSimilarSongs(songId);
+      if (!mountedRef.current || requestId !== requestIdRef.current) return;
       setSongs(list);
     } catch (err) {
+      if (!mountedRef.current || requestId !== requestIdRef.current) return;
       setError(err instanceof Error ? err.message : "获取相似歌曲失败");
     } finally {
-      setLoading(false);
+      if (mountedRef.current && requestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [songId]);
 
   useEffect(() => {
+    mountedRef.current = true;
     void loadData();
+    return () => {
+      mountedRef.current = false;
+    };
   }, [loadData]);
 
   const runPlayback = useCallback(async (action: () => Promise<void>) => {
@@ -78,20 +89,20 @@ export function SimilarSongsScreen({ songId, songName, onBack }: SimilarSongsScr
     [songs, runPlayback],
   );
 
-  const handlePlayAll = () => {
+  const handlePlayAll = useCallback(() => {
     if (songs.length === 0) return;
     void runPlayback(() => playQueue(songs, 0));
-  };
+  }, [songs, runPlayback]);
 
-  const handleShufflePlay = () => {
+  const handleShufflePlay = useCallback(() => {
     if (songs.length === 0) return;
     void runPlayback(() => playQueue(shufflePlaylistSongs(songs), 0));
-  };
+  }, [songs, runPlayback]);
 
-  const handleLocateCurrentSong = () => {
+  const handleLocateCurrentSong = useCallback(() => {
     if (currentSongIndex < 0) return;
     listRef.current?.scrollToIndex({ index: currentSongIndex, animated: true, viewPosition: 0 });
-  };
+  }, [currentSongIndex]);
 
   const listHeader = (
     <View style={styles.headerBlock}>

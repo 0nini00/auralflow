@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Keyboard, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
+import { useIsFocused, useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import { createBottomTabNavigator, type BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
 import { Home, Library, Search, User } from "lucide-react-native";
 import { HomeScreen } from "@/screens/HomeScreen";
@@ -25,8 +25,10 @@ import { withAlpha } from "@/services/themePaletteModel";
 const BottomTab = createBottomTabNavigator<MainTabParamList>();
 
 function HomeScreenWrapper() {
+  const isFocused = useIsFocused();
   return (
     <HomeScreen
+      active={isFocused}
       onNavigateToSearch={openSearchScreen}
       onNavigateToFm={openPersonalFmScreen}
     />
@@ -79,6 +81,7 @@ function MyMusicTabContent() {
 }
 
 export function MainTabNavigator() {
+  const isMainTabsFocused = useIsFocused();
   const insets = useSafeAreaInsets();
   const mode = useThemeStore((state) => state.mode);
   const systemTheme = useThemeStore((state) => state.systemTheme);
@@ -103,7 +106,7 @@ export function MainTabNavigator() {
 
   return (
     <BottomTab.Navigator
-      tabBar={(props) => <AppTabBar {...props} keyboardVisible={keyboardVisible} />}
+      tabBar={(props) => <AppTabBar {...props} keyboardVisible={keyboardVisible} active={isMainTabsFocused} />}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: palette.primaryInk,

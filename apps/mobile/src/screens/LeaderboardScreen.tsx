@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Pressable,
   RefreshControl,
@@ -23,6 +23,7 @@ import { radius, spacing, touch, typography } from "@/theme/tokens";
 import { Touchable } from "@/components/Touchable";
 import { withAlpha } from "@/services/themePaletteModel";
 import { hapticLight } from "@/services/hapticService";
+import { showToast } from "@/components/ui/Toast";
 
 /**
  * 网易云排行榜页：
@@ -34,43 +35,66 @@ export function LeaderboardScreen() {
   const themeMode = useThemeStore((state) => state.mode);
   const systemTheme = useThemeStore((state) => state.systemTheme);
   const accentColor = useThemeStore((state) => state.accentColor);
-  const palette = getThemePalette(getResolvedTheme(themeMode, systemTheme), accentColor);
-  const styles = createStyles(palette);
+  const palette = useMemo(
+    () => getThemePalette(getResolvedTheme(themeMode, systemTheme), accentColor),
+    [themeMode, systemTheme, accentColor],
+  );
+  const styles = useMemo(() => createStyles(palette), [palette]);
 
   const [boards, setBoards] = useState<WyLeaderboardBoard[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
+  const hasBoardsRef = useRef(false);
+  const requestIdRef = useRef(0);
 
   const loadBoards = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     try {
       const list = await fetchWyLeaderboardBoards();
-      if (mountedRef.current) setBoards(list);
+      if (mountedRef.current && requestId === requestIdRef.current) {
+        hasBoardsRef.current = list.length > 0;
+        setBoards(list);
+      }
     } catch (loadError) {
-      if (mountedRef.current) {
+      if (mountedRef.current && requestId === requestIdRef.current) {
         setError(loadError instanceof Error ? loadError.message : "排行榜加载失败");
       }
     } finally {
-      if (mountedRef.current) setLoading(false);
+      if (mountedRef.current && requestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   const handleRefresh = useCallback(async () => {
     if (loading || refreshing) return;
+    const requestId = ++requestIdRef.current;
     setRefreshing(true);
     setError(null);
     try {
       const list = await fetchWyLeaderboardBoards();
-      if (mountedRef.current) setBoards(list);
+      if (mountedRef.current && requestId === requestIdRef.current) {
+        hasBoardsRef.current = list.length > 0;
+        setBoards(list);
+      }
     } catch (loadError) {
-      if (mountedRef.current) {
-        setError(loadError instanceof Error ? loadError.message : "排行榜加载失败");
+      if (mountedRef.current && requestId === requestIdRef.current) {
+        const message = loadError instanceof Error ? loadError.message : "排行榜加载失败";
+        // 已有榜单数据时下拉刷新失败保留当前榜单，只用 Toast 提示，避免整页被错误态清空。
+        if (hasBoardsRef.current) {
+          showToast(`刷新失败：${message}`);
+        } else {
+          setError(message);
+        }
       }
     } finally {
-      if (mountedRef.current) setRefreshing(false);
+      if (mountedRef.current && requestId === requestIdRef.current) {
+        setRefreshing(false);
+      }
     }
   }, [loading, refreshing]);
 
@@ -82,7 +106,10 @@ export function LeaderboardScreen() {
     };
   }, [loadBoards]);
 
-  const boardById = new Map(boards.map((board) => [board.id, board]));
+  const boardById = useMemo(
+    () => new Map(boards.map((board) => [board.id, board])),
+    [boards],
+  );
 
   // 官方榜大卡片（带 TOP 3 歌曲预览）
   const renderOfficialCard = (board: WyLeaderboardBoard) => {

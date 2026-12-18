@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState, type ElementRef, type MutableRefObject } from "react";
-import { ActivityIndicator, BackHandler, StatusBar, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, BackHandler, Pressable, StatusBar, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Video, { type OnBufferData, type OnProgressData } from "react-native-video";
 import KeepAwake from "react-native-keep-awake";
 import { ArrowLeft, Maximize2, Minimize2, Pause, Play, RotateCcw } from "lucide-react-native";
@@ -50,10 +51,14 @@ function MvProgressBar({
   videoRef,
   listenersRef,
   positionRef,
+  onInteract,
+  onScrubStateChange,
 }: {
   videoRef: MutableRefObject<ElementRef<typeof Video> | null>;
   listenersRef: MutableRefObject<MvProgressListenerBag | null>;
   positionRef: MutableRefObject<number>;
+  onInteract?: () => void;
+  onScrubStateChange?: (scrubbing: boolean) => void;
 }) {
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -96,27 +101,68 @@ function MvProgressBar({
   const bufferedFraction = duration > 0 ? Math.min(1, buffered / duration) : 0;
   const displayTime = scrubFraction != null && duration > 0 ? scrubFraction * duration : position;
 
+  const handleAccessibilityAction = (event: { nativeEvent: { actionName: string } }) => {
+    if (duration <= 0) return;
+    const step = 10;
+    const delta = event.nativeEvent.actionName === "increment"
+      ? step
+      : event.nativeEvent.actionName === "decrement"
+        ? -step
+        : 0;
+    if (delta === 0) return;
+    onInteract?.();
+    const targetFraction = Math.max(0, Math.min(1, (positionRef.current + delta) / duration));
+    commitSeek(targetFraction);
+  };
+
   return (
     <View style={styles.progressRow}>
       <Text style={styles.time}>{formatTime(displayTime)}</Text>
       <View
         style={styles.trackTouch}
-        hitSlop={{ top: 10, bottom: 10, left: 4, right: 4 }}
+        accessible
         onLayout={(event) => {
           trackWidthRef.current = event.nativeEvent.layout.width;
         }}
         onStartShouldSetResponder={() => duration > 0}
         onMoveShouldSetResponder={() => duration > 0}
-        onResponderGrant={(event) => setScrubFraction(fractionFromX(event.nativeEvent.locationX))}
-        onResponderMove={(event) => setScrubFraction(fractionFromX(event.nativeEvent.locationX))}
+        onResponderGrant={(event) => {
+          onScrubStateChange?.(true);
+          onInteract?.();
+          setScrubFraction(fractionFromX(event.nativeEvent.locationX));
+        }}
+        onResponderMove={(event) => {
+          setScrubFraction(fractionFromX(event.nativeEvent.locationX));
+        }}
         onResponderRelease={(event) => {
           const fraction = fractionFromX(event.nativeEvent.locationX);
           setScrubFraction(null);
+          onScrubStateChange?.(false);
+          onInteract?.();
           commitSeek(fraction);
         }}
-        onResponderTerminate={() => setScrubFraction(null)}
+        onResponderTerminate={() => {
+          setScrubFraction(null);
+          onScrubStateChange?.(false);
+          onInteract?.();
+        }}
         accessibilityRole="adjustable"
         accessibilityLabel="视频进度"
+        accessibilityValue={{
+          min: 0,
+          max: Math.round(duration),
+          now: Math.round(displayTime),
+          text: `${formatTime(displayTime)} / ${formatTime(duration)}`,
+        }}
+        accessibilityActions={
+          duration > 0
+            ? [
+                { name: "increment", label: "快进 10 秒" },
+                { name: "decrement", label: "后退 10 秒" },
+              ]
+            : undefined
+        }
+        onAccessibilityAction={handleAccessibilityAction}
       >
         <View style={styles.track}>
           <View style={[styles.bufferedFill, { width: `${bufferedFraction * 100}%` }]} />
@@ -131,7 +177,11 @@ function MvProgressBar({
 
 export function MvPlayerScreen({ mvId, title, artist, posterUrl, onBack }: MvPlayerScreenProps) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isLandscape = windowWidth > windowHeight;
+  const [chromeVisible, setChromeVisible] = useState(true);
+  const [chromeInteractionToken, setChromeInteractionToken] = useState(0);
+  const [scrubbingProgress, setScrubbingProgress] = useState(false);
   // 全屏意图(用户请求的方向),与布局实际方向(isLandscape)解耦:
   // 旋转动画期间布局未更新,快速操作以意图为准,避免重复发同向请求。
   const fullscreenIntentRef = useRef(false);
@@ -150,7 +200,7 @@ export function MvPlayerScreen({ mvId, title, artist, posterUrl, onBack }: MvPla
   // 高频进度只写 ref：切清晰度/失败重试需要当前进度，不为此订阅 4Hz state
   const positionRef = useRef(0);
   const [source, setSource] = useState<ResolvedMvSource | null>(null);
-  const [quality, setQuality] = useState<MvResolution>(1080);
+  const [quality, setQuality] = useState<MvResolution>(lastPreferredResolution);
   const [paused, setPaused] = useState(true);
   const [ended, setEnded] = useState(false);
   const [buffering, setBuffering] = useState(false);
@@ -342,22 +392,74 @@ export function MvPlayerScreen({ mvId, title, artist, posterUrl, onBack }: MvPla
     onBack();
   }, [onBack, stopMedia, reportMediaError]);
 
+  const keepChromeAwake = useCallback(() => {
+    setChromeVisible(true);
+    setChromeInteractionToken((token) => token + 1);
+  }, []);
+
+  const toggleLandscapeChrome = useCallback(() => {
+    if (!isLandscape) return;
+    setChromeVisible((visible) => {
+      if (!visible) setChromeInteractionToken((token) => token + 1);
+      return !visible;
+    });
+  }, [isLandscape]);
+
+  // 横屏播放中 3.5 秒无操作自动收起悬浮顶/底栏；竖屏、暂停、拖动进度条、加载或出错时始终保持可见。
+  useEffect(() => {
+    if (!isLandscape || paused || scrubbingProgress || loading || Boolean(error) || ended) {
+      setChromeVisible(true);
+      return;
+    }
+    if (!chromeVisible) return;
+    const timer = setTimeout(() => {
+      setChromeVisible(false);
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [isLandscape, paused, scrubbingProgress, loading, error, ended, chromeVisible, chromeInteractionToken]);
+
+  const showChrome = !isLandscape || chromeVisible;
+  const headerInsetStyle = isLandscape
+    ? {
+        paddingTop: Math.max(12, insets.top),
+        paddingLeft: Math.max(16, insets.left),
+        paddingRight: Math.max(16, insets.right),
+      }
+    : {
+        paddingTop: insets.top + 12,
+        paddingLeft: Math.max(16, insets.left),
+        paddingRight: Math.max(16, insets.right),
+      };
+  const controlsInsetStyle = isLandscape
+    ? {
+        paddingBottom: Math.max(12, insets.bottom),
+        paddingLeft: Math.max(20, insets.left),
+        paddingRight: Math.max(20, insets.right),
+      }
+    : {
+        paddingBottom: Math.max(20, insets.bottom),
+        paddingLeft: Math.max(20, insets.left),
+        paddingRight: Math.max(20, insets.right),
+      };
+
   return (
     <View style={styles.root}>
       <KeepAwake />
       <StatusBar hidden={isLandscape} />
-      <View style={[styles.header, isLandscape && styles.headerFloating]}>
-        <IconButton
-          onPress={close}
-          tone="onImage"
-          accessibilityLabel="返回"
-          render={({ size, color }) => <ArrowLeft color={color} size={size} />}
-        />
-        <View style={styles.heading}>
-          <Text numberOfLines={1} style={styles.title}>{title}</Text>
-          <Text numberOfLines={1} style={styles.artist}>{artist}</Text>
+      {showChrome ? (
+        <View style={[styles.header, isLandscape && styles.headerFloating, headerInsetStyle]}>
+          <IconButton
+            onPress={close}
+            tone="onImage"
+            accessibilityLabel="返回"
+            render={({ size, color }) => <ArrowLeft color={color} size={size} />}
+          />
+          <View style={styles.heading}>
+            <Text numberOfLines={1} style={styles.title}>{title}</Text>
+            <Text numberOfLines={1} style={styles.artist}>{artist}</Text>
+          </View>
         </View>
-      </View>
+      ) : null}
       {/* 竖屏 16:9 固定框；横屏全屏铺满（按钮全屏 / 系统旋转均走此布局） */}
       <View style={isLandscape ? styles.videoFrameLandscape : styles.videoFrame}>
         {source && sessionReady ? <Video
@@ -407,6 +509,14 @@ export function MvPlayerScreen({ mvId, title, artist, posterUrl, onBack }: MvPla
             setPaused(true);
           }}
         /> : null}
+        {isLandscape ? (
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={toggleLandscapeChrome}
+            accessibilityRole="button"
+            accessibilityLabel={chromeVisible ? "隐藏播放控制栏" : "显示播放控制栏"}
+          />
+        ) : null}
         {loading ? <View style={styles.overlay}><ActivityIndicator color="#fff" /><Text style={styles.message}>正在解析视频</Text></View> : null}
         {error ? <View style={styles.overlay}><Text style={styles.message}>{error}</Text><IconButton onPress={() => void startMedia()} tone="onImage" accessibilityLabel="重试" render={({ size, color }) => <RotateCcw color={color} size={size} />} /></View> : null}
         {!loading && !error && buffering && !paused ? (
@@ -415,29 +525,43 @@ export function MvPlayerScreen({ mvId, title, artist, posterUrl, onBack }: MvPla
           </View>
         ) : null}
       </View>
-      <View style={[styles.controls, isLandscape && styles.controlsFloating]}>
-        <MvProgressBar videoRef={videoRef} listenersRef={progressListenersRef} positionRef={positionRef} />
-        <View style={[styles.actionRow, isLandscape && styles.actionRowLandscape]}>
-          {/* 常驻深色场景：白底黑图标，尺寸走统一 md 档 */}
-          <IconButton
-            onPress={handlePlayPause}
-            accessibilityLabel={ended ? "重播" : paused ? "播放" : "暂停"}
-            style={styles.playButton}
-            render={({ size }) =>
-              ended ? <RotateCcw color="#000" size={size} /> : paused ? <Play color="#000" size={size} /> : <Pause color="#000" size={size} />
-            }
+      {showChrome ? (
+        <View style={[styles.controls, isLandscape && styles.controlsFloating, controlsInsetStyle]}>
+          <MvProgressBar
+            videoRef={videoRef}
+            listenersRef={progressListenersRef}
+            positionRef={positionRef}
+            onInteract={keepChromeAwake}
+            onScrubStateChange={setScrubbingProgress}
           />
-          <View style={styles.qualities}>{QUALITY_OPTIONS.map((item) => <ChoiceChip key={item} label={`${item}p`} selected={item === quality} onPress={() => void handleQuality(item)} onImage accessibilityLabel={`${item}P 清晰度`} />)}</View>
-          <IconButton
-            onPress={toggleFullscreen}
-            tone="onImage"
-            accessibilityLabel={isLandscape ? "退出全屏" : "全屏"}
-            render={({ size, color }) =>
-              isLandscape ? <Minimize2 color={color} size={size} /> : <Maximize2 color={color} size={size} />
-            }
-          />
+          <View style={[styles.actionRow, isLandscape && styles.actionRowLandscape]}>
+            {/* 常驻深色场景：白底黑图标，尺寸走统一 md 档 */}
+            <IconButton
+              onPress={() => {
+                keepChromeAwake();
+                handlePlayPause();
+              }}
+              accessibilityLabel={ended ? "重播" : paused ? "播放" : "暂停"}
+              style={styles.playButton}
+              render={({ size }) =>
+                ended ? <RotateCcw color="#000" size={size} /> : paused ? <Play color="#000" size={size} /> : <Pause color="#000" size={size} />
+              }
+            />
+            <View style={styles.qualities}>{QUALITY_OPTIONS.map((item) => <ChoiceChip key={item} label={`${item}p`} selected={item === quality} onPress={() => { keepChromeAwake(); void handleQuality(item); }} onImage accessibilityLabel={`${item}P 清晰度`} />)}</View>
+            <IconButton
+              onPress={() => {
+                keepChromeAwake();
+                toggleFullscreen();
+              }}
+              tone="onImage"
+              accessibilityLabel={isLandscape ? "退出全屏" : "全屏"}
+              render={({ size, color }) =>
+                isLandscape ? <Minimize2 color={color} size={size} /> : <Maximize2 color={color} size={size} />
+              }
+            />
+          </View>
         </View>
-      </View>
+      ) : null}
     </View>
   );
 }
@@ -460,8 +584,8 @@ const styles = StyleSheet.create({
   controls: { padding: 20 },
   controlsFloating: { position: "absolute", right: 0, bottom: 0, left: 0, zIndex: 30, backgroundColor: "rgba(0,0,0,0.35)", paddingBottom: 12 },
   progressRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  time: { color: "#aaa", fontSize: 12, width: 36 },
-  trackTouch: { flex: 1, paddingVertical: 8 },
+  time: { color: "#aaa", fontSize: 12, minWidth: 42 },
+  trackTouch: { flex: 1, minHeight: 44, justifyContent: "center" },
   track: { height: 4, backgroundColor: "#333", borderRadius: 2 },
   bufferedFill: { position: "absolute", top: 0, bottom: 0, left: 0, backgroundColor: "#555", borderRadius: 2 },
   fill: { position: "absolute", top: 0, bottom: 0, left: 0, backgroundColor: "#fff", borderRadius: 2 },

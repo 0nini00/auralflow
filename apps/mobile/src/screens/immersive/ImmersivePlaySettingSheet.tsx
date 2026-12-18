@@ -144,7 +144,14 @@ export function ImmersivePlaySettingSheet({
               {manualOffsetMs !== 0 ? (
                 <Pressable
                   onPress={() => setManualOffset(0)}
-                  style={[styles.reset, { backgroundColor: palette.surfaceMuted }]}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="歌词偏移归零"
+                  style={({ pressed }) => [
+                    styles.reset,
+                    { backgroundColor: palette.surfaceMuted },
+                    pressed && { opacity: 0.7 },
+                  ]}
                 >
                   <Text style={[styles.resetText, { color: palette.primaryInk }]}>归零</Text>
                 </Pressable>
@@ -184,11 +191,12 @@ function StepperRow({
         <Pressable
           onPress={onDecrement}
           disabled={!canDecrement}
-          hitSlop={6}
+          hitSlop={8}
           accessibilityState={{ disabled: !canDecrement }}
-          style={[
+          style={({ pressed }) => [
             styles.stepBtn,
             { backgroundColor: canDecrement ? palette.surfaceMuted : palette.background },
+            pressed && canDecrement && { opacity: 0.7 },
           ]}
           accessibilityRole="button"
           accessibilityLabel={`${label}减小`}
@@ -201,11 +209,12 @@ function StepperRow({
         <Pressable
           onPress={onIncrement}
           disabled={!canIncrement}
-          hitSlop={6}
+          hitSlop={8}
           accessibilityState={{ disabled: !canIncrement }}
-          style={[
+          style={({ pressed }) => [
             styles.stepBtn,
             { backgroundColor: canIncrement ? palette.surfaceMuted : palette.background },
+            pressed && canIncrement && { opacity: 0.7 },
           ]}
           accessibilityRole="button"
           accessibilityLabel={`${label}增大`}

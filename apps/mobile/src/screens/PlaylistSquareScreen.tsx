@@ -77,13 +77,18 @@ export function PlaylistSquareScreen() {
   const cardWidth = Math.floor((windowWidth - spacing.l * 2 - spacing.m) / 2);
 
   const loadPage = useCallback(
-    async (nextCategory: string, reset: boolean) => {
+    async (nextCategory: string, reset: boolean, clearExisting = false) => {
       const requestId = ++requestIdRef.current;
       if (reset) {
         setLoading(true);
+        setLoadingMore(false);
         setError(null);
         setLoadMoreError(null);
         pageRef.current = 0;
+        if (clearExisting) {
+          hasPlaylistsRef.current = false;
+          setPlaylists([]);
+        }
       } else {
         if (loadingMoreRef.current) return;
         setLoadMoreError(null);
@@ -101,7 +106,16 @@ export function PlaylistSquareScreen() {
         pageRef.current += 1;
         setHasMore(page.hasMore);
         setPlaylists((prev) => {
-          const next = reset ? page.playlists : [...prev, ...page.playlists];
+          let next: WyPlaylistInfo[];
+          if (reset) {
+            next = page.playlists;
+          } else {
+            const seen = new Set(prev.map((item) => `${item.source ?? "wy"}:${item.id}`));
+            const uniqueNext = page.playlists.filter(
+              (item) => !seen.has(`${item.source ?? "wy"}:${item.id}`),
+            );
+            next = [...prev, ...uniqueNext];
+          }
           hasPlaylistsRef.current = next.length > 0;
           return next;
         });
@@ -117,8 +131,9 @@ export function PlaylistSquareScreen() {
           setLoadMoreError(message);
         }
       } finally {
-        loadingMoreRef.current = false;
+        // 仅由最新代次释放加载锁，避免过期分类请求的 finally 提前解锁正在进行的请求。
         if (requestId === requestIdRef.current) {
+          loadingMoreRef.current = false;
           setLoading(false);
           setLoadingMore(false);
           setRefreshing(false);
@@ -129,7 +144,7 @@ export function PlaylistSquareScreen() {
   );
 
   useEffect(() => {
-    void loadPage(category, true);
+    void loadPage(category, true, true);
   }, [category, loadPage]);
 
   const handleSelectCategory = (cat: string) => {
@@ -141,7 +156,7 @@ export function PlaylistSquareScreen() {
 
   const handleRefresh = () => {
     setRefreshing(true);
-    void loadPage(category, true);
+    void loadPage(category, true, false);
   };
 
   const handleEndReached = () => {

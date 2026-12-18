@@ -307,6 +307,7 @@ export function ImmersiveModals({
                         styles.cancelTimerBtn,
                         { backgroundColor: withAlpha(palette.danger, 0.1) },
                       ]}
+                      hitSlop={10}
                       onPress={() => {
                         hapticLight();
                         handleCancelSleepTimer();
@@ -337,6 +338,9 @@ export function ImmersiveModals({
                           handleStartSleepTimer(minutes);
                           setSleepModalVisible(false);
                         }}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`定时 ${minutes} 分钟`}
+                        accessibilityState={{ selected: active }}
                         style={[
                           styles.chipOption,
                           {
@@ -369,6 +373,7 @@ export function ImmersiveModals({
                     style={[styles.customInput, { color: palette.text }]}
                     placeholder="输入自定义分钟数"
                     placeholderTextColor={palette.textMuted}
+                    accessibilityLabel="自定义定时分钟数"
                     keyboardType="numeric"
                     value={String(customMinutes ?? "")}
                     onChangeText={setCustomMinutes}
@@ -385,6 +390,9 @@ export function ImmersiveModals({
                       handleStartCustomSleepTimer();
                     }}
                     disabled={!customMinutesValid}
+                    accessibilityRole="button"
+                    accessibilityLabel="开启自定义分钟定时"
+                    accessibilityState={{ disabled: !customMinutesValid }}
                   >
                     <Text
                       style={[
@@ -415,6 +423,9 @@ export function ImmersiveModals({
                           handleStartSongSleepTimer(songCount);
                           setSleepModalVisible(false);
                         }}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`听完 ${songCount} 首后停止`}
+                        accessibilityState={{ selected: active }}
                         style={[
                           styles.chipOption,
                           {
@@ -447,6 +458,7 @@ export function ImmersiveModals({
                     style={[styles.customInput, { color: palette.text }]}
                     placeholder={`输入歌曲数（1-${MAX_SONG_SLEEP_TIMER_COUNT}）`}
                     placeholderTextColor={palette.textMuted}
+                    accessibilityLabel="自定义定时歌曲数"
                     keyboardType="numeric"
                     value={String(customSongCount ?? "")}
                     onChangeText={setCustomSongCount}
@@ -463,6 +475,9 @@ export function ImmersiveModals({
                       handleStartCustomSongSleepTimer();
                     }}
                     disabled={!customSongCountValid}
+                    accessibilityRole="button"
+                    accessibilityLabel="开启自定义歌曲数定时"
+                    accessibilityState={{ disabled: !customSongCountValid }}
                   >
                     <Text
                       style={[
@@ -591,13 +606,13 @@ const styles = StyleSheet.create({
   },
   customInput: {
     flex: 1,
-    height: 38,
+    height: 44,
     paddingHorizontal: spacing.m,
     fontSize: typography.body,
   },
   customStartBtn: {
     paddingHorizontal: spacing.l,
-    height: 38,
+    height: 44,
     borderRadius: radius.sm,
     justifyContent: "center",
     alignItems: "center",

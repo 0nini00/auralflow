@@ -146,18 +146,18 @@ export function AlbumDetailScreen({
   );
   const artistRoute = successfulDetail ? openAlbumArtistDetail(albumInfo, parentAlbum) : null;
 
-  const runPlayback = async (action: () => Promise<void>) => {
+  const runPlayback = useCallback(async (action: () => Promise<void>) => {
     setPlaybackError(null);
     const result = await runPlaybackUiAction(action);
     if (!result.ok) {
       setPlaybackError(result.message);
       return;
     }
-  };
+  }, []);
 
-  const handlePlay = async (_song: MusicInfo, index: number) => {
+  const handlePlay = useCallback(async (_song: MusicInfo, index: number) => {
     await runPlayback(() => playQueue(songs, index));
-  };
+  }, [songs, runPlayback]);
 
   const handleOpenArtist = () => {
     if (artistRoute?.type !== "artist") return;
@@ -169,7 +169,8 @@ export function AlbumDetailScreen({
       {artistRoute ? (
         <Pressable
           onPress={handleOpenArtist}
-          style={styles.artistLink}
+          hitSlop={8}
+          style={({ pressed }) => [styles.artistLink, pressed && { opacity: 0.7 }]}
           accessibilityRole="button"
           accessibilityLabel={`查看歌手 ${albumInfo.artistName}`}
         >
@@ -296,10 +297,10 @@ const styles = StyleSheet.create({
     fontSize: typography.meta,
     fontWeight: "600",
   },
-  // 对齐 ScreenScrollView 的页面内边距约定（虚拟化列表本体即滚动容器）
+  // 对齐 ScreenScrollView 的页面内边距约定，并为 FloatingDetailHeader 预留顶部空间
   listContent: {
     paddingHorizontal: layout.pagePadding,
-    paddingTop: spacing.xs,
+    paddingTop: layout.headerHeight,
     paddingBottom: spacing.l,
   },
 });

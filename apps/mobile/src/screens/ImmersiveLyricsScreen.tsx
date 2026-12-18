@@ -1,6 +1,7 @@
 import React from "react";
 import { useIsFocused } from "@react-navigation/native";
 import {
+  AccessibilityInfo,
   AppState,
   BackHandler,
   Pressable,
@@ -258,10 +259,26 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
   const flySource = React.useRef<ImmersiveFlyRect | null>(getImmersiveFlySource()).current;
   const geometryKey = [windowWidth, windowHeight,
     insets.top, insets.bottom, insets.left, insets.right, fontScale].join(":");
+  const [reduceMotion, setReduceMotion] = React.useState(false);
+  React.useEffect(() => {
+    if (typeof AccessibilityInfo?.isReduceMotionEnabled !== "function") return;
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => { if (alive) setReduceMotion(Boolean(enabled)); })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.("reduceMotionChanged", (enabled) => {
+      if (alive) setReduceMotion(Boolean(enabled));
+    });
+    return () => {
+      alive = false;
+      sub?.remove?.();
+    };
+  }, []);
+
   const flightGeometry = React.useRef(geometryKey).current;
   const [flightInvalidated, setFlightInvalidated] = React.useState(false);
-  // 宽屏采用静态封面与控件淡入；旋转后迷你栏坐标已失效，本次打开不再飞回旧位置。
-  const flightEnabled = !!(flySource && artwork) && !isSplit && !flightInvalidated
+  // 宽屏或系统减弱动态效果时采用静态呈现；旋转后迷你栏坐标已失效，本次打开不再飞回旧位置。
+  const flightEnabled = !reduceMotion && !!(flySource && artwork) && !isSplit && !flightInvalidated
     && geometryKey === flightGeometry;
   const [targetRect, setTargetRect] = React.useState<(ImmersiveFlyRect & { radius: number }) | null>(null);
   const [flightDone, setFlightDone] = React.useState(!flightEnabled);
@@ -538,7 +555,7 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
               bounces={false}
             >
               <Animated.View
-                entering={FadeInDown.duration(280).delay(140)}
+                entering={reduceMotion ? undefined : FadeInDown.duration(280).delay(140)}
               >
                 <ImmersiveTopBar
                   insetsTop={0}
@@ -589,9 +606,14 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
                 {!isSplit ? (
                   <View style={styles.pageDots} accessibilityRole="tablist">
                     {[0, 1].map((index) => (
-                      <View
+                      <Pressable
                         key={index}
-                        style={[
+                        onPress={() => pagerViewRef.current?.setPage(index)}
+                        hitSlop={14}
+                        accessibilityRole="tab"
+                        accessibilityLabel={index === 0 ? "封面页" : "歌词页"}
+                        accessibilityState={{ selected: index === currentPage }}
+                        style={({ pressed }) => [
                           styles.pageDot,
                           index === currentPage && styles.pageDotActive,
                           {
@@ -599,6 +621,7 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
                               ? palette.text
                               : palette.textSubtle,
                           },
+                          pressed && { opacity: 0.7 },
                         ]}
                       />
                     ))}
@@ -612,7 +635,7 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
                   nestedScrollEnabled
                 >
                   <Animated.View
-                    entering={FadeIn.duration(300).delay(200)}
+                    entering={reduceMotion ? undefined : FadeIn.duration(300).delay(200)}
                   >
                     <ImmersiveTransport
                       insetsBottom={0}
@@ -634,7 +657,7 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
                       onAddToPlaylist={isLandscape ? undefined : () => setPlaylistSong(currentSong)}
                       canShowComments={currentSong.source === "wy"}
                       onOpenComments={() => setCommentsVisible(true)}
-                      onOpenDownload={openCoverSongDownload}
+                      onOpenDownload={currentSong.source === "local" ? undefined : openCoverSongDownload}
                       floatingLyricActive={floatingLyricActive}
                       onToggleFloatingLyric={handleToggleFloatingLyric}
                       onOpenMore={() => setMoreMenuVisible(true)}
@@ -684,12 +707,12 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
             >
               <View style={coverMenuStyles.list}>
                 <Touchable
-                  style={[coverMenuStyles.row, { backgroundColor: palette.surfaceMuted }]}
+                  style={[coverMenuStyles.row, { backgroundColor: chromePalette.surfaceMuted }]}
                   onPress={() => void handleCoverDownload()}
                   accessibilityRole="button"
                   accessibilityLabel="下载封面"
                 >
-                  <Text style={[coverMenuStyles.rowText, { color: palette.text }]}>下载封面</Text>
+                  <Text style={[coverMenuStyles.rowText, { color: chromePalette.text }]}>下载封面</Text>
                 </Touchable>
               </View>
             </SheetFrame>
@@ -713,6 +736,7 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
               visible={active && commentsVisible}
               onClose={() => setCommentsVisible(false)}
               song={currentSong}
+              insetsBottom={insets.bottom}
               palette={chromePalette}
             />
           </Animated.View>

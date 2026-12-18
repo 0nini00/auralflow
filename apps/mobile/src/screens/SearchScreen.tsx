@@ -417,20 +417,37 @@ export function SearchScreen({
         />
 
         <View style={styles.searchBox}>
-        <TextInput
-          accessibilityLabel="搜索关键词"
-          value={keyword}
-          onChangeText={setKeyword}
-          onSubmitEditing={handleSearch}
-          placeholder="搜索歌曲、歌手、专辑…"
-          placeholderTextColor={palette.textMuted}
-          style={[styles.searchInput, { backgroundColor: palette.surface, color: palette.text }]}
-          returnKeyType="search"
-        />
+        <View style={[styles.searchInputWrap, { backgroundColor: palette.surface }]}>
+          <TextInput
+            accessibilityLabel="搜索关键词"
+            value={keyword}
+            onChangeText={setKeyword}
+            onSubmitEditing={handleSearch}
+            placeholder="搜索歌曲、歌手、专辑…"
+            placeholderTextColor={palette.textMuted}
+            style={[styles.searchInput, { color: palette.text }]}
+            returnKeyType="search"
+          />
+          {keyword.length > 0 ? (
+            <Pressable
+              onPress={() => setKeyword("")}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="清空搜索词"
+              style={({ pressed }) => [styles.clearButton, pressed && { opacity: 0.65 }]}
+            >
+              <X size={16} color={palette.textMuted} />
+            </Pressable>
+          ) : null}
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="搜索"
-          style={[styles.searchButton, { backgroundColor: palette.surface, borderColor: palette.border, borderWidth: 1 }]}
+          style={({ pressed }) => [
+            styles.searchButton,
+            { backgroundColor: palette.surface, borderColor: palette.border, borderWidth: 1 },
+            pressed && { opacity: 0.72 },
+          ]}
           onPress={handleSearch}
         >
           <Text style={[styles.searchButtonText, { color: palette.primaryInk }]}>搜索</Text>
@@ -442,13 +459,14 @@ export function SearchScreen({
             {SEARCH_TABS.map((tab) => (
               <Pressable
                 key={tab.key}
-                style={[
+                style={({ pressed }) => [
                   styles.tabButton,
                   { backgroundColor: palette.surface },
                   activeTab === tab.key && { backgroundColor: palette.surfaceStrong, borderColor: palette.primaryInk, borderWidth: 1 },
+                  pressed && { opacity: 0.75 },
                 ]}
                 onPress={() => setActiveTab(tab.key)}
-                hitSlop={{ top: 4, bottom: 4 }}
+                hitSlop={{ top: 6, bottom: 6 }}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: activeTab === tab.key }}
               >
@@ -738,13 +756,26 @@ const styles = StyleSheet.create({
     gap: spacing.s,
     marginBottom: spacing.m,
   },
+  searchInputWrap: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: touch.minTarget,
+    borderRadius: radius.sm,
+    paddingLeft: 16,
+    paddingRight: 8,
+  },
   searchInput: {
     flex: 1,
     minHeight: touch.minTarget,
-    paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: radius.sm,
     fontSize: typography.body,
+  },
+  clearButton: {
+    width: 32,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
   },
   searchButton: {
     minHeight: touch.minTarget,
