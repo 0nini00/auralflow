@@ -545,8 +545,13 @@ export async function setLyricWindowHeight(height: number): Promise<void> {
   await invoke<void>("set_lyric_window_height", { height });
 }
 
+/** 置顶开启时立即把可见歌词窗插回 topmost 层顶部（例如「暂停时隐藏」恢复显示后） */
+export async function raiseLyricWindowIfPinned(): Promise<void> {
+  await invoke<void>("raise_lyric_window_if_pinned");
+}
+
 /**
- * 当前前台是否处在「独占全屏」（D3D 独占全屏 / DWM 独立翻转）状态。
+ * 当前（或刚切出的短时宽限期内）是否存在真「独占全屏」（D3D 独占全屏）程序。
  *
  * 这种状态下窗口连置顶都压不上去——系统绕过桌面合成器直接出画，只有注入进
  * 游戏进程的覆盖层能画在上面。设置页用它在置顶开关下方给出实话。

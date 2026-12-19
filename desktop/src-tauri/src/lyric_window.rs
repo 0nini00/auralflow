@@ -34,8 +34,8 @@ const MIN_HEIGHT: f64 = 44.0;
 const MAX_RESTORE_WIDTH: f64 = 720.0;
 const MAX_RESTORE_HEIGHT: f64 = 560.0;
 const UNLOCK_WINDOW_SIZE: f64 = 46.0;
-/// 置顶巡检里轮询「前台窗口是不是我们自己」的间隔。前台一变就在下一 tick 内重申
-/// 置顶，400ms 大约是一两次输入的延迟，肉眼看不到歌词被游戏压下去过。
+/// 置顶巡检里轮询真实前台句柄的间隔。Windows 主线程另有 `EVENT_SYSTEM_FOREGROUND`
+/// 钩子在切换瞬间 0ms 拉起，这里作为「游戏获得前台后再自抢 topmost」的补救与兜底。
 const TOPMOST_WATCH_MS: u64 = 400;
 /// 前台一直是别的程序时的无条件重申间隔。有的全屏程序会自己反复重申置顶却不换
 /// 前台，靠这个心跳把歌词重新插回 topmost 层顶部。
@@ -90,7 +90,7 @@ pub fn toggle(app: &AppHandle) -> Result<bool, String> {
         set_locked(app, false, None, "toggle-close")?;
         invalidate_lyric_window_epoch("toggle-close");
         close_unlock_window(app);
-        clear_always_on_top_loop();
+        clear_always_on_top_loop(app);
         clear_lock_cursor_poll();
         existing
             .close()
@@ -206,9 +206,29 @@ pub fn set_pinned(app: &AppHandle, pinned: bool) -> Result<(), String> {
     if pinned {
         ensure_always_on_top_loop(app);
     } else {
-        clear_always_on_top_loop();
+        clear_always_on_top_loop(app);
     }
     Ok(())
+}
+
+/// 置顶开启时立即把可见的歌词窗与解锁窗插回 topmost 层顶部。
+///
+/// 供「暂停时隐藏」恢复显示后调用：不写磁盘设置、也不改窗口标志位，
+/// 只补一次真置顶，避免恢复后等下一次巡检才压过游戏窗口。
+pub fn raise_if_pinned(app: &AppHandle) {
+    if !lyric_pinned() {
+        return;
+    }
+    if let Some(window) = app.get_webview_window(LYRIC_LABEL) {
+        if window.is_visible().unwrap_or(true) {
+            crate::topmost::raise_topmost(&window);
+        }
+    }
+    if let Some(unlock) = app.get_webview_window(LYRIC_UNLOCK_LABEL) {
+        if unlock.is_visible().unwrap_or(true) {
+            crate::topmost::raise_topmost(&unlock);
+        }
+    }
 }
 
 /// 只改高度、宽度沿用当前值：歌词行数/字号变了，窗口要跟着长高或收窄。
@@ -448,7 +468,7 @@ fn create(app: &AppHandle) -> Result<(), String> {
     if pinned {
         ensure_always_on_top_loop(app);
     } else {
-        clear_always_on_top_loop();
+        clear_always_on_top_loop(app);
     }
 
     // 设置位置/尺寸：上次保存的 → 屏幕底部居中；同时夹回当前屏幕，避免坏配置导致窗口“打开但不可见”。
@@ -506,7 +526,7 @@ fn create(app: &AppHandle) -> Result<(), String> {
             set_locked(&app_for_event, false, None, "window-destroyed")
                 .log_warn("[lyric-window] 窗口销毁后复位锁定状态失败");
             close_unlock_window(&app_for_event);
-            clear_always_on_top_loop();
+            clear_always_on_top_loop(&app_for_event);
             clear_lock_cursor_poll();
             emit_open_changed(&app_for_event, false);
         }
@@ -543,6 +563,10 @@ fn create_unlock_window(app: &AppHandle) -> Result<(), String> {
             .set_always_on_top(pinned)
             .log_warn("[lyric-window] 设置解锁按钮置顶失败");
         unlock.show().log_warn("[lyric-window] 显示解锁按钮失败");
+        crate::topmost::raise_if_pinned(&unlock, pinned);
+        if pinned {
+            crate::topmost::set_unlock_hook_hwnd(Some(&unlock));
+        }
         return Ok(());
     }
 
@@ -571,6 +595,10 @@ fn create_unlock_window(app: &AppHandle) -> Result<(), String> {
     unlock
         .show()
         .map_err(|e| format!("显示桌面歌词解锁按钮失败: {}", e))?;
+    crate::topmost::raise_if_pinned(&unlock, pinned);
+    if pinned {
+        crate::topmost::set_unlock_hook_hwnd(Some(&unlock));
+    }
     Ok(())
 }
 
@@ -594,6 +622,7 @@ fn schedule_create_unlock_window(app: &AppHandle) {
 }
 
 fn close_unlock_window(app: &AppHandle) {
+    crate::topmost::set_unlock_hook_hwnd(None);
     if let Some(unlock) = app.get_webview_window(LYRIC_UNLOCK_LABEL) {
         unlock
             .close()
@@ -626,6 +655,10 @@ fn sync_unlock_window_position(app: &AppHandle) {
         .set_always_on_top(pinned)
         .log_warn("[lyric-window] 设置解锁按钮置顶失败");
     unlock.show().log_warn("[lyric-window] 显示解锁按钮失败");
+    crate::topmost::raise_if_pinned(&unlock, pinned);
+    if pinned {
+        crate::topmost::set_unlock_hook_hwnd(Some(&unlock));
+    }
 }
 
 fn unlock_position(
@@ -647,6 +680,13 @@ fn schedule_unlock_window_sync(app: &AppHandle) {
     });
 }
 
+fn sync_topmost_hook_targets(app: &AppHandle) {
+    let lyric = app.get_webview_window(LYRIC_LABEL);
+    let unlock = app.get_webview_window(LYRIC_UNLOCK_LABEL);
+    crate::topmost::set_lyric_hook_hwnd(lyric.as_ref());
+    crate::topmost::set_unlock_hook_hwnd(unlock.as_ref());
+}
+
 /// 置顶巡检循环。用 generation 而非单个 bool 做互斥：
 /// sleep 不可取消，旧任务醒来时可能已经有新任务在跑，单个 bool 无法区分
 /// "该停下" 和 "别人在跑"，旧任务退出时会清掉新任务的守卫。
@@ -654,8 +694,11 @@ fn schedule_unlock_window_sync(app: &AppHandle) {
 ///
 /// 巡检不能走 `window.set_always_on_top(true)`：tao 只在标志位真的变化时才落到
 /// `SetWindowPos`，对已置顶的窗口再调一次是**空操作**（详见 `crate::topmost` 的模块注释）。
-/// 这里直接调 `topmost::raise_topmost`，真的把窗口重新插回 topmost 层顶部。
+/// 这里同时挂 Windows 前台切换钩子（0ms 即时拉起）并用 `TopmostWatchState` 跟踪真实
+/// 前台句柄（区分外部窗口间切换与暂停恢复可见）+ 2s 心跳兜底。
 fn ensure_always_on_top_loop(app: &AppHandle) {
+    sync_topmost_hook_targets(app);
+    crate::topmost::enable_foreground_hook(app);
     if ALWAYS_ON_TOP_LOOP_RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -663,9 +706,8 @@ fn ensure_always_on_top_loop(app: &AppHandle) {
 
     let app = app.clone();
     spawn(async move {
-        // 上一 tick 看到的前台窗口是否属于本进程；None = 还没看过，第一 tick 就要重申。
-        let mut last_foreground_ours: Option<bool> = None;
-        let mut last_raise: Option<Instant> = None;
+        let mut watch_state =
+            crate::topmost::TopmostWatchState::new(Duration::from_millis(TOPMOST_HEARTBEAT_MS));
         loop {
             tokio::time::sleep(Duration::from_millis(TOPMOST_WATCH_MS)).await;
             if ALWAYS_ON_TOP_LOOP_GENERATION.load(Ordering::SeqCst) != generation {
@@ -673,43 +715,37 @@ fn ensure_always_on_top_loop(app: &AppHandle) {
             }
 
             if !lyric_pinned() {
-                clear_always_on_top_loop();
+                clear_always_on_top_loop(&app);
                 break;
             }
 
             let Some(window) = app.get_webview_window(LYRIC_LABEL) else {
-                clear_always_on_top_loop();
+                clear_always_on_top_loop(&app);
                 break;
             };
 
-            // 自己（主窗/设置页/菜单）在前台时歌词本来就压在上面，重申只会去抢别的
-            // topmost 窗口的位置（比如把歌词压到主窗右键菜单上），因此直接跳过。
-            let foreground_ours = crate::topmost::foreground_is_ours();
-            let foreground_changed = last_foreground_ours != Some(foreground_ours);
-            last_foreground_ours = Some(foreground_ours);
-            if foreground_ours {
+            let visible = window.is_visible().unwrap_or(true);
+            let foreground = crate::topmost::current_foreground();
+            if !watch_state.should_raise(foreground, visible, Instant::now()) {
                 continue;
             }
 
-            let heartbeat_due = last_raise
-                .map(|at| at.elapsed() >= Duration::from_millis(TOPMOST_HEARTBEAT_MS))
-                .unwrap_or(true);
-            if !foreground_changed && !heartbeat_due {
-                continue;
-            }
-
+            crate::topmost::record_exclusive_fullscreen_probe();
             crate::topmost::raise_topmost(&window);
             if let Some(unlock) = app.get_webview_window(LYRIC_UNLOCK_LABEL) {
-                crate::topmost::raise_topmost(&unlock);
+                if unlock.is_visible().unwrap_or(true) {
+                    crate::topmost::raise_topmost(&unlock);
+                }
             }
-            last_raise = Some(Instant::now());
         }
     });
 }
 
-fn clear_always_on_top_loop() {
+fn clear_always_on_top_loop(app: &AppHandle) {
     ALWAYS_ON_TOP_LOOP_GENERATION.fetch_add(1, Ordering::SeqCst);
     ALWAYS_ON_TOP_LOOP_RUNNING.store(false, Ordering::SeqCst);
+    crate::topmost::disable_foreground_hook(app);
+    crate::topmost::clear_exclusive_fullscreen_record();
 }
 
 /// 锁定态光标轮询：借鉴 LX Music 的穿透+hover 方案。

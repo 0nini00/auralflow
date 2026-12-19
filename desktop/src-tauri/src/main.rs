@@ -340,6 +340,7 @@ pub fn run() {
             commands::set_lyric_window_pinned,
             commands::set_lyric_window_locked,
             commands::set_lyric_window_height,
+            commands::raise_lyric_window_if_pinned,
             commands::get_lyric_topmost_blocked,
         ])
         .run(tauri::generate_context!());

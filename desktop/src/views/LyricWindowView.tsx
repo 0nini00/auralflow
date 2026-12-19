@@ -28,7 +28,7 @@ import {
   type DesktopLyricDisplayLine,
 } from "@/utils/desktopLyric";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { TAURI_EVENTS, getLyricWindowState, listenTauriEvent, prepareLyricWindowLock, setLyricWindowHeight, setLyricWindowPinned, setLyricWindowLocked, toggleLyricWindow } from "@lx/tauri-bridge";
+import { TAURI_EVENTS, getLyricWindowState, listenTauriEvent, prepareLyricWindowLock, raiseLyricWindowIfPinned, setLyricWindowHeight, setLyricWindowPinned, setLyricWindowLocked, toggleLyricWindow } from "@lx/tauri-bridge";
 import { Play, Pause, SkipBack, SkipForward, X, Pin, PinOff, Plus, Minus, Lock, Unlock } from "lucide-react";
 import type { CSSProperties, MouseEvent } from "react";
 
@@ -247,7 +247,10 @@ function LoadedLyricWindowView() {
     if (pauseHide && current && status === "paused") {
       void window.hide().catch(() => undefined);
     } else {
-      void window.show().catch(() => undefined);
+      void window
+        .show()
+        .then(() => raiseLyricWindowIfPinned())
+        .catch(() => undefined);
     }
   }, [current, pauseHide, status]);
 
