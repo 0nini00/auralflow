@@ -179,7 +179,7 @@ export function SheetFrame({
         {keyboard ? (
           <KeyboardAvoidingView
             pointerEvents="box-none"
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
             style={styles.keyboard}
           >
             {panel}

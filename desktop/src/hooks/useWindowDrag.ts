@@ -15,17 +15,20 @@ export function runWindowCommand(command: (win: AppWindow) => Promise<void>) {
   void command(appWindow).catch(() => undefined);
 }
 
+const NON_DRAG_SELECTOR =
+  "button, a, input, textarea, select, form, kbd, [role='button'], [role='search']";
+
 /** 顶栏与侧栏品牌区共用的窗口拖拽：按下空白处拖动、双击最大化/还原。 */
 export function useWindowDrag() {
   const handleMouseDown = (event: MouseEvent<HTMLElement>) => {
     if (event.button !== 0) return;
-    // 按钮、输入框、链接自己的交互优先，不能当成拖拽起点
-    if ((event.target as HTMLElement).closest("button, a, input, textarea, select, [role='button']")) return;
+    // 按钮、输入框、链接、搜索表单自己的交互优先，不能当成拖拽起点
+    if ((event.target as HTMLElement).closest(NON_DRAG_SELECTOR)) return;
     runWindowCommand((win) => win.startDragging());
   };
 
   const handleDoubleClick = (event: MouseEvent<HTMLElement>) => {
-    if ((event.target as HTMLElement).closest("button, a, input, textarea, select, [role='button']")) return;
+    if ((event.target as HTMLElement).closest(NON_DRAG_SELECTOR)) return;
     runWindowCommand((win) => win.toggleMaximize());
   };
 

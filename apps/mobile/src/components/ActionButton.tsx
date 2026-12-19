@@ -1,7 +1,9 @@
 import React from "react";
-import { ActivityIndicator, Text, type StyleProp, type ViewStyle } from "react-native";
+import { Text, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 
-import { Button } from "@/components/ui/Button";
+import { Button, getButtonColors } from "@/components/ui/Button";
+import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
+import { control } from "@/theme/tokens";
 
 export interface ActionButtonProps {
   label: string;
@@ -34,18 +36,32 @@ export function ActionButton({
   dense = false,
   style,
 }: ActionButtonProps) {
+  const mode = useThemeStore((state) => state.mode);
+  const systemTheme = useThemeStore((state) => state.systemTheme);
+  const accentColor = useThemeStore((state) => state.accentColor);
+  const palette = getThemePalette(getResolvedTheme(mode, systemTheme), accentColor);
   const mappedVariant = variant === "danger" ? "danger" : variant;
+  const size = small || dense ? "small" : "medium";
+  const colors = getButtonColors(mappedVariant, palette);
+  const spec = control.button[size];
+
   return (
     <Button
       label={label}
       variant={mappedVariant}
-      size={small || dense ? "small" : "medium"}
+      size={size}
       disabled={disabled}
       loading={loading}
       onPress={onPress}
       accessibilityLabel={accessibilityLabel}
       style={[grow && styles.grow, shrink && styles.shrink, dense && styles.dense, style]}
-      trailing={count ? <Text style={styles.count}>{count}</Text> : undefined}
+      trailing={
+        count ? (
+          <Text style={[styles.count, { color: colors.textColor, fontSize: spec.labelSize }]}>
+            {count}
+          </Text>
+        ) : undefined
+      }
     />
   );
 }
@@ -54,5 +70,5 @@ const styles = {
   grow: { flexGrow: 1 } satisfies ViewStyle,
   shrink: { flexGrow: 1, flexShrink: 1, flexBasis: 0 } satisfies ViewStyle,
   dense: { minWidth: 0, paddingHorizontal: 10 } satisfies ViewStyle,
-  count: { opacity: 0.72 } satisfies ViewStyle,
+  count: { opacity: 0.72 } satisfies TextStyle,
 };

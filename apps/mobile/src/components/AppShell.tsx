@@ -167,6 +167,7 @@ export function AppShell({ children }: AppShellProps) {
       ? ["top", "left", "right"]
       : ["left", "right"];
   const renderPlayerDock = shellState.showPlayerBar && hasCurrentSong && !keyboardVisible;
+  const needsContentBottomInset = shellState.showPlayerBar && !renderPlayerDock && !keyboardVisible;
 
   return (
     <SafeAreaView
@@ -184,7 +185,9 @@ export function AppShell({ children }: AppShellProps) {
               onGoBack={shellState.goBack}
             />
           ) : null}
-          <View style={styles.content}>{children}</View>
+          <View style={[styles.content, needsContentBottomInset && { paddingBottom: insets.bottom }]}>
+            {children}
+          </View>
           {/* 底部安全区只在这里加一次：padding = 手势条 + 8px 呼吸位。
               无歌或键盘弹出时 PlayerBar 返回 null，这里一并不占位避免底部出现空白条。 */}
           {renderPlayerDock ? (

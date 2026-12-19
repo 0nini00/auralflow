@@ -219,7 +219,7 @@
   justify-content: center;
 }
 
-.af-favorite-toggle-btn.af-active {
+.af-control-btn.af-favorite-toggle-btn.af-active {
   color: var(--af-error-ink);
 }
 
