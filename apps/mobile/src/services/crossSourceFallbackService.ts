@@ -22,17 +22,17 @@ import { throwIfAborted } from "@/utils/cancellation";
 const variantCache = new BoundedMap<string, MusicInfo[]>(128);
 
 /**
- * 为网易云曲目寻找同名的 QQ 音乐版本，按匹配可信度返回候选列表（最优在前）。
+ * 跨平台同名曲兜底搜索（wy ↔ tx 双向）。
  *
- * 只处理 wy → tx 这一个方向：反向（tx 播不了去网易云找）会与「用户明确选了 QQ 音乐
- * 曲目却播网易云版本」的元数据错位问题冲突，且网易云侧本就有官方兜底链路。
- *
- * @returns 通过三重校验的 tx 候选，无匹配时为空数组
+ * - wy 播不了时去 tx 搜同名曲；
+ * - tx 播不了（如无 tx 音源或酷我/酷狗隐藏兜底也失败）时去 wy 搜同名曲，
+ *   可复用网易云内置网关 / 官方直连 / 网易云自定义源。
  */
-export async function findTxVariants(song: MusicInfo, signal?: AbortSignal): Promise<MusicInfo[]> {
+export async function findCrossSourceVariants(song: MusicInfo, signal?: AbortSignal): Promise<MusicInfo[]> {
   throwIfAborted(signal);
-  if (song.source !== "wy") return [];
-  const key = buildSongKey(song);
+  const targetSource = song.source === "wy" ? "tx" : song.source === "tx" ? "wy" : null;
+  if (!targetSource) return [];
+  const key = `${buildSongKey(song)}->${targetSource}`;
   const cached = variantCache.get(key);
   if (cached !== undefined) return cached;
   if (!song.name.trim()) return [];
@@ -42,7 +42,7 @@ export async function findTxVariants(song: MusicInfo, signal?: AbortSignal): Pro
 
   let results: MusicInfo[] = [];
   try {
-    results = await searchSongs("tx", keyword, 1, signal);
+    results = await searchSongs(targetSource, keyword, 1, signal);
   } catch {
     throwIfAborted(signal);
     // 搜索失败不缓存：网络抖动导致的失败不该让整次会话都放弃降级
@@ -50,11 +50,17 @@ export async function findTxVariants(song: MusicInfo, signal?: AbortSignal): Pro
   }
   throwIfAborted(signal);
 
-  const matched = matchVariantCandidates(song, results, "tx");
+  const matched = matchVariantCandidates(song, results, targetSource);
 
   // 命中结果落缓存；未命中同样缓存空数组，避免每次失败都重打接口（同会话内结果稳定）
   variantCache.set(key, matched);
   return matched;
+}
+
+/** 兼容旧调用：为网易云曲目寻找同名的 QQ 音乐版本。 */
+export async function findTxVariants(song: MusicInfo, signal?: AbortSignal): Promise<MusicInfo[]> {
+  if (song.source !== "wy") return [];
+  return findCrossSourceVariants(song, signal);
 }
 
 /** 清除匹配缓存（音源脚本集合变更后调用，强制下次重新匹配）。 */
@@ -68,7 +74,11 @@ export function clearCrossSourceVariantCache(): void {
  * 区分「没找到 QQ 音乐版本」和「找到了但解析失败」：后者绝大多数是没导入 tx 音源脚本，
  * 直接说清楚比抛一句笼统的解析失败有用得多。
  */
-export function describeCrossSourceFailure(candidates: MusicInfo[]): string {
+export function describeCrossSourceFailure(candidates: MusicInfo[], source: string = "wy"): string {
+  if (source === "tx") {
+    if (candidates.length === 0) return "QQ 音乐无法播放，且网易云未找到同名歌曲";
+    return "QQ 音乐无法播放，网易云找到同名歌曲但无法解析播放地址";
+  }
   if (candidates.length === 0) return "网易云无版权，且 QQ 音乐未找到同名歌曲";
   return "网易云无版权，QQ 音乐找到同名歌曲但无法解析播放地址（请检查是否已导入可用的 QQ 音源脚本）";
 }

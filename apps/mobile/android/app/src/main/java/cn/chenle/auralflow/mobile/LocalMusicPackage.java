@@ -30,6 +30,7 @@ public class LocalMusicPackage implements ReactPackage {
     modules.add(new ApkInstallerModule(reactContext));
     modules.add(new OrientationModule(reactContext));
     modules.add(new BatteryOptimizationModule(reactContext));
+    modules.add(new LxJsEngineModule(reactContext));
     return modules;
   }
 

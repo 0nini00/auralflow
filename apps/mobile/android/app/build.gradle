@@ -242,6 +242,9 @@ dependencies {
 
     // 云盘直传：流式请求体、进度回调与取消（RN 自带版本不保证在编译类路径上）
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // 自定义音源独立 V8 沙箱引擎（不绑定 WebView 渲染线程，避免 Android 后台/锁屏节流）
+    implementation("androidx.javascriptengine:javascriptengine:1.0.0")
 }
 
 // 按 ABI 拆分的 APK 全部复制到稳定外部路径（apk-alt），保留各架构文件名。

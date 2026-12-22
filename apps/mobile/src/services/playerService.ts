@@ -20,7 +20,7 @@ import { applySwitchStepRequest, finishSwitchStep } from "@lx/core";
 import { usePlaybackSettingsStore } from "@/stores/playbackSettingsStore";
 import { useVariantPinStore } from "@/stores/variantPinStore";
 import { buildPlaybackPrefetchKey, isPlaybackPrefetchKeyForSong } from "@/services/playbackPrefetchModel";
-import { describeCrossSourceFailure, findTxVariants } from "@/services/crossSourceFallbackService";
+import { describeCrossSourceFailure, findCrossSourceVariants, findTxVariants } from "@/services/crossSourceFallbackService";
 import { resolveHiddenFromGroups, startHiddenSearch, type HiddenCandidateGroup, type HiddenFallbackResult } from "./hiddenFallbackService";
 import { beginPlaybackRequest, getCurrentPlaybackRequestId, getPlaybackSeekRevision, isCurrentPlaybackRequest } from "./playbackRequest";
 import { getSwitchStepSession, resetSwitchStepSession, type SwitchStepSession } from "./switchStepSession";
@@ -838,14 +838,11 @@ async function resolveCrossSourceSubstitute(
   signal?: AbortSignal,
   attempt?: PlaybackAttemptContext,
 ): Promise<ResolvedSongPlayback> {
-  // 仅接手网易云源：反向降级与「用户明确选了 QQ 曲目」的预期冲突，且网易云侧已有官方兜底。
-  //
-  // 云盘曲（wyCloud）明确排除：那是账号私有的上传文件，QQ 侧的同名曲是另一份录音，
-  // 替过去等于播错歌；未匹配到在线曲目的上传（实测占 75%）靠歌名/歌手匹配尤其不可靠。
-  // 云盘解析失败就如实失败，让用户看到「登录过期 / 文件不可用」而不是悄悄换一首歌。
-  if (song.source !== "wy" || song.wyCloud === true) throw new Error(primaryMessage);
+  // 支持 wy ↔ tx 双向跨源兜底；云盘曲（wyCloud）明确排除，避免私有上传文件被替换成错误录音。
+  if ((song.source !== "wy" && song.source !== "tx") || song.wyCloud === true) throw new Error(primaryMessage);
 
-  const candidates = await findTxVariants(song, signal);
+  const findVariants = typeof findCrossSourceVariants === "function" ? findCrossSourceVariants : findTxVariants;
+  const candidates = await findVariants(song, signal);
   throwIfAborted(signal);
   // 搜索期间用户可能已改点其它歌曲，结果作废
   if (!isCurrentPlaybackRequest(intent)) throw new Error(primaryMessage);
@@ -870,7 +867,7 @@ async function resolveCrossSourceSubstitute(
     if (!isCurrentPlaybackRequest(intent)) throw new Error(primaryMessage);
     return resolved;
   }
-  throw new Error(`${primaryMessage}（${describeCrossSourceFailure(candidates)}）`);
+  throw new Error(`${primaryMessage}（${describeCrossSourceFailure(candidates, song.source)}）`);
 }
 
 function rejectPlaybackResult(attempt: ActivePlaybackAttempt, resolved: ResolvedSongPlayback): void {

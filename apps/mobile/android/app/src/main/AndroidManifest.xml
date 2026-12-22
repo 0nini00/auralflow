@@ -1,4 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- androidx.javascriptengine 声明 minSdk 26；LxJsEngineModule 仅在 API 26+ 调用并在低版本自动回退 WebView -->
+    <uses-sdk tools:overrideLibrary="androidx.javascriptengine" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />

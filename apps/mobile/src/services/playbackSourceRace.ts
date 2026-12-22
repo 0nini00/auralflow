@@ -43,6 +43,26 @@ export interface CustomSourceResolution {
 /** 补齐 txMeta 的等待上限：详情接口通常 <1s，但不能让它吃掉整个竞速预算。 */
 const TX_META_HYDRATE_TIMEOUT_MS = 1_500;
 
+/** 移动端探活快切上限：正常流 100~400ms 即返首字节，超过 1.2s 不再阻塞起播，判无结论放行给播放器。 */
+const MOBILE_PROBE_FAST_TIMEOUT_MS = 1_200;
+
+/** 已启用自定义源的非会员场景，免费网关先行窗口从 2.5s 压缩到 600ms：秒回仍零唤醒，慢网关不再白等 2.5s。 */
+const MOBILE_PRIMARY_BUDGET_WITH_CUSTOM_MS = 600;
+
+function hasEnabledCustomSourceForPlatform(platform: string): boolean {
+  try {
+    const sources = useCustomSourceStore?.getState?.()?.sources;
+    if (!Array.isArray(sources)) return false;
+    return sources.some((source) => {
+      if (!source?.enabled) return false;
+      const info = source.sources?.[platform];
+      return !info || !Array.isArray(info.actions) || info.actions.includes("musicUrl");
+    });
+  } catch {
+    return false;
+  }
+}
+
 /** 候选先检查死链与试听，再按已验证/无结论进入竞速。 */
 export async function verifyPlaybackCandidate(
   url: string,
@@ -53,7 +73,7 @@ export async function verifyPlaybackCandidate(
   attempt?: PlaybackAttemptContext,
 ): Promise<{ probe: StreamProbeResult; assessment: PlaybackCandidateAssessment }> {
   if (attempt?.excludedUrls.has(url)) throw new Error("该播放地址已被拒绝");
-  const budget = Math.min(CANDIDATE_PROBE_TIMEOUT_MS, getChildPlaybackDeadline(deadlineAt) - Date.now());
+  const budget = Math.min(CANDIDATE_PROBE_TIMEOUT_MS, MOBILE_PROBE_FAST_TIMEOUT_MS, getChildPlaybackDeadline(deadlineAt) - Date.now());
   if (budget <= 0) throw new Error("播放候选检查预算耗尽");
   const probe = await waitWithSignal(withBudget(probeStreamUrl(url, buildStreamHeaders(music.source), budget, signal), budget), signal)
     ?? { ok: false, definitive: false, reason: "候选探活超时" };
@@ -277,9 +297,15 @@ export async function raceQualityTier(
     );
   })();
 
-  // 懒切(对齐桌面端 playbackResolver):主源先行 2.5s,达标即定稿,自定义源零唤醒
   const remainingRaceBudget = () => Math.max(0, deadlineAt - Date.now() - CUSTOM_SOURCE_PROBE_RESERVE_MS);
-  const primaryHit = await waitWithSignal(withBudget(primaryAttempt, Math.min(PRIMARY_BUDGET_MS, remainingRaceBudget())), signal);
+  const hasCustomSource = !preferOfficial && hasEnabledCustomSourceForPlatform(song.source);
+  const primaryBudgetMs = hasCustomSource
+    ? Math.min(PRIMARY_BUDGET_MS, MOBILE_PRIMARY_BUDGET_WITH_CUSTOM_MS)
+    : PRIMARY_BUDGET_MS;
+
+  // 会员直连（preferOfficial）或未配置自定义源时，主源先行 2.5s，达标即定稿；
+  // 已启用自定义源的非会员场景压缩免费网关先行窗口到 600ms，秒回零唤醒，慢网关快速切入自定义源。
+  const primaryHit = await waitWithSignal(withBudget(primaryAttempt, Math.min(primaryBudgetMs, remainingRaceBudget())), signal);
   if (primaryHit?.assessment.status === "verified" && primaryHit.quality === normalizePlaybackQuality(qualities[0])) {
     return primaryHit;
   }
