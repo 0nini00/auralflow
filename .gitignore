@@ -87,3 +87,8 @@ release/
 
 # 鏈湴鑷畾涔夐煶婧愯剼鏈紙鎸夐渶鍦ㄥ簲鐢ㄥ唴瀵煎叆锛屼笉闅忎富浠撳簱鍏ュ簱锛屾湰鍦版枃浠朵繚鐣欙級
 custom-sources/
+
+# AI 工具本地目录
+.alma/
+.config/
+.superpowers/
