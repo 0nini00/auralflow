@@ -152,7 +152,9 @@ async function raceQualityTierLazy(
   );
   const raceDeadlineAt = (request.deadlineAt ?? Date.now() + PLAYBACK_RESOLVE_TOTAL_BUDGET_MS) - CUSTOM_SOURCE_PROBE_RESERVE_MS;
   const remainingRaceBudget = () => Math.max(0, raceDeadlineAt - Date.now());
-  const primaryHit = await waitWithSignal(resolveWithBudget(primaryAttempt, Math.min(PRIMARY_BUDGET_MS, remainingRaceBudget())), request.signal);
+  // 已启用自定义源时压缩主源先行窗口至 600ms（与移动端一致）：秒回仍零唤醒，慢网关快速拉起自定义源。
+  const effectivePrimaryBudgetMs = operation?.isActive() ? Math.min(PRIMARY_BUDGET_MS, 600) : PRIMARY_BUDGET_MS;
+  const primaryHit = await waitWithSignal(resolveWithBudget(primaryAttempt, Math.min(effectivePrimaryBudgetMs, remainingRaceBudget())), request.signal);
   throwIfAborted(request.signal);
   if (primaryHit && isVerifiedCandidate(primaryHit) && getPlaybackQualityRank(primaryHit.quality) >= targetRank) {
     return primaryHit;

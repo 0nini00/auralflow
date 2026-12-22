@@ -10,8 +10,8 @@ import { outboundRequest } from "@/services/outboundHttp";
 import { throwIfAborted } from './cancellation';
 import { parseContentRangeTotal } from "@lx/core";
 
-/** 探活超时：与移动端一致，5s 内无响应即判死。 */
-export const PROBE_TIMEOUT_MS = 5_000;
+/** 探活超时：桌面端压缩至 1.5s，正常流快速放行，慢代理不再拖慢首帧起播。 */
+export const PROBE_TIMEOUT_MS = 1_500;
 
 export type StreamProbeResult =
   | { ok: true; totalBytes?: number }

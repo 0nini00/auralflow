@@ -310,9 +310,18 @@ export function createPlay(set: PlayerSet, get: PlayerGet): PlayerStore["play"] 
         // 替过去等于播错歌；未匹配到在线曲目的上传（实测占 75%）靠歌名/歌手匹配尤其不可靠。
         // 解析失败就如实报错（通常是登录过期或文件不可用），不悄悄换一首歌。
         // 与移动端 playerService.resolveCrossSourceSubstitute 的判定保持一致。
-        if (music.source === "wy" && music.wyCloud !== true) {
+        const fallbackTarget =
+          music.wyCloud === true
+            ? null
+            : music.source === "wy"
+              ? "tx"
+              : music.source === "tx"
+                ? "wy"
+                : null;
+        if (fallbackTarget) {
+          const targetLabel = fallbackTarget === "tx" ? "QQ 音乐" : "网易云音乐";
           try {
-            debugLog(`[fallback] 网易云曲目解析失败，尝试自动跨源降级 QQ 音乐: ${music.name}`);
+            debugLog(`[fallback] ${music.source} 曲目解析失败，尝试自动跨源降级 ${targetLabel}: ${music.name}`);
             const candidates = await findTxVariants(music, signal);
             if (!isActivePlayRequest(requestId)) return;
 
@@ -324,20 +333,16 @@ export function createPlay(set: PlayerSet, get: PlayerGet): PlayerStore["play"] 
                 if (fallbackResolved?.url) {
                   await playResolved(fallbackResolved);
                   if (!isActivePlayRequest(requestId)) return;
-                  // 降级换曲后队列必须指向降级后的曲目：queue[currentIndex] 若仍是
-                  // 原曲，持久化会话保存的是「解析不出来的死曲」，重启后整条会话卡死。
-                  // 只替换「当前曲确实是这首」的槽位：从搜索结果等处直接播放、队列
-                  // 当前项是另一首歌时，不能把无关的队列项换成降级曲。
                   const { queue, currentIndex } = get();
                   const currentItem = currentIndex >= 0 ? queue[currentIndex] : undefined;
                   const queueReplaced = currentItem && buildSongKey(currentItem) === buildSongKey(music)
                     ? queue.map((item, index) => (index === currentIndex ? fallbackResolved.music : item))
                     : queue;
                   set({ current: fallbackResolved.music, queue: queueReplaced });
-                  get().notifyPlaybackNotice("已切换 QQ 音乐源");
+                  get().notifyPlaybackNotice(fallbackTarget === "tx" ? "已切换 QQ 音乐源" : "已切换网易云音乐源");
                   useHistoryStore.getState().add(fallbackResolved.music);
                   void preloadNext(get).catch(() => undefined);
-                  debugLog(`[fallback] 跨源降级成功: ${music.name} -> QQ音乐: ${candidate.name} (${candidate.id})`);
+                  debugLog(`[fallback] 跨源降级成功: ${music.name} -> ${targetLabel}: ${candidate.name} (${candidate.id})`);
                   return;
                 }
               } catch {
@@ -345,15 +350,13 @@ export function createPlay(set: PlayerSet, get: PlayerGet): PlayerStore["play"] 
               }
             }
 
-            const reason = describeCrossSourceFailure(candidates);
+            const reason = describeCrossSourceFailure(candidates, fallbackTarget);
             failPlayback(`${e instanceof Error ? e.message : String(e)}（${reason}）`);
             return;
           } catch (fallbackErr) {
-            // 降级自身出错（典型：QQ 搜索请求失败）要和原始错误一起给用户，
-            // 否则只剩一句网易云的报错，看不出自动换源其实没跑成。
             const fallbackMessage = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
             debugLog(`[fallback] 跨源降级过程异常: ${fallbackMessage}`);
-            failPlayback(`${e instanceof Error ? e.message : String(e)}（自动切换 QQ 音乐失败：${fallbackMessage}）`);
+            failPlayback(`${e instanceof Error ? e.message : String(e)}（自动切换 ${targetLabel}失败：${fallbackMessage}）`);
             return;
           }
         }

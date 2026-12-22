@@ -15,7 +15,8 @@ export async function assessResolvedCandidate(
   if (request.excludedUrls?.has(resolved.url)) throw new Error('播放地址已被本次播放拒绝');
   if (resolved.assessment?.status === 'rejected') throw new Error(`候选地址不可用(${resolved.assessment.reason})`);
   if (resolved.assessment) return { ...resolved, candidateId };
-  const budget = Math.min(CANDIDATE_PROBE_TIMEOUT_MS, (request.deadlineAt ?? Infinity) - Date.now());
+  const desktopProbeCapMs = 1_200;
+  const budget = Math.min(CANDIDATE_PROBE_TIMEOUT_MS, desktopProbeCapMs, (request.deadlineAt ?? Infinity) - Date.now());
   if (budget <= 0) throw new Error('候选验证预算耗尽');
   const probe = await waitWithSignal(probeStreamUrl(
     resolved.url,
