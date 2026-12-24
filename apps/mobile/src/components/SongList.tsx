@@ -17,6 +17,8 @@ import { usePlayerStore } from "@/stores/playerStore";
 import { queueSongToPlayNext } from "@/services/playerService";
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
 import { shareMusic } from "@/services/shareMusicService";
+import { logger } from "@/services/logger";
+import { getCachedWySongMvId, resolveWySongMvId } from "@/services/wyMvService";
 import { showToast } from "@/components/ui/Toast";
 import { hapticLight } from "@/services/hapticService";
 import {
@@ -146,6 +148,10 @@ export function SongList({
   const [variantPickerSong, setVariantPickerSong] = useState<MusicInfo | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<ActionMenuAnchor | null>(null);
   const [menuVisible, setMenuVisible] = useState(false);
+  const [resolvedMvEntry, setResolvedMvEntry] = useState<{
+    songId: string;
+    mvId: string | null;
+  } | null>(null);
   const [addToPlaylistVisible, setAddToPlaylistVisible] = useState(false);
   const [qualityModalVisible, setQualityModalVisible] = useState(false);
   const [pendingQuality, setPendingQuality] = useState<DownloadQuality | null>(null);
@@ -307,6 +313,43 @@ export function SongList({
     flatListRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
   }, [hasListHeader, headerHeight]);
 
+  // 打开单曲更多菜单时，若网易云旧曲目缺少 mvId 则静默补查一次并缓存。
+  const menuSong = menuVisible ? actionSong : null;
+  const menuSongSource = menuSong?.source;
+  const menuSongId = menuSong?.id;
+  const menuSongMvId = menuSong?.mvId;
+  useEffect(() => {
+    if (!menuSong || menuSongSource !== "wy" || !menuSongId) return;
+    const cached = getCachedWySongMvId({
+      source: menuSongSource,
+      id: menuSongId,
+      mvId: menuSongMvId,
+    });
+    if (cached !== undefined) {
+      setResolvedMvEntry(cached ? { songId: menuSongId, mvId: cached } : null);
+      return;
+    }
+    let cancelled = false;
+    void resolveWySongMvId({
+      source: menuSongSource,
+      id: menuSongId,
+      mvId: menuSongMvId,
+    })
+      .then((mvId) => {
+        if (!cancelled) {
+          setResolvedMvEntry({ songId: menuSongId, mvId });
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          logger.warn("[SongList] 补查网易云歌曲 MV ID 失败", error);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [menuSong, menuSongSource, menuSongId, menuSongMvId]);
+
   // legacy（嵌 ScrollView）路径的空态提前返回；virtualized 路径的空态由
   // ListEmptyComponent 呈现，保证详情页头部（ListHeaderComponent）在空态下仍可见
   // （virtualized 的 useRef/useCallback 钩子必须全部在此早退之前执行，避免 hook 顺序违规）
@@ -372,14 +415,20 @@ export function SongList({
         disabled: status === "completed",
       });
     }
-    const mvId = song.source === "wy" ? song.mvId : undefined;
+    const knownMvId = getCachedWySongMvId(song);
+    const mvId =
+      knownMvId ??
+      (resolvedMvEntry && song.source === "wy" && resolvedMvEntry.songId === song.id
+        ? resolvedMvEntry.mvId
+        : null) ??
+      undefined;
     if (mvId) {
       items.push({
         label: "播放 MV",
         icon: "mv",
         onPress: () => {
           if (onPlayMv) {
-            onPlayMv(song);
+            onPlayMv(song.mvId ? song : { ...song, mvId });
             return;
           }
           openMvPlayerScreen({

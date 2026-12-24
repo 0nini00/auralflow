@@ -6,9 +6,11 @@ import { removeQueueItem } from "@/services/queueEditing";
 import { useUiStore } from "@/stores/uiStore";
 import { useLyrics } from "@/hooks/useLyrics";
 import { useLyricAutoScroll } from "@/hooks/useLyricAutoScroll";
+import { useSongMvId } from "@/hooks/useSongMvId";
 import { coverSrc, NP_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE } from "@/utils/imageReferrerPolicy";
 import { DownloadQualityButton } from "@/components/DownloadQualityButton";
 import { SongAddMenuButton } from "@/components/SongAddMenuButton";
+import { SongContextMenu, useSongContextMenu } from "@/components/SongContextMenu";
 import { SongCommentsModal } from "@/components/SongCommentsModal";
 import { SimilarSongsModal } from "@/components/SimilarSongsModal";
 import { MvPlayerModal } from "@/components/MvPlayerModal";
@@ -28,6 +30,8 @@ export function NowPlayingPanel() {
   const [communityModal, setCommunityModal] = useState<"comments" | "similar" | "mv" | null>(null);
   const current = usePlayerStore((s) => s.current);
   const queueLength = usePlayerStore((s) => s.queue.length);
+  const currentMvId = useSongMvId(current);
+  const mvSong = current && currentMvId ? { ...current, mvId: currentMvId } : current;
 
   const coverUrl = current ? coverSrc(current.img || current.picUrl || "", NP_COVER_CSS_SIZE) : "";
 
@@ -97,15 +101,17 @@ export function NowPlayingPanel() {
                 >
                   <Sparkles size={15} strokeWidth={1.8} aria-hidden="true" />
                 </button>
-                <button
-                  type="button"
-                  className="af-icon-btn af-icon-btn-sm"
-                  aria-label="播放 MV"
-                  title="播放 MV"
-                  onClick={() => setCommunityModal("mv")}
-                >
-                  <Film size={15} strokeWidth={1.8} aria-hidden="true" />
-                </button>
+                {currentMvId && (
+                  <button
+                    type="button"
+                    className="af-icon-btn af-icon-btn-sm"
+                    aria-label="播放 MV"
+                    title="播放 MV"
+                    onClick={() => setCommunityModal("mv")}
+                  >
+                    <Film size={15} strokeWidth={1.8} aria-hidden="true" />
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -130,7 +136,7 @@ export function NowPlayingPanel() {
       />
       <MvPlayerModal
         open={communityModal === "mv"}
-        song={current}
+        song={mvSong}
         onClose={() => setCommunityModal(null)}
       />
     </aside>
@@ -141,6 +147,7 @@ function QueueList() {
   const queue = usePlayerStore((s) => s.queue);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   const playByIndex = usePlayerStore((s) => s.playByIndex);
+  const { menuState: contextMenu, openContextMenu, closeContextMenu } = useSongContextMenu();
 
   const upcoming = queue.length - currentIndex - 1;
 
@@ -164,6 +171,7 @@ function QueueList() {
             key={`${song.source}:${song.id}:${index}`}
             className={`af-np-row ${active ? "af-active" : ""}`}
             onDoubleClick={() => playByIndex(index)}
+            onContextMenu={(event) => openContextMenu(event, { song })}
             onDragOver={event => event.preventDefault()}
             onDrop={event => { event.preventDefault(); dropQueueItem(index); }}
           >
@@ -200,6 +208,7 @@ function QueueList() {
           </div>
         );
       }} />
+      <SongContextMenu state={contextMenu} onClose={closeContextMenu} />
     </div>
   );
 }

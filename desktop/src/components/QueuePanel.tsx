@@ -1,4 +1,6 @@
 import { X } from 'lucide-react';
+import type { MusicInfo } from '@lx/core';
+import { SongContextMenu, useSongContextMenu } from './SongContextMenu';
 import { VirtualList } from './VirtualList';
 import type { ReactNode } from 'react';
 
@@ -8,6 +10,18 @@ export interface QueuePanelTrack {
   source: string;
   name: string;
   singer?: string;
+}
+
+function toQueueSong(track: QueuePanelTrack): MusicInfo {
+  const existing = track as Partial<MusicInfo>;
+  return {
+    ...existing,
+    id: String(track.id),
+    source: track.source as MusicInfo['source'],
+    name: track.name,
+    singer: track.singer ?? existing.singer ?? '',
+    albumName: existing.albumName ?? '',
+  };
 }
 
 /**
@@ -46,6 +60,8 @@ export interface QueuePanelProps {
 
 /** 当前播放队列面板：沉浸式播放页与底部迷你栏共用，差异全在 id 与 classes 上 */
 export function QueuePanel({ tracks, currentIndex, play, remove, classes, id, onClose, tools, renderMove, onDropItem }: QueuePanelProps) {
+  const { menuState: contextMenu, openContextMenu, closeContextMenu } = useSongContextMenu();
+
   return (
     <div id={id} className={classes.panel} role="dialog" aria-label="当前播放队列">
       <div className={classes.header}><strong>播放列表</strong><span>{tracks.length} 首</span></div>
@@ -58,6 +74,7 @@ export function QueuePanel({ tracks, currentIndex, play, remove, classes, id, on
           renderItem={(track, index) => (
           <div
             className={`${classes.item}${index === currentIndex ? ` ${classes.playing}` : ''}`}
+            onContextMenu={(event) => openContextMenu(event, { song: toQueueSong(track) })}
             onDragOver={event => event.preventDefault()}
             onDrop={event => { event.preventDefault(); onDropItem?.(index); }}>
             {/* 播放与移除是兄弟原生按钮，不做嵌套交互容器，键盘 Tab 才不会被整行吞掉 */}
@@ -72,6 +89,7 @@ export function QueuePanel({ tracks, currentIndex, play, remove, classes, id, on
               aria-label={`从播放列表移除 ${track.name}`} data-tooltip="从播放列表移除" data-tooltip-placement="top-end"><X size={15} /></button>
           </div>
         )} />}
+      <SongContextMenu state={contextMenu} onClose={closeContextMenu} />
     </div>
   );
 }

@@ -328,7 +328,7 @@ export function DownloadsView() {
         <div className="af-empty-state af-download-empty">
           <Download size={40} />
           <p>还没有下载任务</p>
-          <span>在歌曲行末的下载按钮里选择音质；下载完成的歌曲会出现在这里，可离线播放。</span>
+          <span>右键点击任意歌曲选择「下载」挑选音质（或在正在播放右栏点击下载）；下载完成的歌曲会出现在这里，可离线播放。</span>
           <div className="af-empty-state-action">
             <button type="button" className="af-btn-primary" onClick={() => navigate('/search')}>去搜索音乐</button>
           </div>
@@ -361,8 +361,8 @@ export function DownloadsView() {
         .af-downloads-view {
           container: downloads / inline-size;
           padding: 32px 0;
-          max-width: 1180px;
-          margin: 0 auto;
+          max-width: var(--af-content-max);
+          margin: 0;
         }
 
         .af-downloads-header {

@@ -40,7 +40,7 @@ it('默认三列且更多收纳收藏、倍速、分享，中心只有音量与 
   expect(renderer.root.findAllByProps({ 'aria-label': '复制歌曲链接' })).toHaveLength(0);
   click('更多');
   expect(button('收藏歌单插槽')).toBeDefined();
-  expect(button('播放速度')).toBeDefined();
+  expect(button('播放速度：1x')).toBeDefined();
   click('复制歌曲链接'); expect(props.actions.share).toHaveBeenCalledOnce();
 });
 
@@ -119,7 +119,11 @@ it('全部基础播放动作与倍速由 props 派发，歌词设置等待时不
     expect(props.actions[action]).toHaveBeenCalledOnce();
   }
   click('更多');
-  act(() => button('播放速度').props.onChange({ target: { value: '1.5' } }));
+  click('播放速度：1x');
+  const rateOption = renderer.root.findAllByProps({ role: 'menuitemradio' })
+    .find((node) => node.findAllByType('span').some((s) => s.children.join('') === '1.5x'))!;
+  expect(rateOption).toBeDefined();
+  act(() => rateOption.props.onClick());
   expect(props.actions.setPlaybackRate).toHaveBeenCalledWith(1.5);
   click('歌词工具');
   click('译文'); expect(props.lyrics.onToggle).toHaveBeenCalledWith('translation');
@@ -133,9 +137,9 @@ it('更多操作是三条一致的菜单行：收藏插槽、倍速、分享', (
   const grid = renderer.root.findByProps({ className: 'af-immersive-more-grid' });
   expect(grid.children).toHaveLength(3);
   expect(grid.findAllByProps({ className: 'af-immersive-add-action' })).toHaveLength(0);
-  const select = button('播放速度');
-  expect(select.type).toBe('select');
-  expect(select.parent?.findAllByType('svg').length).toBe(1);
+  const speedTrigger = button('播放速度：1x');
+  expect(speedTrigger.type).toBe('button');
+  expect(speedTrigger.props['aria-haspopup']).toBe('menu');
   const share = button('复制歌曲链接');
   expect(share.findAllByType('span').map(node => node.children.join(''))).toContain('复制歌曲链接');
 });

@@ -4,6 +4,7 @@ import { useInterpolatedPlaybackProgress } from '@/hooks/useInterpolatedPlayback
 import { useScrubSeek } from '@/hooks/useScrubSeek';
 import { Ellipsis, Gauge, ListMusic, Pause, Play, Repeat, Repeat1, Share2, Shuffle, SkipBack, SkipForward, Languages, Volume2, VolumeX } from 'lucide-react';
 import { IMMERSIVE_QUEUE_CLASSES, QueuePanel } from '@/components/QueuePanel';
+import { Select } from '@/components/ui/Select';
 import { formatTime } from '@/utils/formatTime';
 
 type Panel = 'more' | 'lyrics' | 'queue';
@@ -193,11 +194,17 @@ export const ImmersivePlayerControls = forwardRef<ImmersivePlayerControlsHandle,
                 <div id="af-immersive-more-panel" className="af-immersive-popover af-immersive-more-panel" role="dialog" aria-label="更多播放操作">
                   <div className="af-immersive-more-grid">
                     {children}
-                    <label className="af-immersive-more-speed"><Gauge size={18} aria-hidden="true" /><span>播放速度</span>
-                      <select aria-label="播放速度" value={playback.playbackRate} onChange={event => actions.setPlaybackRate(Number(event.target.value))}>
-                        {PLAYBACK_RATES.map(rate => <option key={rate} value={rate}>{rate}x</option>)}
-                      </select>
-                    </label>
+                    <div className="af-immersive-more-speed">
+                      <Gauge size={18} aria-hidden="true" />
+                      <span>播放速度</span>
+                      <Select
+                        label="播放速度"
+                        triggerClassName="af-immersive-more-select"
+                        options={PLAYBACK_RATES.map((rate) => ({ value: String(rate), label: `${rate}x` }))}
+                        value={String(playback.playbackRate)}
+                        onChange={(value) => actions.setPlaybackRate(Number(value))}
+                      />
+                    </div>
                     <button type="button" className="af-immersive-more-action" aria-label="复制歌曲链接"
                       onClick={() => { actions.share(); dismissPanel(); }}><Share2 size={18} /><span>复制歌曲链接</span></button>
                   </div>

@@ -52,6 +52,8 @@ import {
   type ImmersiveFlyRect,
 } from "@/screens/immersive/immersiveFlySource";
 import { resolveImmersiveCoverLayout, resolveImmersiveLayout } from "@/services/immersiveLayoutModel";
+import { logger } from "@/services/logger";
+import { getCachedWySongMvId, resolveWySongMvId } from "@/services/wyMvService";
 import { useLyricSettingsStore } from "@/stores/lyricSettingsStore";
 import { openMvPlayerScreen, openSimilarSongsScreen } from "@/navigation/navigationRef";
 import { sheet } from "@/theme/sheetTokens";
@@ -469,11 +471,58 @@ export function ImmersiveLyricsScreen({ visible, onClose }: ImmersiveLyricsScree
     setTargetRect({ ...rect, radius: coverSpin ? rect.height / 2 : 8 });
   }, [coverSpin]);
 
+  // 网易云历史收藏/本地歌单中的旧曲目可能缺少 mvId，在沉浸页激活时静默补查一次并缓存。
+  const [resolvedMvEntry, setResolvedMvEntry] = React.useState<{
+    songId: string;
+    mvId: string | null;
+  } | null>(null);
+  const currentSongSource = currentSong?.source;
+  const currentSongId = currentSong?.id;
+  const currentSongMvId = currentSong?.mvId;
+
+  React.useEffect(() => {
+    if (!active || currentSongSource !== "wy" || !currentSongId) return;
+    const cached = getCachedWySongMvId({
+      source: currentSongSource,
+      id: currentSongId,
+      mvId: currentSongMvId,
+    });
+    if (cached !== undefined) {
+      setResolvedMvEntry(cached ? { songId: currentSongId, mvId: cached } : null);
+      return;
+    }
+    let cancelled = false;
+    void resolveWySongMvId({
+      source: currentSongSource,
+      id: currentSongId,
+      mvId: currentSongMvId,
+    })
+      .then((mvId) => {
+        if (!cancelled) {
+          setResolvedMvEntry({ songId: currentSongId, mvId });
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          logger.warn("[ImmersiveLyricsScreen] 补查网易云歌曲 MV ID 失败", error);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active, currentSongSource, currentSongId, currentSongMvId]);
+
   if (!currentSong) {
     return null;
   }
 
-  const currentMvId = currentSong.source === "wy" ? currentSong.mvId : undefined;
+  const knownMvId = getCachedWySongMvId(currentSong);
+  const currentMvId =
+    knownMvId ??
+    (resolvedMvEntry && currentSong.source === "wy" && resolvedMvEntry.songId === currentSong.id
+      ? resolvedMvEntry.mvId
+      : null) ??
+    undefined;
   const lyricContent = (
     <View style={styles.flexFill}>
       <LyricView

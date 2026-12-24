@@ -21,7 +21,7 @@ test("桥未就绪时消息被丢弃并记录 warn（含消息 type）", () => {
   assert.doesNotThrow(() => h.bridge.sendToWebView({ type: "dispose", rid: "rt-1" }));
   assert.equal(h.warnings.length, 1);
   assert.match(String(h.warnings[0][0]), /桥未就绪/);
-  assert.deepEqual(h.warnings[0][1], { type: "dispose" });
+  assert.equal(h.warnings[0][1]?.type, "dispose");
 });
 
 test("就绪后不再告警（正常路径零噪音）", async () => {

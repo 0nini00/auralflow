@@ -458,7 +458,7 @@ function nativeNavigationSetup(blockAt, { autoSkip = false } = {}) {
     "@/services/listenTrackerService": tracker, "./listenTrackerService": tracker,
     "./musicApi": { getLyrics: async () => [], buildStreamHeaders: () => ({}) },
     "./wyDirectProvider": {}, "./wyPlaylistService": playlistApi, "./customSourceRuntime": {}, "./hiddenFallbackService": { startHiddenSearch: async () => [], resolveHiddenFromGroups: async () => null, resolveHiddenFallback: async () => null },
-    "../stores/customSourceStore": {}, "./streamProbe": {}, "@/services/crossSourceFallbackService": {},
+    "../stores/customSourceStore": {}, "./streamProbe": {}, "@/services/crossSourceFallbackService": { findCrossSourceVariants: async () => [], findTxVariants: async () => [], describeCrossSourceFailure: () => "" },
     "@/stores/playbackSettingsStore": { usePlaybackSettingsStore: { getState: () => ({ defaultQuality: "320k", autoSkipOnPlaybackError: autoSkip }) } },
     "./cacheService": { CACHEABLE_AUDIO_SOURCES: new Set(), getCachedLyrics: async () => [], cacheCover: async () => {}, cacheLyrics: async () => {} },
     "@/services/cacheService": { deleteCachedAudioForMusic: async () => {} },

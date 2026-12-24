@@ -270,6 +270,25 @@ export function SearchScreen({
     await runSearch(keyword);
   }, [keyword, runSearch]);
 
+  // 清空搜索词时同步终止在途会话并归零搜索态，回到初始「按风格浏览」+ 搜索历史视图。
+  const handleClearSearch = useCallback(() => {
+    searchRequestSeqRef.current += 1;
+    suggestionRequestGateRef.current.invalidate();
+    sessionRef.current?.dispose();
+    sessionRef.current = null;
+    setKeyword("");
+    setSubmittedQuery("");
+    setResults(EMPTY_RESULTS);
+    setSearchStates([]);
+    setActiveTab("all");
+    setSongSourceFilter("all");
+    setLoading(false);
+    setError(null);
+    setPlaybackError(null);
+    setSuggestions([]);
+    setShowSuggestions(false);
+  }, []);
+
   // 跨源去重：同名同歌手歌曲合并为一行
   const songGroups = useMemo(() => groupSongResults(results.songs), [results.songs]);
   const songSourceCounts = useMemo(
@@ -430,7 +449,7 @@ export function SearchScreen({
           />
           {keyword.length > 0 ? (
             <Pressable
-              onPress={() => setKeyword("")}
+              onPress={handleClearSearch}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="清空搜索词"

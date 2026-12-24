@@ -3,13 +3,12 @@ import { useDiscoveryStore } from '@/stores/discoveryStore';
 import { useWyAccountStore } from '@/stores/wyAccountStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useUiStore } from '@/stores/uiStore';
-import { SongAddMenuButton } from '@/components/SongAddMenuButton';
-import { DownloadQualityButton } from '@/components/DownloadQualityButton';
+import { SongContextMenu, useSongContextMenu } from '@/components/SongContextMenu';
 import { Select } from '@/components/ui';
 import { formatDuration } from '@/lib/utils';
 import { DETAIL_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
 import { shuffleItems } from '@lx/core';
-import { Calendar, Play, Shuffle, RefreshCw, Clock, Loader2, CornerDownRight, Music2, Search, X } from 'lucide-react';
+import { Calendar, Play, Shuffle, RefreshCw, Clock, Loader2, Music2, Search, X } from 'lucide-react';
 
 import { usePlayNextAction } from "@/hooks/usePlayNextAction";
 type PendingPlayAction = 'play-all' | 'shuffle' | `track:${number}` | null;
@@ -30,6 +29,7 @@ export function DailyRecommendView() {
   const selectToday = useDiscoveryStore((s) => s.selectToday);
 
   const playNext = usePlayNextAction();
+  const { menuState: contextMenu, openContextMenu, closeContextMenu } = useSongContextMenu();
   const playQueue = usePlayerStore((s) => s.playQueue);
   const [pendingPlayAction, setPendingPlayAction] = useState<PendingPlayAction>(null);
   const [filterQuery, setFilterQuery] = useState('');
@@ -231,7 +231,6 @@ export function DailyRecommendView() {
             <div className="af-col-artist">艺术家</div>
             <div className="af-col-album">专辑</div>
             <div className="af-col-duration"><Clock size={16} /></div>
-            <div className="af-col-actions"></div>
           </div>
 
           <div className="af-song-list-body">
@@ -248,7 +247,13 @@ export function DailyRecommendView() {
                   void runPlayQueueAction(`track:${index}`, visibleDaily, index);
                 }}
                 onClick={() => runPlayQueueAction(`track:${index}`, visibleDaily, index)}
-                title="单击播放"
+                onContextMenu={(event) => {
+                  openContextMenu(event, {
+                    song: song as any,
+                    onPlayNext: () => playNext(song as any),
+                  });
+                }}
+                title="左键播放，右键更多操作"
               >
                 <div className="af-col-index">{index + 1}</div>
 
@@ -268,27 +273,6 @@ export function DailyRecommendView() {
                 <div className="af-col-artist">{song.singer}</div>
                 <div className="af-col-album">{song.albumName || '-'}</div>
                 <div className="af-col-duration">{formatDuration(song.interval || 0)}</div>
-
-                <div className="af-col-actions" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    className="af-action-btn"
-                    onClick={() => playNext(song as any)}
-                    title="下一首播放"
-                    aria-label="下一首播放"
-                  >
-                    <CornerDownRight size={14} />
-                  </button>
-                  <SongAddMenuButton
-                    song={song as any}
-                    iconSize={14}
-                    title="添加到我的喜欢或歌单"
-                  />
-                  <DownloadQualityButton
-                    song={song as any}
-                    iconSize={14}
-                    title="下载"
-                  />
-                </div>
               </div>
             ))}
           </div>
@@ -296,6 +280,7 @@ export function DailyRecommendView() {
           )}
         </div>
       )}
+      <SongContextMenu state={contextMenu} onClose={closeContextMenu} />
     </div>
   );
 }

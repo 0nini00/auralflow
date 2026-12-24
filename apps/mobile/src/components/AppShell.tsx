@@ -5,6 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { AppBackground } from "@/components/AppBackground";
 import { BackgroundPlaybackGuard } from "@/components/BackgroundPlaybackGuard";
+import { BottomInsetOwnershipContext } from "@/components/bottomInsetContext";
 import { PageHeader } from "@/components/PageHeader";
 import { PlayerBar } from "@/components/PlayerBar";
 import { ToastHost } from "@/components/ui/Toast";
@@ -150,6 +151,14 @@ export function AppShell({ children }: AppShellProps) {
   const shellState = useAppShellController();
   const hasCurrentSong = usePlayerStore((state) => Boolean(state.currentSong));
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [claimedBottomInsetCount, setClaimedBottomInsetCount] = useState(0);
+
+  const claimBottomInset = useCallback(() => {
+    setClaimedBottomInsetCount((count) => count + 1);
+    return () => {
+      setClaimedBottomInsetCount((count) => Math.max(0, count - 1));
+    };
+  }, []);
 
   useEffect(() => {
     const showSub = Keyboard.addListener("keyboardDidShow", () => setKeyboardVisible(true));
@@ -167,7 +176,17 @@ export function AppShell({ children }: AppShellProps) {
       ? ["top", "left", "right"]
       : ["left", "right"];
   const renderPlayerDock = shellState.showPlayerBar && hasCurrentSong && !keyboardVisible;
-  const needsContentBottomInset = shellState.showPlayerBar && !renderPlayerDock && !keyboardVisible;
+  const shellManagesContentBottomInset = shellState.showPlayerBar && !renderPlayerDock && !keyboardVisible;
+  // 若页内底部工具栏（如 BatchActionBar）已认领底部安全区，AppShell 不再给内容区垫底，
+  // 防止底部工具栏既重复叠加 insets.bottom 又在无歌时底边悬空。
+  const needsContentBottomInset = shellManagesContentBottomInset && claimedBottomInsetCount === 0;
+  const bottomInsetOwnership = useMemo(
+    () => ({
+      canClaimBottomInset: shellManagesContentBottomInset,
+      claimBottomInset,
+    }),
+    [shellManagesContentBottomInset, claimBottomInset],
+  );
 
   return (
     <SafeAreaView
@@ -185,9 +204,11 @@ export function AppShell({ children }: AppShellProps) {
               onGoBack={shellState.goBack}
             />
           ) : null}
-          <View style={[styles.content, needsContentBottomInset && { paddingBottom: insets.bottom }]}>
-            {children}
-          </View>
+          <BottomInsetOwnershipContext.Provider value={bottomInsetOwnership}>
+            <View style={[styles.content, needsContentBottomInset && { paddingBottom: insets.bottom }]}>
+              {children}
+            </View>
+          </BottomInsetOwnershipContext.Provider>
           {/* 底部安全区只在这里加一次：padding = 手势条 + 8px 呼吸位。
               无歌或键盘弹出时 PlayerBar 返回 null，这里一并不占位避免底部出现空白条。 */}
           {renderPlayerDock ? (

@@ -16,8 +16,10 @@ interface DownloadQualityButtonProps {
 
 export interface DownloadQualityMenuProps {
   song: MusicInfo;
-  /** 触发按钮：菜单按它的位置定位，Esc 关闭后焦点交还给它 */
+  /** 触发元素：菜单默认按它的位置定位，Esc 关闭后焦点交还给它 */
   anchor: HTMLElement;
+  /** 可选自定义定位矩形（如右键菜单坐标），优先于 anchor.getBoundingClientRect() */
+  anchorRect?: { right: number; top: number; bottom: number };
   onClose: () => void;
 }
 
@@ -36,10 +38,10 @@ const QUALITY_OPTIONS: { value: DownloadQuality; label: string }[] = [
  * 受控的音质选择菜单（portal + 按触发按钮定位 + Esc 关闭）。
  * 长列表整表共用一个实例即可，不必每行各建一份状态与 store 订阅。
  */
-export function DownloadQualityMenu({ song, anchor, onClose }: DownloadQualityMenuProps) {
+export function DownloadQualityMenu({ song, anchor, anchorRect, onClose }: DownloadQualityMenuProps) {
   const menuId = useId();
   const [position] = useState(() => getMenuPosition(
-    anchor.getBoundingClientRect(),
+    anchorRect ?? anchor.getBoundingClientRect(),
     { width: MENU_WIDTH, height: MENU_HEIGHT_ESTIMATE },
     { width: window.innerWidth, height: window.innerHeight },
   ));

@@ -47,7 +47,7 @@ export function mapWyTrackToMusicInfo(track: unknown): MusicInfo {
     quality: "320k",
     picUrl: artwork,
     img: artwork,
-    mvId: normalizeWyMvId(song?.mv),
+    mvId: normalizeWyMvId(song?.mv ?? song?.mvid ?? song?.mvId),
     gateway: {
       source: "netease",
       trackId: id,

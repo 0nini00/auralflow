@@ -9,6 +9,7 @@ import {
   type MvPlaybackSource,
   type MvResolution,
 } from "@/services/wyMvService";
+import { logger } from "@/services/logger";
 import { usePlayerStore } from "@/stores/playerStore";
 import { coverSrc, IMMERSIVE_COVER_CSS_SIZE } from "@/utils/imageReferrerPolicy";
 
@@ -18,7 +19,25 @@ interface MvPlayerModalProps {
   onClose: () => void;
 }
 
+interface ResolvedMvSource extends MvPlaybackSource {
+  requestId: number;
+  songId: string;
+}
+
 const QUALITY_OPTIONS: readonly MvResolution[] = [1080, 720, 480];
+
+function formatVideoMediaError(mediaError: MediaError | null): string {
+  switch (mediaError?.code) {
+    case 2:
+      return "MV 视频网络加载失败，请重试或切换清晰度";
+    case 3:
+      return "MV 视频解码失败，请尝试切换清晰度或重试";
+    case 4:
+      return "当前 MV 视频格式或地址不受支持，请尝试切换清晰度或重试";
+    default:
+      return "视频播放失败，请尝试切换清晰度或重试";
+  }
+}
 
 /** 会话级清晰度记忆：下次打开 MV 默认沿用上次手动选择的档位。 */
 let lastPreferredResolution: MvResolution = 1080;
@@ -33,7 +52,7 @@ export function MvPlayerModal({ open, song, onClose }: MvPlayerModalProps) {
   const titleId = useId();
 
   const [mvId, setMvId] = useState<string | null>(null);
-  const [source, setSource] = useState<MvPlaybackSource | null>(null);
+  const [source, setSource] = useState<ResolvedMvSource | null>(null);
   const [quality, setQuality] = useState<MvResolution>(lastPreferredResolution);
   const [loading, setLoading] = useState(false);
   const [noMv, setNoMv] = useState(false);
@@ -71,7 +90,8 @@ export function MvPlayerModal({ open, song, onClose }: MvPlayerModalProps) {
   const pauseMusicForMv = useCallback(() => {
     if (pausedMusicRef.current) return;
     const player = usePlayerStore.getState();
-    if (player.status === "playing") {
+    // loading 期间也必须暂停并取消在途起播，否则歌曲加载完成后会与 MV 重叠出声。
+    if (player.status === "playing" || player.status === "loading") {
       pausedMusicRef.current = true;
       player.pause();
     }
@@ -98,7 +118,7 @@ export function MvPlayerModal({ open, song, onClose }: MvPlayerModalProps) {
       const next = await fetchWyMvPlaybackSource(targetMvId, preferred, signal);
       if (requestId !== requestIdRef.current || signal.aborted) return;
       pendingSeekRef.current = seekTime != null && seekTime > 0 ? seekTime : null;
-      setSource(next);
+      setSource({ ...next, requestId, songId });
       setQuality(next.resolution);
       pauseMusicForMv();
     } catch (err) {
@@ -109,7 +129,7 @@ export function MvPlayerModal({ open, song, onClose }: MvPlayerModalProps) {
         setLoading(false);
       }
     }
-  }, [createRequestScope, pauseMusicForMv]);
+  }, [songId, createRequestScope, pauseMusicForMv]);
 
   const loadInitial = useCallback(async () => {
     if (!songId || songSource !== "wy") return;
@@ -136,7 +156,7 @@ export function MvPlayerModal({ open, song, onClose }: MvPlayerModalProps) {
       const next = await fetchWyMvPlaybackSource(resolvedMvId, lastPreferredResolution, signal);
       if (requestId !== requestIdRef.current || signal.aborted) return;
       pendingSeekRef.current = null;
-      setSource(next);
+      setSource({ ...next, requestId, songId });
       setQuality(next.resolution);
       pauseMusicForMv();
     } catch (err) {
@@ -154,6 +174,12 @@ export function MvPlayerModal({ open, song, onClose }: MvPlayerModalProps) {
   useEffect(() => {
     if (!modalActive) {
       cancelInflightRequests();
+      pendingSeekRef.current = null;
+      setSource(null);
+      setMvId(null);
+      setError("");
+      setNoMv(false);
+      setLoading(false);
       restoreMusicAfterMv();
       return;
     }
@@ -195,8 +221,13 @@ export function MvPlayerModal({ open, song, onClose }: MvPlayerModalProps) {
   const handleLoadedMetadata = () => {
     const seekTime = pendingSeekRef.current;
     pendingSeekRef.current = null;
-    if (seekTime != null && videoRef.current && Number.isFinite(seekTime)) {
-      videoRef.current.currentTime = seekTime;
+    const video = videoRef.current;
+    if (!video) return;
+    if (seekTime != null && Number.isFinite(seekTime)) {
+      video.currentTime = seekTime;
+    }
+    if (video.paused && typeof video.play === "function") {
+      void Promise.resolve(video.play()).catch(() => undefined);
     }
   };
 
@@ -225,7 +256,7 @@ export function MvPlayerModal({ open, song, onClose }: MvPlayerModalProps) {
             </p>
           </div>
           <div className="af-community-header-actions">
-            {mvId && (
+            {modalActive && mvId && (
               <div className="af-mv-quality-bar" role="group" aria-label="MV 清晰度">
                 {QUALITY_OPTIONS.map((item) => (
                   <button
@@ -254,10 +285,10 @@ export function MvPlayerModal({ open, song, onClose }: MvPlayerModalProps) {
         </div>
 
         <div className="af-mv-stage">
-          {source ? (
+          {modalActive && source && source.songId === songId ? (
             <video
               ref={videoRef}
-              key={`${source.mvId}:${source.resolution}:${source.url}`}
+              key={`${source.requestId}:${source.mvId}:${source.resolution}`}
               className="af-mv-video"
               src={source.url}
               poster={posterUrl || undefined}
@@ -266,11 +297,25 @@ export function MvPlayerModal({ open, song, onClose }: MvPlayerModalProps) {
               playsInline
               onLoadedMetadata={handleLoadedMetadata}
               onPlay={pauseMusicForMv}
-              onError={() => setError("视频播放失败，请尝试切换清晰度或重试")}
+              onError={(event) => {
+                const mediaError = event.currentTarget.error;
+                logger.warn("[MV] 桌面端视频播放失败", {
+                  mvId: source.mvId,
+                  resolution: source.resolution,
+                  code: mediaError?.code,
+                  message: mediaError?.message,
+                });
+                setError(formatVideoMediaError(mediaError));
+              }}
             />
           ) : null}
 
-          {loading ? (
+          {songSource !== "wy" ? (
+            <div className="af-mv-overlay-state">
+              <Film size={28} aria-hidden="true" />
+              <span>仅支持播放网易云歌曲的官方 MV</span>
+            </div>
+          ) : loading ? (
             <div className="af-mv-overlay-state" role="status">
               <Loader2 size={22} className="af-spin" aria-hidden="true" />
               <span>正在解析 MV 视频…</span>

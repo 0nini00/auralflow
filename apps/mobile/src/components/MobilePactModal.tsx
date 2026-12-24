@@ -17,7 +17,7 @@ export function MobilePactModal({ visible, accepting = false, onAccept }: Mobile
   const palette = getThemePalette(getResolvedTheme(mode, systemTheme), accentColor);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => {}}>
+    <Modal visible={visible} transparent statusBarTranslucent animationType="fade" onRequestClose={() => {}}>
       <View style={styles.overlay}>
         <View style={[styles.card, { backgroundColor: palette.surface }]}>
           <Text style={[styles.title, { color: palette.text }]}>使用须知</Text>

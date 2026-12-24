@@ -88,7 +88,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 6px;
-  background: color-mix(in srgb, var(--af-bg-elevated) 94%, transparent);
+  background: color-mix(in srgb, var(--af-popover-bg) 94%, transparent);
   border: 1px solid var(--af-border-secondary);
   border-radius: var(--af-radius-lg);
   box-shadow: var(--af-shadow-lg);
@@ -336,6 +336,11 @@
   cursor: pointer;
 }
 
+.af-search-result-item.af-search-song-item {
+  grid-template-columns: 40px 64px minmax(0, 1fr) minmax(56px, 96px);
+  grid-template-areas: 'index cover info duration';
+}
+
 .af-search-result-item:hover {
   background: var(--af-bg-surface-hover);
   border-color: var(--af-border-primary);
@@ -505,6 +510,11 @@
     grid-template-areas: 'cover info' 'duration actions';
     gap: 12px;
     padding: 12px;
+  }
+
+  .af-search-result-item.af-search-song-item {
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    grid-template-areas: 'cover info duration';
   }
 
   .af-search-overview-item {

@@ -63,17 +63,27 @@ describe('本地曲库分类浏览', () => {
     expect(onPlay).toHaveBeenLastCalledWith(tracks[1], [tracks[0], tracks[1]]);
   });
 
-  it('列表和网格保留编辑、移除及当前播放状态，使用曲库记录里的封面', () => {
+  it('列表和网格保留右键编辑、移除及当前播放状态，使用曲库记录里的封面', () => {
+    const clickMenu = (label: string) => {
+      const firstRow = root().findAllByProps({ className: 'af-local-track ' })[0];
+      act(() => {
+        firstRow.props.onContextMenu({ preventDefault: vi.fn(), stopPropagation: vi.fn(), clientX: 80, clientY: 100, currentTarget: {} });
+      });
+      const item = root().findAllByProps({ role: 'menuitem' })
+        .find((node) => node.findAllByType('span').some((s) => s.children.join('') === label))!;
+      expect(item).toBeDefined();
+      act(() => item.props.onClick());
+    };
     mount();
-    click('编辑 Alpha');
-    click('移除 Alpha');
+    clickMenu('编辑元数据');
+    clickMenu('从曲库移除');
     expect(onEdit).toHaveBeenCalledWith(tracks[0]);
     expect(onRemove).toHaveBeenCalledWith('a');
     expect(onPlay).not.toHaveBeenCalled();
     click('网格视图');
     expect(root().findAllByType('img').map((image) => image.props.src)).toContain('embedded.jpg');
-    click('编辑 Alpha');
-    click('移除 Alpha');
+    clickMenu('编辑元数据');
+    clickMenu('从曲库移除');
     expect(onEdit).toHaveBeenCalledTimes(2);
     expect(onRemove).toHaveBeenCalledTimes(2);
     act(() => renderer.update(<LocalLibraryBrowser {...props} currentTrack={{ id: 'a', source: 'local' }} isPlaying />));

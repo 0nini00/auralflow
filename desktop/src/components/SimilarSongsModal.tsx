@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { ListPlus, Loader2, Music2, Play, Sparkles, X } from "lucide-react";
+import { Loader2, Music2, Play, Sparkles, X } from "lucide-react";
 import type { MusicInfo } from "@lx/core";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
-import { SongAddMenuButton } from "@/components/SongAddMenuButton";
+import { SongContextMenu, useSongContextMenu } from "@/components/SongContextMenu";
 import { showToast } from "@/components/ui/Toast";
 import { fetchWySimilarSongs } from "@/services/wyCommunityService";
 import { usePlayerStore } from "@/stores/playerStore";
@@ -23,6 +23,7 @@ export function SimilarSongsModal({ open, song, onClose }: SimilarSongsModalProp
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const requestIdRef = useRef(0);
+  const { menuState: contextMenu, openContextMenu, closeContextMenu } = useSongContextMenu();
   const abortControllerRef = useRef<AbortController | null>(null);
 
   useDialogFocus({
@@ -175,6 +176,13 @@ export function SimilarSongsModal({ open, song, onClose }: SimilarSongsModalProp
                     aria-label={`播放 ${track.name}`}
                     onClick={() => handlePlayTrack(index)}
                     onKeyDown={(event) => handleRowKeyDown(event, index)}
+                    onContextMenu={(event) => {
+                      openContextMenu(event, {
+                        song: track,
+                        onPlayNext: () => handlePlayNext(track),
+                      });
+                    }}
+                    title="左键播放，右键更多操作"
                   >
                     <div className="af-similar-cover">
                       {thumb ? (
@@ -190,23 +198,6 @@ export function SimilarSongsModal({ open, song, onClose }: SimilarSongsModalProp
                       </span>
                     </div>
                     <span className="af-similar-dur">{formatTime(track.interval ?? 0)}</span>
-                    <div className="af-similar-actions" onClick={(event) => event.stopPropagation()}>
-                      <button
-                        type="button"
-                        className="af-icon-btn af-icon-btn-sm"
-                        aria-label={`下一首播放 ${track.name}`}
-                        title="下一首播放"
-                        onClick={() => handlePlayNext(track)}
-                      >
-                        <ListPlus size={15} aria-hidden="true" />
-                      </button>
-                      <SongAddMenuButton
-                        song={track}
-                        className="af-icon-btn af-icon-btn-sm"
-                        iconSize={15}
-                        title="添加到我的喜欢或歌单"
-                      />
-                    </div>
                   </li>
                 );
               })}
@@ -214,6 +205,7 @@ export function SimilarSongsModal({ open, song, onClose }: SimilarSongsModalProp
           )}
         </div>
       </div>
+      <SongContextMenu state={contextMenu} onClose={closeContextMenu} />
     </div>
   );
 

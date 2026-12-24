@@ -27,7 +27,7 @@ export function DiagnosticReport({ palette }: { palette: ThemePalette }) {
   return <View>
     <Button label="导出诊断报告" disabled={busy} onPress={() => void prepare()} />
     {!!error && !report && <Text accessibilityRole="alert" style={{ color: palette.dangerInk }}>{error}</Text>}
-    <Modal visible={report !== null} transparent animationType="fade" onRequestClose={() => { if (!busy) setReport(null); }}>
+    <Modal visible={report !== null} transparent statusBarTranslucent animationType="fade" onRequestClose={() => { if (!busy) setReport(null); }}>
       <View style={styles.overlay}><View style={[styles.card, { backgroundColor: palette.surface }]} accessibilityViewIsModal>
         <Text style={[styles.title, { color: palette.text }]}>诊断报告预览</Text>
         <Text style={{ color: palette.textMuted }}>已隐藏识别出的凭据、地址和用户路径，检查内容后再分享。</Text>

@@ -828,6 +828,32 @@ button.af-playlist-card {
   color: var(--af-error-ink) !important;
 }
 
+.af-song-context-menu button {
+  padding: 9px 10px;
+  gap: 10px;
+  font-size: var(--af-font-size-sm);
+}
+
+.af-context-menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.af-context-menu-chevron {
+  margin-left: auto;
+  color: var(--af-text-tertiary);
+  flex-shrink: 0;
+}
+
+.af-context-menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--af-border-secondary);
+}
+
 @media (max-width: 980px) {
   .af-playlists-view {
     /* 横向同样交给 .af-content-scroll，这里只收纵向 */
@@ -1001,13 +1027,26 @@ button.af-playlist-card {
   pointer-events: none;
 }
 
-/* 壁纸亮度可调。页头用当前主题的画布衬底，让文字与任意壁纸保持分离。 */
+/* 深色渐变背景下避免详情页头出现实心黑块，改用半透明暗色玻璃底衬 */
+html[data-theme="dark"][data-gradient-background] .af-app:not(.af-app-has-background) .af-playlist-detail-header {
+  background: rgba(13, 18, 16, 0.34);
+  border-color: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(135%);
+}
+
+/* 壁纸亮度可调。页头采用随遮罩浓度联动的玻璃衬底，让文字与壁纸兼顾可读与通透。 */
 .af-app-has-background .af-playlist-detail-header {
-  background: color-mix(in srgb, var(--af-bg-page) calc(82% + 12% * var(--af-app-bg-mask, 1)), transparent);
-  backdrop-filter: blur(calc(var(--af-app-bg-blur, 0px) / 2));
+  background: color-mix(in srgb, var(--af-bg-page) calc(18% + 60% * var(--af-app-bg-mask, 1)), transparent);
+  backdrop-filter: blur(18px);
   padding: 20px;
-  border: 1px solid var(--af-border-primary);
+  border: 1px solid rgba(255, 255, 255, 0.34);
   border-radius: var(--af-radius-xl);
+}
+
+[data-theme="dark"] .af-app-has-background .af-playlist-detail-header {
+  background: color-mix(in srgb, var(--af-bg-page) calc(18% + 60% * var(--af-app-bg-mask, 1)), transparent);
+  backdrop-filter: blur(18px);
+  border-color: rgba(226, 232, 240, 0.12);
 }
 
 .af-playlist-detail-info {
@@ -1202,7 +1241,7 @@ button.af-playlist-card {
 .af-song-list-header,
 .af-song-list-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 2.4fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 62px 132px;
+  grid-template-columns: 34px minmax(0, 2.4fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 62px;
   align-items: center;
   gap: 12px;
   padding: 0 10px;
@@ -1238,7 +1277,7 @@ button.af-playlist-card {
 @container songlist (max-width: 860px) {
   .af-song-list-header,
   .af-song-list-row {
-    grid-template-columns: 34px minmax(0, 2.4fr) minmax(0, 1.3fr) 62px 132px;
+    grid-template-columns: 34px minmax(0, 2.4fr) minmax(0, 1.3fr) 62px;
   }
 
   .af-song-list-header .af-col-album,
@@ -1250,7 +1289,7 @@ button.af-playlist-card {
 @container songlist (max-width: 680px) {
   .af-song-list-header,
   .af-song-list-row {
-    grid-template-columns: 34px minmax(0, 1fr) 56px 120px;
+    grid-template-columns: 34px minmax(0, 1fr) 56px;
     gap: 8px;
   }
 
@@ -1263,7 +1302,7 @@ button.af-playlist-card {
 @container songlist (max-width: 520px) {
   .af-song-list-header,
   .af-song-list-row {
-    grid-template-columns: minmax(0, 1fr) 44px auto;
+    grid-template-columns: minmax(0, 1fr) 48px;
     padding: 0 8px;
   }
 
@@ -1271,23 +1310,12 @@ button.af-playlist-card {
   .af-song-list-row .af-col-index {
     display: none;
   }
-
-  /* 窄容器下收紧按钮尺寸与间距，保留所有行操作可达（不可隐藏除末位外的按钮，
-     否则本地歌单与云盘只剩删除键，下一首/加歌单/下载全部消失）。 */
-  .af-song-list-row .af-col-actions {
-    gap: 2px;
-  }
-
-  .af-song-list-row .af-col-actions .af-action-btn {
-    width: 26px;
-    height: 26px;
-  }
 }
 
 @container songlist (max-width: 400px) {
   .af-song-list-header,
   .af-song-list-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .af-song-list-header .af-col-duration,
@@ -1407,17 +1435,6 @@ button.af-playlist-card {
   white-space: nowrap;
 }
 
-.af-col-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  position: relative;
-  min-width: 0;
-  overflow: visible;
-  z-index: 10;
-}
-
 .af-action-btn.af-liked {
   color: var(--af-accent-strong);
 }
@@ -1469,19 +1486,6 @@ button.af-playlist-card {
   font-size: 12px;
   color: var(--af-text-tertiary);
   font-variant-numeric: tabular-nums;
-}
-
-/* 行内操作默认不占视觉：悬停、当前播放行或键盘聚焦时才显形 */
-.af-song-list-row .af-col-actions {
-  gap: 2px;
-  opacity: 0;
-  transition: opacity var(--af-transition-fast);
-}
-
-.af-song-list-row:hover .af-col-actions,
-.af-song-list-row.af-current-playing .af-col-actions,
-.af-song-list-row:focus-within .af-col-actions {
-  opacity: 1;
 }
 
 .af-song-list-row .af-action-btn {

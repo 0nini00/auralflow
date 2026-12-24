@@ -92,7 +92,7 @@ interface DownloadActions {
     fileSize?: number,
   ) => Promise<void>;
   /** 移除一条已下载记录（只删记录不动文件，重新下载时按文件名约定秒完成） */
-  removeDownloadRecord: (song: MusicInfo, quality?: DownloadQuality) => Promise<void>;
+  removeDownloadRecord: (song: MusicInfo, quality?: DownloadQuality) => Promise<{ ok: boolean; error?: string }>;
   /** 删除某条已下载记录并连同本地文件一起删除 */
   removeDownload: (song: MusicInfo, quality?: DownloadQuality) => Promise<void>;
   /** 移除失败下载记录（不触碰本地文件） */
@@ -458,11 +458,15 @@ export const useDownloadStore = create<DownloadStore>((set, get) => ({
         set((state) => ({
           downloads: nextDownloads,
           failedDownloads: state.failedDownloads.filter((item) => failedDownloadKey(item) !== key),
+          error: null,
         }));
       });
       await saveTaskTransition();
+      return { ok: true };
     } catch (error) {
-      set({ error: error instanceof Error ? error.message : "移除下载记录失败" });
+      const message = error instanceof Error ? error.message : "移除下载记录失败";
+      set({ error: message });
+      return { ok: false, error: message };
     }
   },
 

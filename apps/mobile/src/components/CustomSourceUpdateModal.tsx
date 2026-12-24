@@ -82,7 +82,7 @@ export function CustomSourceUpdateModal() {
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={close}>
+    <Modal visible transparent statusBarTranslucent animationType="fade" onRequestClose={close}>
       <View style={styles.overlay}>
         <View style={[styles.card, { backgroundColor: palette.surface }]}>
           <Text style={[styles.title, { color: palette.text }]}>

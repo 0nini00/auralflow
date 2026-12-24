@@ -12,6 +12,7 @@ import {
   Platform,
   ScrollView,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ActionButton } from "@/components/ActionButton";
 import { SettingsCard } from "@/components/settings/SettingsCard";
 import { DraggableCardList } from "@/components/settings/DraggableCardList";
@@ -36,6 +37,7 @@ function openCustomSourceUpdateUrl(updateUrl?: string) {
 }
 
 export function CustomSourceScreen() {
+  const insets = useSafeAreaInsets();
   const sources = useCustomSourceStore((state) => state.sources);
   const loaded = useCustomSourceStore((state) => state.loaded);
   const loadFromStorage = useCustomSourceStore((state) => state.loadFromStorage);
@@ -223,11 +225,18 @@ export function CustomSourceScreen() {
       <Modal
         visible={importModalVisible}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setImportModalVisible(false)}
       >
         <KeyboardAvoidingView
-          style={styles.modalOverlay}
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: Math.max(20, (insets.top ?? 0) + 8),
+              paddingBottom: Math.max(20, insets.bottom ?? 0),
+            },
+          ]}
           behavior={Platform.OS === "ios" ? "padding" : "height"}
         >
           <ScrollView
@@ -632,6 +641,7 @@ const styles = StyleSheet.create({
   },
   textArea: {
     minHeight: 180,
+    maxHeight: 280,
     borderRadius: radius.sm,
     padding: 12,
     fontSize: typography.meta,

@@ -289,3 +289,14 @@
   border-color: rgba(226, 232, 240, 0.12);
   background: rgba(15, 23, 42, 0.16);
 }
+
+/* 渐变背景模式下，统计面板同步走半透明表面，避免在渐变底上浮出实心白/黑块。 */
+html[data-gradient-background] .af-app:not(.af-app-has-background) .af-stats-panel {
+  background: var(--af-bg-elevated);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+html[data-theme="dark"][data-gradient-background] .af-app:not(.af-app-has-background) .af-stats-panel {
+  background: var(--af-bg-elevated);
+  border-color: rgba(255, 255, 255, 0.08);
+}

@@ -201,7 +201,7 @@ export function LibraryScreen({ onNavigateToPlayer }: LibraryScreenProps) {
           contentContainerStyle={styles.listContent}
         />
       )}
-      {section === "local" ? <SongCollectionActions collection={localCollection} label="本地音乐" onRemove={removeLocalSongs} /> : null}
+      {section === "local" ? <SongCollectionActions collection={localCollection} label="本地音乐" onRemove={removeLocalSongs} applyBottomInset={false} /> : null}
     </ScreenScaffold>
   );
 }

@@ -21,6 +21,47 @@ interface WyMvUrlData {
 
 const RESOLUTIONS: readonly MvResolution[] = [1080, 720, 480];
 const GLOBAL_FAILURE_CODES = new Set([301, 302, 401, 403, 407, 429]);
+const MV_ID_CACHE_MAX = 200;
+
+/** songId -> 官方 mvId（null 表示已查确认无 MV）。仅缓存明确结果，不缓存网络错误。 */
+const mvIdCache = new Map<string, string | null>();
+const inflightMvIdLookups = new Map<string, Promise<string | null>>();
+
+function setCachedMvId(songId: string, mvId: string | null): void {
+  if (mvIdCache.has(songId)) {
+    mvIdCache.delete(songId);
+  } else if (mvIdCache.size >= MV_ID_CACHE_MAX) {
+    const oldest = mvIdCache.keys().next().value;
+    if (oldest !== undefined) mvIdCache.delete(oldest);
+  }
+  mvIdCache.set(songId, mvId);
+}
+
+export function __clearWyMvIdCacheForTests(): void {
+  mvIdCache.clear();
+  inflightMvIdLookups.clear();
+}
+
+/**
+ * 同步读取歌曲已知的 MV ID：
+ * - `string`：确定有 MV；
+ * - `null`：确定无 MV（非网易云源、无效 ID 或已查确认无 MV）；
+ * - `undefined`：尚未确认（歌曲未带 mvId 且未命中缓存），需异步调用 `resolveWySongMvId`。
+ */
+export function getCachedWySongMvId(
+  song: Pick<MusicInfo, "source" | "id" | "mvId"> | null | undefined,
+): string | null | undefined {
+  if (!song || song.source !== "wy") return null;
+  const direct = normalizeWyMvId(song.mvId);
+  if (direct) return direct;
+
+  const songId = String(song.id ?? "").trim();
+  const numericId = Number(songId);
+  if (!Number.isFinite(numericId) || numericId <= 0) return null;
+
+  if (mvIdCache.has(songId)) return mvIdCache.get(songId) ?? null;
+  return undefined;
+}
 
 function getResolutionCandidates(preferred: MvResolution): MvResolution[] {
   const start = RESOLUTIONS.indexOf(preferred);
@@ -54,35 +95,59 @@ function formatResolutionError(resolution: MvResolution, message: string): strin
 
 /**
  * 解析网易云歌曲对应的官方 MV ID：
- * 歌曲自带有效 mvId 时直接复用（零网络）；缺失时通过 /v3/song/detail 补查。
+ * 歌曲自带有效 mvId 或命中内存缓存时直接复用（零网络）；缺失时通过 /v3/song/detail 补查。
  */
 export async function resolveWySongMvId(
   song: Pick<MusicInfo, "source" | "id" | "mvId">,
   signal?: AbortSignal,
 ): Promise<string | null> {
   if (song.source !== "wy") return null;
+  const songId = String(song.id ?? "").trim();
   const direct = normalizeWyMvId(song.mvId);
-  if (direct) return direct;
+  if (direct) {
+    if (songId) setCachedMvId(songId, direct);
+    return direct;
+  }
 
-  const numericId = Number(song.id);
+  const numericId = Number(songId);
   if (!Number.isFinite(numericId) || numericId <= 0) return null;
 
-  const cookie = (await getWyCookie()) ?? "";
-  const body = await sendWyWeapi(
-    "/v3/song/detail",
-    {
-      c: JSON.stringify([{ id: numericId }]),
-      ids: JSON.stringify([numericId]),
-    },
-    cookie,
-    signal,
-  );
-  if (typeof body.code === "number" && body.code !== 200) {
-    throw new Error(String(body.message || body.msg || `查询歌曲 MV 信息失败（code=${body.code}）`));
+  if (mvIdCache.has(songId)) {
+    return mvIdCache.get(songId) ?? null;
   }
-  const songs = Array.isArray(body.songs) ? body.songs : [];
-  const first = songs[0] as Record<string, unknown> | undefined;
-  return normalizeWyMvId(first?.mv ?? first?.mvid) ?? null;
+
+  let pending = inflightMvIdLookups.get(songId);
+  if (!pending) {
+    // 共享同曲目的补查请求不绑定单个调用方的 signal，避免一个组件卸载误取消其他入口的查询；
+    // /v3/song/detail 的官方 mv 字段属公开元数据，匿名查询即可，避免被动探测触发设置读盘副作用。
+    pending = (async () => {
+      const body = await sendWyWeapi(
+        "/v3/song/detail",
+        {
+          c: JSON.stringify([{ id: numericId }]),
+          ids: JSON.stringify([numericId]),
+        },
+        "",
+      );
+      if (typeof body.code === "number" && body.code !== 200) {
+        throw new Error(String(body.message || body.msg || `查询歌曲 MV 信息失败（code=${body.code}）`));
+      }
+      const songs = Array.isArray(body.songs) ? body.songs : [];
+      const first = songs[0] as Record<string, unknown> | undefined;
+      const resolved = normalizeWyMvId(first?.mv ?? first?.mvid) ?? null;
+      setCachedMvId(songId, resolved);
+      return resolved;
+    })().finally(() => {
+      inflightMvIdLookups.delete(songId);
+    });
+    inflightMvIdLookups.set(songId, pending);
+  }
+
+  const result = await pending;
+  if (signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  return result;
 }
 
 /**

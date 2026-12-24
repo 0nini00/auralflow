@@ -21,6 +21,25 @@ export function getMenuPosition(anchor: MenuAnchor, menu: Size, viewport: Size) 
   return { top, left };
 }
 
+/**
+ * 右键菜单定位：优先向光标右下方展开，放不下时自动翻转至左侧或上方，并始终收在视口内。
+ */
+export function getContextMenuPosition(point: { x: number; y: number }, menu: Size, viewport: Size) {
+  const maxLeft = Math.max(VIEWPORT_MARGIN, viewport.width - menu.width - VIEWPORT_MARGIN);
+  const rawLeft = point.x + menu.width + VIEWPORT_MARGIN > viewport.width
+    ? point.x - menu.width
+    : point.x;
+  const left = Math.max(VIEWPORT_MARGIN, Math.min(rawLeft, maxLeft));
+
+  const maxTop = Math.max(VIEWPORT_MARGIN, viewport.height - menu.height - VIEWPORT_MARGIN);
+  const rawTop = point.y + menu.height + VIEWPORT_MARGIN > viewport.height
+    ? point.y - menu.height
+    : point.y;
+  const top = Math.max(VIEWPORT_MARGIN, Math.min(rawTop, maxTop));
+
+  return { top, left };
+}
+
 interface SelectAnchor {
   top: number;
   bottom: number;

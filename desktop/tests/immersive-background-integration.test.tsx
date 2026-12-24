@@ -24,10 +24,16 @@ import { useThemeStore } from '../src/stores/themeStore';
 let root: Root;
 const close = vi.fn();
 const canvas = () => document.querySelector('canvas');
-const selector = () => document.querySelector<HTMLSelectElement>('select[aria-label="沉浸式播放背景"]')!;
+const selector = () => document.querySelector<HTMLButtonElement>('button[aria-label^="沉浸式播放背景："]')!;
+const BACKGROUND_LABELS: Record<string, string> = { cover: '封面背景', fog: '烟雾背景' };
 async function choose(value: string) {
   expect(selector(), '更多菜单应提供背景切换').not.toBeNull();
-  await act(async () => { selector().value = value; selector().dispatchEvent(new Event('change', { bubbles: true })); });
+  await act(async () => { selector().click(); });
+  const targetLabel = BACKGROUND_LABELS[value] ?? value;
+  const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="沉浸式播放背景"] [role="menuitemradio"]'))
+    .find((node) => node.textContent?.trim() === targetLabel)!;
+  expect(item, `背景菜单应包含 ${targetLabel}`).toBeDefined();
+  await act(async () => { item.click(); });
 }
 beforeEach(async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,7 +55,12 @@ it('默认保留封面背景，不初始化动态画布；更多菜单切换后�
   expect(document.querySelector('.af-immersive-cover-glow')).not.toBeNull();
   expect(canvas()).toBeNull();
   await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="更多"]')!.click());
-  expect([...selector().options].map(option => option.value)).toEqual(['cover', 'fog']);
+  await act(async () => { selector().click(); });
+  expect(
+    Array.from(document.querySelectorAll('[role="menu"][aria-label="沉浸式播放背景"] [role="menuitemradio"]'))
+      .map((node) => node.textContent?.trim()),
+  ).toEqual(['封面背景', '烟雾背景']);
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   await choose('fog');
   expect(document.querySelector('[data-background="fog"]')).not.toBeNull();
   expect(canvas()?.getAttribute('aria-hidden')).toBe('true');

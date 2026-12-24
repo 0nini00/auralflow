@@ -8,16 +8,12 @@ import {
   History,
   Play,
   Shuffle,
-  ListPlus,
-  Download,
-  CornerDownRight,
   Search,
   Trash2,
   X,
 } from "lucide-react";
-import { DownloadQualityMenu } from "@/components/DownloadQualityButton";
 import { HistoryCalendar } from "@/components/HistoryCalendar";
-import { SongAddMenu } from "@/components/SongAddMenuButton";
+import { SongContextMenu, useSongContextMenu } from "@/components/SongContextMenu";
 import { VirtualList } from "@/components/VirtualList";
 import { EmptyState } from "@/components/ui";
 import { formatDuration } from "@/lib/utils";
@@ -30,7 +26,6 @@ import {
   formatHistoryDayTitle,
   isUsablePlayedAt,
   shuffleItems,
-  type MusicInfo,
 } from "@lx/core";
 import { DETAIL_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE, coverSrc } from "@/utils/imageReferrerPolicy";
 
@@ -49,8 +44,7 @@ export function HistoryView() {
     setFilterQuery("");
   }, [selectedDay]);
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const [addMenu, setAddMenu] = useState<{ song: MusicInfo; anchor: HTMLElement } | null>(null);
-  const [downloadMenu, setDownloadMenu] = useState<{ song: MusicInfo; anchor: HTMLElement } | null>(null);
+  const { menuState: contextMenu, openContextMenu, closeContextMenu } = useSongContextMenu();
 
   const todayStart = dayStartOf(Date.now());
   const recordedDays = useMemo(
@@ -246,7 +240,6 @@ export function HistoryView() {
                   <div className="af-col-duration">
                     <Clock size={16} />
                   </div>
-                  <div className="af-col-actions" />
                 </div>
                 <div className="af-song-list-body">
                   {/* 定高行（封面 40 + 上下内边距 20）：单日最多 2000 条，只挂可见区 + overscan */}
@@ -256,10 +249,7 @@ export function HistoryView() {
                     className="af-song-list-virtual"
                     scrollRootSelector=".af-content-scroll"
                     getItemKey={(song, index) => `${song.source}-${song.id}-${index}`}
-                    onScroll={() => {
-                      setAddMenu(null);
-                      setDownloadMenu(null);
-                    }}
+                    onScroll={closeContextMenu}
                     renderItem={(song, index) => (
                       <div
                         className="af-song-list-row"
@@ -272,6 +262,20 @@ export function HistoryView() {
                           void playQueue(songs, index);
                         }}
                         onClick={() => { void playQueue(songs, index); }}
+                        onContextMenu={(event) => {
+                          openContextMenu(event, {
+                            song,
+                            onPlayNext: () => playNext(song),
+                            extraActions: [{
+                              key: "remove",
+                              label: "从当天历史移除",
+                              icon: <Trash2 size={15} aria-hidden="true" />,
+                              danger: true,
+                              onSelect: () => handleRemoveEntry(index),
+                            }],
+                          });
+                        }}
+                        title="左键播放，右键更多操作"
                       >
                         <div className="af-col-index">{index + 1}</div>
                         <div className="af-col-title">
@@ -291,55 +295,6 @@ export function HistoryView() {
                         <div className="af-col-artist">{song.singer || "-"}</div>
                         <div className="af-col-album">{song.albumName || "-"}</div>
                         <div className="af-col-duration">{formatDuration(song.interval || 0)}</div>
-                        <div className="af-col-actions" onClick={(event) => event.stopPropagation()}>
-                          <button
-                            className="af-action-btn"
-                            onClick={() => playNext(song)}
-                            title="下一首播放"
-                            aria-label="下一首播放"
-                          >
-                            <CornerDownRight size={14} />
-                          </button>
-                          <button
-                            className="af-action-btn"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setAddMenu({ song, anchor: event.currentTarget });
-                            }}
-                            title="添加到我的喜欢或歌单"
-                            aria-label="添加到我的喜欢或歌单"
-                            aria-haspopup="menu"
-                            aria-expanded={addMenu?.song === song}
-                          >
-                            <ListPlus size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="af-action-btn"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setDownloadMenu({ song, anchor: event.currentTarget });
-                            }}
-                            title="下载"
-                            aria-label="下载"
-                            aria-haspopup="menu"
-                            aria-expanded={downloadMenu?.song === song}
-                          >
-                            <Download size={14} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            className="af-action-btn af-delete-btn"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              handleRemoveEntry(index);
-                            }}
-                            title="从当天历史移除"
-                            aria-label={`从历史移除 ${song.name}`}
-                          >
-                            <Trash2 size={14} aria-hidden="true" />
-                          </button>
-                        </div>
                       </div>
                     )}
                   />
@@ -350,23 +305,7 @@ export function HistoryView() {
         )}
       </div>
 
-      {addMenu && (
-        <SongAddMenu
-          key={`${addMenu.song.source}:${addMenu.song.id}`}
-          song={addMenu.song}
-          anchor={addMenu.anchor}
-          onClose={() => setAddMenu(null)}
-        />
-      )}
-
-      {downloadMenu && (
-        <DownloadQualityMenu
-          key={`${downloadMenu.song.source}:${downloadMenu.song.id}`}
-          song={downloadMenu.song}
-          anchor={downloadMenu.anchor}
-          onClose={() => setDownloadMenu(null)}
-        />
-      )}
+      <SongContextMenu state={contextMenu} onClose={closeContextMenu} />
     </div>
   );
 }

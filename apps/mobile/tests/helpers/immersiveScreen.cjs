@@ -56,6 +56,11 @@ async function createImmersiveScreen(t, options = {}) {
     '@/stores/lyricSettingsStore': {
       useLyricSettingsStore: select => select({ fontSize: 16, showLyricProgress: true }),
     },
+    '@/services/logger': { logger: { warn() {}, error() {}, info() {} } },
+    '@/services/wyMvService': options.wyMvService ?? {
+      getCachedWySongMvId: song => (song && song.source === 'wy' ? (song.mvId || null) : null),
+      resolveWySongMvId: async () => null,
+    },
     '@/navigation/navigationRef': options.navigation ?? {},
   };
   for (const name of ['LyricView', 'SheetFrame', 'Touchable', 'CachedImage', 'MiniLyric', 'DownloadQualityModal', 'AddToLocalPlaylistModal']) {

@@ -201,6 +201,11 @@ export interface PlaybackReloadTarget {
 let isPlayerSetup = false;
 let playerSetupPromise: Promise<void> | null = null;
 
+/** 原生 TrackPlayer 是否已完成 setupPlayer（单一真相源，供短媒体会话等外部模块判空）。 */
+export function isTrackPlayerSetup(): boolean {
+  return isPlayerSetup;
+}
+
 /**
  * 惰性初始化 TrackPlayer，带并发守卫（复用同一次 Promise，避免并发调用重复 setup）。
  * 快照恢复会先把 currentSong 写回 store 让 PlayerBar 可点，但此时播放器尚未 setup；

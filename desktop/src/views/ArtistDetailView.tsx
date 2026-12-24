@@ -13,12 +13,11 @@ import {
   getArtistAlbums,
 } from "@/services/wyAccountService";
 import { usePlayerStore } from "@/stores/playerStore";
-import { SongAddMenuButton } from "@/components/SongAddMenuButton";
-import { DownloadQualityButton } from "@/components/DownloadQualityButton";
+import { SongContextMenu, useSongContextMenu } from "@/components/SongContextMenu";
 import { formatDuration } from "@/lib/utils";
 import { shuffleItems, type MusicInfo, type AlbumInfo } from "@lx/core";
 import { CARD_COVER_CSS_SIZE, DETAIL_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE, coverSrc } from "@/utils/imageReferrerPolicy";
-import { Play, Shuffle, Clock, User, Loader2, CornerDownRight, Music2, Search, X } from "lucide-react";
+import { Play, Shuffle, Clock, User, Loader2, Music2, Search, X } from "lucide-react";
 
 import { usePlayNextAction } from "@/hooks/usePlayNextAction";
 interface ArtistInfo {
@@ -65,6 +64,7 @@ export function ArtistDetailView() {
   }, [songs, filterQuery]);
 
   const playNext = usePlayNextAction();
+  const { menuState: contextMenu, openContextMenu, closeContextMenu } = useSongContextMenu();
   const playQueue = usePlayerStore((s) => s.playQueue);
   const isPlayAllPending = pendingPlayAction === 'play-all';
   const isShufflePending = pendingPlayAction === 'shuffle';
@@ -289,7 +289,6 @@ export function ArtistDetailView() {
                 <div className="af-col-artist">艺术家</div>
                 <div className="af-col-album">专辑</div>
                 <div className="af-col-duration"><Clock size={16} /></div>
-                <div className="af-col-actions"></div>
               </div>
               <div className="af-song-list-body">
                 {visibleSongs.map((song, index) => (
@@ -305,6 +304,13 @@ export function ArtistDetailView() {
                       void runPlayQueueAction(`track:${index}`, visibleSongs, index);
                     }}
                     onClick={() => { void runPlayQueueAction(`track:${index}`, visibleSongs, index); }}
+                    onContextMenu={(event) => {
+                      openContextMenu(event, {
+                        song,
+                        onPlayNext: () => playNext(song),
+                      });
+                    }}
+                    title="左键播放，右键更多操作"
                   >
                     <div className="af-col-index">{index + 1}</div>
                     <div className="af-col-title">
@@ -316,24 +322,10 @@ export function ArtistDetailView() {
                     <div className="af-col-artist">{song.singer}</div>
                     <div className="af-col-album">{song.albumName || "-"}</div>
                     <div className="af-col-duration">{formatDuration(song.interval || 0)}</div>
-                    <div className="af-col-actions" onClick={(e) => e.stopPropagation()}>
-                      <button type="button" className="af-action-btn" onClick={() => playNext(song)} title="下一首播放" aria-label="下一首播放">
-                        <CornerDownRight size={14} />
-                      </button>
-                      <SongAddMenuButton
-                        song={song}
-                        iconSize={14}
-                        title="添加到我的喜欢或歌单"
-                      />
-                      <DownloadQualityButton
-                        song={song}
-                        iconSize={14}
-                        title="下载"
-                      />
-                    </div>
                   </div>
                 ))}
               </div>
+              <SongContextMenu state={contextMenu} onClose={closeContextMenu} />
                 </>
               )}
             </>

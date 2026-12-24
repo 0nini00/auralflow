@@ -6,7 +6,7 @@ const { createLoader, deferred } = require('./helpers/loadTs.cjs');
 const options = { timeout: 5000 };
 const sessionPath = path.join(__dirname, '../src/services/mediaAudioSession.ts');
 
-function fixture({ state = 'playing', ready = state === 'playing', foreground = 'active' } = {}) {
+function fixture({ state = 'playing', ready = state === 'playing', foreground = 'active', playerSetup = true } = {}) {
   const calls = [];
   const logs = [];
   const events = new Map();
@@ -24,6 +24,9 @@ function fixture({ state = 'playing', ready = state === 'playing', foreground = 
   const appState = { currentState: foreground, addEventListener: (_, listener) => listen('app', listener) };
   const invoke = async (name, effect) => {
     calls.push(name);
+    if (!playerSetup) {
+      throw new Error('The player is not initialized. Call setupPlayer first.');
+    }
     // 原生命令先执行、桥接确认可迟到；与 MusicModule 的 play/pause 顺序一致。
     const result = effect();
     const gate = gates.get(name)?.shift();
@@ -58,7 +61,7 @@ function fixture({ state = 'playing', ready = state === 'playing', foreground = 
       State: { Playing: 'playing', Buffering: 'buffering', Loading: 'loading', Paused: 'paused', None: 'none' },
       Event: { RemoteDuck: 'duck', RemotePause: 'remotePause', RemoteStop: 'remoteStop', PlaybackActiveTrackChanged: 'track' },
     },
-    '@/stores/playerStore': { usePlayerStore: { getState: () => store } },
+    '@/stores/playerStore': { usePlayerStore: { getState: () => store }, isTrackPlayerSetup: () => playerSetup },
     '@/services/logger': { logger: { error: (...args) => logs.push(args), warn: (...args) => logs.push(args) } },
   });
   const requests = load('src/services/playbackRequest.ts');
@@ -392,6 +395,52 @@ test('MV 重试取链仍失败时不得重新播放旧 source', options, async (
   assert.equal(h.find('Video').props.paused, true);
   assert.deepEqual(h.sessions[0].closes, []);
   h.unmount();
+});
+
+test('TrackPlayer 尚未 setupPlayer 时启动与关闭短媒体不触碰原生也不报错', options, async () => {
+  const h = fixture({ state: 'none', ready: false, playerSetup: false });
+  assert.equal(await h.session.start(), true);
+  assert.deepEqual(h.calls, []);
+  await h.session.close();
+  assert.deepEqual(h.calls, []);
+  assert.equal(h.listeners(), 0);
+});
+
+test('TrackPlayer 尚未 setupPlayer 但冷启动歌曲仍在 loading 解析时必须取消在途起播', options, async () => {
+  const h = fixture({ state: 'none', ready: false, playerSetup: false });
+  h.store.loading = true;
+  h.store.pause = async () => {
+    h.calls.push('store.pause');
+    h.requests.beginPlaybackRequest();
+    h.store.loading = false;
+  };
+  assert.equal(await h.session.start(), true);
+  assert.deepEqual(h.calls, ['store.pause']);
+  assert.equal(h.store.loading, false);
+  await h.session.close();
+  assert.equal(h.listeners(), 0);
+});
+
+test('MV 播放失败后切换清晰度成功时自动恢复播放，且中断后切清晰度可重启播放', options, async () => {
+  const h = mvFixture(); await h.settle();
+  h.find('Video').props.onError({ error: { code: 'E_MEDIA' } }); await h.settle();
+  assert.equal(h.find('Video').props.paused, true);
+
+  // 播放失败后切到 720p：复用会话且自动恢复播放
+  h.find('ChoiceChip', '720P 清晰度').props.onPress(); await h.settle();
+  assert.equal(h.sessions.length, 1);
+  assert.equal(h.find('Video').props.source.uri, 'fixture:mv-720');
+  assert.equal(h.find('Video').props.source.headers.Referer, 'https://music.163.com/');
+  assert.equal(h.find('Video').props.paused, false);
+
+  // 会话被焦点丢失中断后，再点 480p 应重建会话并播放 480p
+  h.find('Video').props.onAudioFocusChanged({ hasAudioFocus: false }); await h.settle();
+  assert.equal(h.find('Video'), undefined);
+  h.find('ChoiceChip', '480P 清晰度').props.onPress(); await h.settle();
+  assert.equal(h.sessions.length, 2);
+  assert.equal(h.find('Video').props.source.uri, 'fixture:mv-480');
+  assert.equal(h.find('Video').props.paused, false);
+  h.unmount(); await h.settle();
 });
 
 for (const cancel of ['stop(false)', 'interrupted(videoToken)']) {

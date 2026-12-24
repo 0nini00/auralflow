@@ -143,7 +143,7 @@ import { DailyRecommendView } from "../src/views/DailyRecommendView";
 let root: Root;
 let container: HTMLDivElement;
 
-const songA: MusicInfo = { id: "1", source: "wy", name: "稻香", singer: "周杰伦", albumName: "魔杰座", interval: 223 };
+const songA: MusicInfo = { id: "1", source: "wy", name: "稻香", singer: "周杰伦", albumName: "魔杰座", interval: 223, mvId: "5566" };
 const songB: MusicInfo = { id: "2", source: "wy", name: "晴天", singer: "周杰伦", albumName: "叶惠美", interval: 269 };
 const songC: MusicInfo = { id: "3", source: "wy", name: "夜曲", singer: "周杰伦", albumName: "十一月的萧邦", interval: 226 };
 
@@ -185,8 +185,14 @@ describe("Batch 7 Desktop Browse Polish", () => {
     });
     expect(mocks.lastVirtualProps?.items.map((s) => s.id)).toEqual(["3"]);
 
-    // 点击移除按钮：必须传入原歌单索引 2，而不是过滤索引 0
-    const removeBtn = container.querySelector<HTMLButtonElement>('button[aria-label="从歌单移除"]')!;
+    // 右键歌曲行打开菜单并点击「从歌单移除」：必须传入原歌单索引 2，而不是过滤索引 0
+    const row = container.querySelector<HTMLElement>(".af-song-list-row")!;
+    await act(async () => {
+      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 100, clientY: 120 }));
+    });
+    const removeBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find((btn) => btn.textContent?.includes("从歌单移除"))!;
+    expect(removeBtn).toBeDefined();
     await act(async () => { removeBtn.click(); });
     expect(mocks.removeSongFromPlaylist).toHaveBeenCalledWith("local-1", 2);
 
@@ -199,14 +205,17 @@ describe("Batch 7 Desktop Browse Polish", () => {
     expect(mocks.lastVirtualProps?.scrollToIndex).toBe(0);
   });
 
-  it("PersonalFmView 为网易云 FM 曲目提供评论、相似歌曲、播放 MV 三个快捷入口", async () => {
+  it("PersonalFmView 为网易云 FM 曲目提供评论、相似歌曲快捷入口，仅在歌曲有 MV 时展示播放 MV", async () => {
     await act(async () => {
       root.render(<PersonalFmView />);
     });
 
+    const findChip = (label: string) =>
+      Array.from(container.querySelectorAll<HTMLButtonElement>(".af-fm-chip-btn"))
+        .find((node) => node.textContent?.includes(label));
+
     const clickChip = async (label: string) => {
-      const btn = Array.from(container.querySelectorAll<HTMLButtonElement>(".af-fm-chip-btn"))
-        .find((node) => node.textContent?.includes(label))!;
+      const btn = findChip(label)!;
       expect(btn).toBeDefined();
       await act(async () => { btn.click(); });
     };
@@ -219,6 +228,15 @@ describe("Batch 7 Desktop Browse Polish", () => {
 
     await clickChip("播放 MV");
     expect(container.querySelector('[data-testid="fm-mv-modal"]')?.textContent).toBe("稻香");
+
+    // 切到无 mvId 曲目时，不展示「播放 MV」按钮
+    mocks.currentTrack = songB;
+    await act(async () => {
+      root.render(<PersonalFmView />);
+    });
+    expect(findChip("歌曲评论")).toBeDefined();
+    expect(findChip("相似歌曲")).toBeDefined();
+    expect(findChip("播放 MV")).toBeUndefined();
   });
 
   it("DailyRecommendView 支持错误态重试与推荐列表实时筛选", async () => {

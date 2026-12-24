@@ -1,3 +1,4 @@
+import { libraryLoad, librarySave } from "@lx/tauri-bridge";
 import { readWebdavSnapshot, webdavWriteHeaders, checkWebdavPrecondition, retryWebdavMerge, type WebdavSnapshot } from "@lx/core";
 import { ensureSettingsLoaded } from "@/stores/settingsStore";
 import { buildUserApisSyncFile, parseDesktopUserApiInfo, parseUserApisSyncFile, type UserApiSyncSource, CloudDataStaleError, CloudSyncRefusalError, CloudUploadConflictError, historyEntryKey, isNumericPlaylistId, isUsablePlayedAt, isWebdavLocalPlaylistRef, selectHistoryForSync, type CustomSourceItem, type HistoryEntry, type MusicInfo } from "@lx/core";
@@ -169,7 +170,49 @@ function readLocalMeta(kind: "sources" | "playlists"): LocalSyncMeta | null {
   }
 }
 
+const WEBDAV_BACKUP_NAMESPACE = "webdavBackup" as const;
+const CLOUD_PLAYLIST_REFS_NAMESPACE = "webdavCloudRefs" as const;
+const LEGACY_BACKUP_KEYS = [
+  "auralflow:webdav:backup:sources",
+  "auralflow:webdav:backup:playlists",
+] as const;
+const LEGACY_CLOUD_PLAYLIST_REFS_KEY = "auralflow:webdav:cloudPlaylistRefs";
+
+interface WebdavBackupEntry {
+  savedAt: number;
+  payload: unknown;
+}
+
+interface WebdavBackupFile {
+  version: 1;
+  sources?: WebdavBackupEntry;
+  playlists?: WebdavBackupEntry;
+}
+
+interface StoredCloudPlaylistRefsFile {
+  version: 1;
+  refs: RemotePlaylistItem[];
+}
+
+function removeLegacyLocalStorageKey(key: string): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage access errors
+  }
+}
+
+/** 清理旧版误塞入 localStorage 的全量备份，释放 WebView ~5MB 配额。 */
+function purgeLegacyWebdavBackups(): void {
+  for (const key of LEGACY_BACKUP_KEYS) {
+    removeLegacyLocalStorageKey(key);
+  }
+}
+
 function writeLocalMeta(kind: "sources" | "playlists", meta: LocalSyncMeta): void {
+  purgeLegacyWebdavBackups();
   try {
     localStorage.setItem(LOCAL_META_PREFIX + kind, JSON.stringify(meta));
   } catch {
@@ -177,40 +220,108 @@ function writeLocalMeta(kind: "sources" | "playlists", meta: LocalSyncMeta): voi
   }
 }
 
-function writeLocalBackup(kind: "sources" | "playlists", payload: unknown): void {
+// 串行化对共享 webdavBackup.json 的 read-modify-write，避免 sources 与 playlists 并发同步时互相覆盖。
+let localBackupWriteChain: Promise<void> = Promise.resolve();
+
+async function writeLocalBackup(
+  kind: "sources" | "playlists",
+  payload: unknown,
+  operation?: CustomSourceOperation,
+): Promise<void> {
+  purgeLegacyWebdavBackups();
+  const task = localBackupWriteChain.then(async () => {
+    try {
+      operation?.assertActive();
+      let existing: Partial<WebdavBackupFile> = {};
+      try {
+        const loaded = await libraryLoad<WebdavBackupFile>(WEBDAV_BACKUP_NAMESPACE);
+        if (isObject(loaded)) existing = loaded as Partial<WebdavBackupFile>;
+      } catch {
+        // 旧备份损坏不影响写入新备份
+      }
+      operation?.assertActive();
+      const next: WebdavBackupFile = {
+        version: 1,
+        ...(isObject(existing.sources) ? { sources: existing.sources as WebdavBackupEntry } : {}),
+        ...(isObject(existing.playlists) ? { playlists: existing.playlists as WebdavBackupEntry } : {}),
+        [kind]: { savedAt: Date.now(), payload },
+      };
+      await librarySave(WEBDAV_BACKUP_NAMESPACE, next);
+    } catch (err) {
+      // 音源操作被关闭或取消时必须上抛，不能当成普通备份失败吞掉
+      if (operation && !operation.isActive()) throw err;
+      // 备份写入失败不影响同步主流程，留痕后继续
+      logger.warn(`写入 WebDAV 同步备份(${kind})失败`, err);
+    }
+  });
+  // 即使当前调用方因 operation 取消而抛出，也不能污染后续写入链。
+  localBackupWriteChain = task.catch(() => undefined);
+  await task;
+}
+
+function parseStoredCloudPlaylistRefs(value: unknown): RemotePlaylistItem[] {
+  if (Array.isArray(value)) {
+    return value.filter(isObject) as RemotePlaylistItem[];
+  }
+  if (isObject(value) && Array.isArray(value.refs)) {
+    return value.refs.filter(isObject) as RemotePlaylistItem[];
+  }
+  return [];
+}
+
+function readLegacyCloudPlaylistRefs(): RemotePlaylistItem[] | null {
   try {
-    localStorage.setItem(
-      `auralflow:webdav:backup:${kind}`,
-      JSON.stringify({ savedAt: Date.now(), payload }),
-    );
-  } catch (err) {
-    // 备份写入失败（多为 localStorage 配额）不影响同步主流程，静默忽略
-    void err;
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(LEGACY_CLOUD_PLAYLIST_REFS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed.filter(isObject) as RemotePlaylistItem[]) : [];
+  } catch {
+    return null;
   }
 }
 
-const CLOUD_PLAYLIST_REFS_KEY = "auralflow:webdav:cloudPlaylistRefs";
-
 /**
- * 云端歌单引用（网易云 / QQ）透传存储。
+ * 云端歌单引用（网易云 / QQ）透传存储（落盘至 Rust AppData/library/webdavCloudRefs.json）。
  *
  * 桌面端没有对应的云端歌单槽位，这些条目只是同步文件里的“引用”（歌曲按需拉取）。
  * 下载时以云端文件实际包含的集合为准收敛（移动端语义：删了就没有），上传时原样写回，
  * 既不在本地凭空造出 0 首歌曲的假歌单，也不会把已删除的云端歌单复活回同步文件。
  */
-function readStoredCloudPlaylistRefs(): RemotePlaylistItem[] {
-  try {
-    const raw = localStorage.getItem(CLOUD_PLAYLIST_REFS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed.filter(isObject) as RemotePlaylistItem[]) : [];
-  } catch {
-    return [];
+async function readStoredCloudPlaylistRefs(): Promise<RemotePlaylistItem[]> {
+  purgeLegacyWebdavBackups();
+  const stored = await libraryLoad<StoredCloudPlaylistRefsFile | RemotePlaylistItem[]>(
+    CLOUD_PLAYLIST_REFS_NAMESPACE,
+  );
+  if (stored != null) {
+    removeLegacyLocalStorageKey(LEGACY_CLOUD_PLAYLIST_REFS_KEY);
+    return parseStoredCloudPlaylistRefs(stored);
   }
+
+  // 一次性迁移旧版 localStorage 中的云端歌单引用到 Rust 本地文件
+  const legacy = readLegacyCloudPlaylistRefs();
+  if (legacy != null) {
+    try {
+      await librarySave(CLOUD_PLAYLIST_REFS_NAMESPACE, {
+        version: 1,
+        refs: legacy,
+      } satisfies StoredCloudPlaylistRefsFile);
+      removeLegacyLocalStorageKey(LEGACY_CLOUD_PLAYLIST_REFS_KEY);
+    } catch (err) {
+      logger.warn("迁移 WebDAV 云端歌单引用到本地文件失败", err);
+    }
+    return legacy;
+  }
+  return [];
 }
 
-function writeStoredCloudPlaylistRefs(refs: RemotePlaylistItem[]): void {
-  localStorage.setItem(CLOUD_PLAYLIST_REFS_KEY, JSON.stringify(refs));
+async function writeStoredCloudPlaylistRefs(refs: RemotePlaylistItem[]): Promise<void> {
+  purgeLegacyWebdavBackups();
+  await librarySave(CLOUD_PLAYLIST_REFS_NAMESPACE, {
+    version: 1,
+    refs,
+  } satisfies StoredCloudPlaylistRefsFile);
+  removeLegacyLocalStorageKey(LEGACY_CLOUD_PLAYLIST_REFS_KEY);
 }
 
 /**
@@ -448,6 +559,8 @@ function toMusicInfo(value: unknown): MusicInfo | null {
   }
   const url = getString(value.url);
   if (url) music.url = url;
+  const mvId = getString(value.mvId).trim();
+  if (source === "wy" && mvId && mvId !== "0") music.mvId = mvId;
   if (typeof value.isLocal === "boolean") music.isLocal = value.isLocal;
   return music;
 }
@@ -514,8 +627,8 @@ function buildPlayHistorySync(entries: HistoryEntry[]): PlayHistorySyncItem[] {
     });
 }
 
-function buildPlaylistsSyncFile(): PlaylistsSyncFile {
-  const cloudRefs = readStoredCloudPlaylistRefs()
+async function buildPlaylistsSyncFile(): Promise<PlaylistsSyncFile> {
+  const cloudRefs = (await readStoredCloudPlaylistRefs())
     .filter((ref) => !isWebdavLocalPlaylistRef(ref))
     .map(normalizeCloudPlaylistRefSource);
 
@@ -708,7 +821,7 @@ export async function downloadSourcesSync(options?: { force?: boolean }): Promis
       throw new Error("云端音源缺少有效脚本内容，无法初始化");
     }
     // 解析可能异步解压；确认操作仍有效后才备份和替换，关闭期间不写本地数据。
-    writeLocalBackup("sources", localSources);
+    await writeLocalBackup("sources", localSources, operation);
     operation.assertActive();
     useCustomSourceStore.getState().replaceAll(customSources);
 
@@ -738,7 +851,7 @@ async function playlistConfig(): Promise<WebdavConfig> {
 
 async function putPlaylists(cfg: WebdavConfig, remote?: WebdavSnapshot): Promise<void> {
   await ensureRemoteDirectory(cfg, REMOTE_ROOT_PATH);
-  const body = buildPlaylistsSyncFile();
+  const body = await buildPlaylistsSyncFile();
 
   const resp = await webdavRequest(cfg, playlistsPath(), {
     method: "PUT",
@@ -769,7 +882,7 @@ export function uploadPlaylistsSync(options?: { force?: boolean }): Promise<void
   });
 }
 
-function mergePlaylists(text: string, options: { force?: boolean; automatic?: boolean; skipBackup?: boolean }): void {
+async function mergePlaylists(text: string, options: { force?: boolean; automatic?: boolean; skipBackup?: boolean }): Promise<void> {
   const favorites = useFavoritesStore.getState().favorites;
   const playlists = usePlaylistStore.getState().playlists;
   const historyEntries = useHistoryStore.getState().entries;
@@ -783,14 +896,14 @@ function mergePlaylists(text: string, options: { force?: boolean; automatic?: bo
   }
 
   const parsed = parsePlaylistsSyncFile(text);
-  if (!options.skipBackup) writeLocalBackup("playlists", { favorites, playlists, historyEntries });
+  if (!options.skipBackup) await writeLocalBackup("playlists", { favorites, playlists, historyEntries });
   // 云端歌单引用以本次云端文件实际包含的集合为准收敛本地存储：
   // 移动端的语义是“从当前 store 生成引用，删了就没有”——云端文件里不存在的引用
   // 必须从本地删除，否则桌面端上传时会把已删除的歌单复活回云端。
   // cloudRefs 为 null 表示云端文件没有 userList 字段（旧格式），无从判断哪些引用
   // 已被删除，保持本地引用原样（归并去重，不新增也不删除）。
   if (parsed.cloudRefs != null) {
-    writeStoredCloudPlaylistRefs(parsed.cloudRefs);
+    await writeStoredCloudPlaylistRefs(parsed.cloudRefs);
   }
   // 合并而非覆盖：本地与远端收藏/歌单/历史并集,保留双端数据不丢失。
   useFavoritesStore.getState().mergeAll(parsed.favorites);
@@ -824,7 +937,7 @@ export function autoSyncPlaylistsOnce(): Promise<void> {
       const remote = await readSnapshot(cfg, playlistsPath());
       const text = remote.text ?? await readWebdavText(cfg, playlistsPath(LEGACY_REMOTE_ROOT_PATH));
       if (text) {
-        mergePlaylists(text, { automatic: true, skipBackup: backedUp });
+        await mergePlaylists(text, { automatic: true, skipBackup: backedUp });
         backedUp = true;
       }
       await putPlaylists(cfg, remote);

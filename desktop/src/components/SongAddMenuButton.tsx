@@ -26,8 +26,10 @@ interface SongAddMenuButtonProps {
 
 export interface SongAddMenuProps {
   song: MusicInfo;
-  /** 触发按钮：菜单按它的位置定位，Esc 关闭后焦点交还给它 */
+  /** 触发元素：菜单默认按它的位置定位，Esc 关闭后焦点交还给它 */
   anchor: HTMLElement;
+  /** 可选自定义定位矩形（如右键菜单坐标），优先于 anchor.getBoundingClientRect() */
+  anchorRect?: { right: number; top: number; bottom: number };
   onClose: () => void;
   /** 同 SongAddMenuButtonProps.onDismiss：只有「点空白 / Esc」这条路径会触发。 */
   onDismiss?: () => void;
@@ -40,10 +42,10 @@ const MENU_HEIGHT_ESTIMATE = 300;
  * 受控的「添加到」菜单（portal + 按触发按钮定位 + Esc 关闭）。
  * 长列表整表共用一个实例即可，不必每行各建一份状态与 store 订阅。
  */
-export function SongAddMenu({ song, anchor, onClose, onDismiss }: SongAddMenuProps) {
+export function SongAddMenu({ song, anchor, anchorRect, onClose, onDismiss }: SongAddMenuProps) {
   const menuId = useId();
   const [position] = useState(() => getMenuPosition(
-    anchor.getBoundingClientRect(),
+    anchorRect ?? anchor.getBoundingClientRect(),
     { width: MENU_WIDTH, height: MENU_HEIGHT_ESTIMATE },
     { width: window.innerWidth, height: window.innerHeight },
   ));

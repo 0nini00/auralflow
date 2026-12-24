@@ -269,7 +269,13 @@ describe('Batch 9 Desktop Favorites, Queue, Local Music & Shortcuts', () => {
       root.render(<LocalMusicView />);
     });
 
-    const nextBtn = host.querySelector<HTMLButtonElement>('button[aria-label="下一首播放 晴天本地版"]')!;
+    const trackRow = host.querySelector<HTMLElement>('.af-local-track')!;
+    await act(async () => {
+      trackRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 120 }));
+    });
+    const nextBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find((btn) => btn.textContent?.includes('下一首播放'))!;
+    expect(nextBtn).toBeDefined();
     await act(async () => { nextBtn.click(); });
     expect(mocks.playNext).toHaveBeenCalledWith(expect.objectContaining({ source: 'local', id: 'local-1' }));
 

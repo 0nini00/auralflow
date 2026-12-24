@@ -275,14 +275,13 @@
   --af-player-height: 88px;
   --af-now-playing-width: 320px;
   /*
-   * 内容主干线：所有页面共用同一条左边界与同一个最大宽度。
+   * 内容主干线：所有页面共用同一条左边界（由 .af-content-scroll 的 32px 内边距提供）。
    *
-   * 此前 5 个页面各写一套居中宽度（settings 1120 / search·local 1200 /
-   * playlist-detail 1400 / playlists 1480 / home·stats 无上限），1600 窗口下
-   * 标题左边界相差最多 90px，切页时整块内容横向跳动。
-   * 现在统一为「左对齐 + max-width」：左边界恒定，右侧留白随窗口伸缩。
+   * 列表、详情与网格类页面不设固定宽度上限，在宽屏/全屏下直接铺满可用空间，
+   * 避免右侧出现大片空白；表单类页面（如设置）通过 --af-reading-max 保持舒适行宽。
    */
-  --af-content-max: 1400px;
+  --af-content-max: none;
+  --af-reading-max: 1120px;
 }
 
 /* 断点契约

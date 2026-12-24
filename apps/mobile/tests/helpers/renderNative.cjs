@@ -19,6 +19,7 @@ function createNativeRenderer(overrides = {}) {
     FlatList: host('FlatList'),
   };
   const load = createLoader({ react: React, 'react-native': native,
+    'react-native-safe-area-context': { SafeAreaView: host('SafeAreaView'), useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     'lucide-react-native': new Proxy({}, { get: (_, name) => host(String(name)) }),
     '@/stores/themeStore': theme, ...overrides });
   return { load, native, interactions };

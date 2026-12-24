@@ -68,7 +68,7 @@ export function PlaybackHandoffControls({ palette, disabled, prepare }: {
       })} />
       <Button label="读取播放接续" disabled={disabled || busy} onPress={() => void run(download)} />
     </View>{!!status && <Text accessibilityLiveRegion="polite" style={{ color: palette.text }}>{status}</Text>}
-    <Modal visible={preview !== null} transparent animationType="fade" onRequestClose={() => settle(false)}>
+    <Modal visible={preview !== null} transparent statusBarTranslucent animationType="fade" onRequestClose={() => settle(false)}>
       <View style={styles.overlay}><View style={[styles.card, { backgroundColor: palette.surface }]} accessibilityViewIsModal>
         <Text style={[styles.title, { color: palette.text }]}>接续另一台设备</Text>
         <ScrollView><Text style={{ color: palette.text }}>{preview ? `${preview.device} · ${new Date(preview.savedAt).toLocaleString()}\n${song?.name} · ${Math.floor(preview.position)} 秒\n共 ${preview.queue.length} 首。确认后替换当前队列，保持暂停，点击播放继续。` : ''}</Text></ScrollView>

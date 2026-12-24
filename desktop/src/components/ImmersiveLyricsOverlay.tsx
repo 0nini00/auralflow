@@ -9,7 +9,9 @@ import { SongAddMenuButton } from '@/components/SongAddMenuButton';
 import { SongCommentsModal } from '@/components/SongCommentsModal';
 import { SimilarSongsModal } from '@/components/SimilarSongsModal';
 import { MvPlayerModal } from '@/components/MvPlayerModal';
+import { Select } from '@/components/ui/Select';
 import { useLyrics } from '@/hooks/useLyrics';
+import { useSongMvId } from '@/hooks/useSongMvId';
 import { getNextPlayMode, getPlayModeControl } from '@/services/playback/playModeControl';
 import { resolveImmersiveKeyboardAction } from '@/services/playback/immersiveKeyboard';
 import {
@@ -117,6 +119,8 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
     [status, progress, progressSampledAt, duration, playbackRate]);
   const lyricTime = progress + manualOffsetMs / 1000;
   const { lyrics, currentLine: currentLyricIndex } = useLyrics(currentTrack, lyricTime);
+  const currentMvId = useSongMvId(currentTrack, open);
+  const mvTrack = currentTrack && currentMvId ? { ...currentTrack, mvId: currentMvId } : currentTrack;
 
   useEffect(() => {
     if (!open) return;
@@ -288,7 +292,7 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
    */
   const isWindowDragExcluded = (target: EventTarget | null) =>
     Boolean((target as HTMLElement | null)?.closest?.(
-      '.af-immersive-lyric-section, .af-immersive-controls, .af-immersive-popover, .af-add-menu-backdrop, .af-add-menu, .af-dialog-overlay, .af-dialog',
+      '.af-immersive-lyric-section, .af-immersive-controls, .af-immersive-popover, .af-add-menu-backdrop, .af-add-menu, .af-song-context-menu, .af-dialog-overlay, .af-dialog',
     ));
 
   const handleWindowDragStart = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -441,19 +445,17 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
         ].filter(Boolean).join(' ')}
         shareStatus={shareStatus}
       >
-        <label className="af-immersive-more-speed">
+        <div className="af-immersive-more-speed">
           <Waves size={18} aria-hidden="true" />
           <span>背景效果</span>
-          <select
-            aria-label="沉浸式播放背景"
+          <Select
+            label="沉浸式播放背景"
+            triggerClassName="af-immersive-more-select"
+            options={IMMERSIVE_BACKGROUND_OPTIONS}
             value={immersiveBackground}
-            onChange={(event) => handleBackgroundChange(event.target.value as ImmersiveBackgroundMode)}
-          >
-            {IMMERSIVE_BACKGROUND_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-        </label>
+            onChange={(value) => handleBackgroundChange(value)}
+          />
+        </div>
         {currentTrack?.source === 'wy' && (
           <>
             <button
@@ -478,17 +480,19 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
               <Sparkles size={18} aria-hidden="true" />
               <span>相似歌曲</span>
             </button>
-            <button
-              type="button"
-              className="af-immersive-more-action"
-              onClick={() => {
-                controlsRef.current?.dismissPanel();
-                setCommunityModal('mv');
-              }}
-            >
-              <Film size={18} aria-hidden="true" />
-              <span>播放 MV</span>
-            </button>
+            {currentMvId && (
+              <button
+                type="button"
+                className="af-immersive-more-action"
+                onClick={() => {
+                  controlsRef.current?.dismissPanel();
+                  setCommunityModal('mv');
+                }}
+              >
+                <Film size={18} aria-hidden="true" />
+                <span>播放 MV</span>
+              </button>
+            )}
           </>
         )}
         {currentTrack && (
@@ -516,7 +520,7 @@ function ImmersiveLyricsContent({ open, onClose }: ImmersiveLyricsOverlayProps) 
       />
       <MvPlayerModal
         open={communityModal === 'mv'}
-        song={currentTrack}
+        song={mvTrack}
         onClose={() => setCommunityModal(null)}
       />
       {/* 面板挂在沉浸页内部：它自带 dialog 语义与焦点陷阱，会被 useDialogFocus 压在这一层之上。 */}

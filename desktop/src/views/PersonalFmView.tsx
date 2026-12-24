@@ -7,6 +7,7 @@ import { SongAddMenuButton } from '@/components/SongAddMenuButton';
 import { SongCommentsModal } from '@/components/SongCommentsModal';
 import { SimilarSongsModal } from '@/components/SimilarSongsModal';
 import { MvPlayerModal } from '@/components/MvPlayerModal';
+import { useSongMvId } from '@/hooks/useSongMvId';
 import type { MusicInfo } from '@lx/core';
 import { DETAIL_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
 import { Radio, Play, Pause, SkipForward, ThumbsDown, Loader2, Music, MessageSquare, Sparkles, Film } from 'lucide-react';
@@ -35,6 +36,8 @@ export function PersonalFmView() {
 
   const [acting, setActing] = useState(false);
   const [communityModal, setCommunityModal] = useState<'comments' | 'similar' | 'mv' | null>(null);
+  const currentMvId = useSongMvId(current);
+  const mvSong = current && currentMvId ? { ...current, mvId: currentMvId } : current;
   const autoStartPending = useRef(false);
   const initializedAccount = useRef<string | null | undefined>(undefined);
   const accountUid = account?.uid ?? null;
@@ -321,14 +324,16 @@ export function PersonalFmView() {
                 <Sparkles size={14} aria-hidden="true" />
                 <span>相似歌曲</span>
               </button>
-              <button
-                type="button"
-                className="af-fm-chip-btn"
-                onClick={() => setCommunityModal('mv')}
-              >
-                <Film size={14} aria-hidden="true" />
-                <span>播放 MV</span>
-              </button>
+              {currentMvId && (
+                <button
+                  type="button"
+                  className="af-fm-chip-btn"
+                  onClick={() => setCommunityModal('mv')}
+                >
+                  <Film size={14} aria-hidden="true" />
+                  <span>播放 MV</span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -361,7 +366,7 @@ export function PersonalFmView() {
       />
       <MvPlayerModal
         open={communityModal === 'mv'}
-        song={current}
+        song={mvSong}
         onClose={() => setCommunityModal(null)}
       />
 

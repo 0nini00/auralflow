@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   playQueue: vi.fn(async () => {}),
   pause: vi.fn(),
   resume: vi.fn(),
-  playerStatus: "playing" as "playing" | "paused" | "idle",
+  playerStatus: "playing" as "playing" | "paused" | "idle" | "loading",
 }));
 
 vi.mock("@/services/wyAccountService", () => ({
@@ -63,7 +63,8 @@ vi.mock("@/hooks/usePlayNextAction", () => ({
 }));
 
 import { mapWySong } from "../src/services/neteasePlaylistUtils";
-import { fetchWyMvPlaybackSource, resolveWySongMvId } from "../src/services/wyMvService";
+import { __clearWyMvIdCacheForTests, fetchWyMvPlaybackSource, resolveWySongMvId } from "../src/services/wyMvService";
+import { useSongMvId } from "../src/hooks/useSongMvId";
 import { MvPlayerModal, __resetMvPreferredResolutionForTests } from "../src/components/MvPlayerModal";
 import { ArtistDetailView } from "../src/views/ArtistDetailView";
 import { AlbumDetailView } from "../src/views/AlbumDetailView";
@@ -74,6 +75,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.clearAllMocks();
   __resetMvPreferredResolutionForTests();
+  __clearWyMvIdCacheForTests();
   mocks.playerStatus = "playing";
   mocks.getWyCookie.mockResolvedValue("MUSIC_U=token");
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -202,6 +204,96 @@ describe("Batch 6 Desktop MV Playback & Detail Views", () => {
     });
     expect(document.body.textContent).toContain("当前歌曲暂无官方 MV");
     expect(mocks.pause).not.toHaveBeenCalled();
+  });
+
+  it("MvPlayerModal 在歌曲 loading 时也会暂停音乐、视频报错后重试强制重新挂载、非网易云歌曲给出提示", async () => {
+    mocks.playerStatus = "loading";
+    const songWithMv: MusicInfo = { id: "300", source: "wy", name: "かわいくない", singer: "ユイカ", mvId: "34818496", interval: 220 };
+    const sameUrl = "http://vodkgeyttp8.vod.126.net/cloudmusic/test.mp4";
+    mocks.sendWyWeapi
+      .mockResolvedValueOnce({ code: 200, data: { code: 200, url: sameUrl, r: 1080 } })
+      .mockResolvedValueOnce({ code: 200, data: { code: 200, url: sameUrl, r: 1080 } });
+
+    await act(async () => {
+      root.render(<MvPlayerModal open song={songWithMv} onClose={vi.fn()} />);
+    });
+    expect(mocks.pause).toHaveBeenCalledTimes(1);
+
+    const firstVideo = document.body.querySelector("video")!;
+    expect(firstVideo).not.toBeNull();
+    Object.defineProperty(firstVideo, "error", {
+      configurable: true,
+      value: { code: 2, message: "network error" },
+    });
+    await act(async () => {
+      firstVideo.dispatchEvent(new Event("error"));
+    });
+    expect(document.body.textContent).toContain("网络加载失败");
+
+    // 即使重试返回完全相同的 URL，也必须通过 requestId key 卸载旧节点并重新挂载新的 <video>
+    const retryBtn = document.body.querySelector<HTMLButtonElement>(".af-mv-retry-btn")!;
+    await act(async () => {
+      retryBtn.click();
+    });
+    const secondVideo = document.body.querySelector("video")!;
+    expect(secondVideo).not.toBeNull();
+    expect(secondVideo).not.toBe(firstVideo);
+
+    await act(async () => {
+      root.render(<MvPlayerModal open={false} song={songWithMv} onClose={vi.fn()} />);
+    });
+    expect(mocks.resume).toHaveBeenCalledTimes(1);
+
+    // 非网易云歌曲打开弹窗应展示明确提示，并卸载旧视频与清晰度栏，防止旧 MV 在遮罩后自动播放
+    const txSong: MusicInfo = { id: "tx-1", source: "tx", name: "QQ歌曲", singer: "歌手", interval: 200 };
+    await act(async () => {
+      root.render(<MvPlayerModal open song={txSong} onClose={vi.fn()} />);
+    });
+    expect(document.body.textContent).toContain("仅支持播放网易云歌曲的官方 MV");
+    expect(document.body.querySelector("video")).toBeNull();
+    expect(document.body.querySelector(".af-mv-quality-bar")).toBeNull();
+  });
+
+  it("useSongMvId 按歌曲是否有 MV 控制入口显示，并缓存补查结果避免重复请求", async () => {
+    function MvEntryProbe({ song }: { song: MusicInfo | null }) {
+      const mvId = useSongMvId(song);
+      return mvId ? <button type="button" data-mv-id={mvId}>播放 MV</button> : <span>无 MV</span>;
+    }
+
+    // 自带 mvId：零网络立即展示
+    const directSong: MusicInfo = { id: "501", source: "wy", name: "带MV", singer: "歌手", mvId: "9001", interval: 200 };
+    await act(async () => {
+      root.render(<MvEntryProbe song={directSong} />);
+    });
+    expect(container.querySelector("button")?.getAttribute("data-mv-id")).toBe("9001");
+    expect(mocks.sendWyWeapi).not.toHaveBeenCalled();
+
+    // 旧数据缺失 mvId 且查出有 MV：补查后展示并缓存，重新挂载不重复发请求
+    mocks.sendWyWeapi.mockResolvedValueOnce({ code: 200, songs: [{ id: 502, mv: 9002 }] });
+    const legacyWithMv: MusicInfo = { id: "502", source: "wy", name: "旧数据有MV", singer: "歌手", interval: 200 };
+    await act(async () => {
+      root.render(<MvEntryProbe song={legacyWithMv} />);
+    });
+    expect(container.querySelector("button")?.getAttribute("data-mv-id")).toBe("9002");
+    expect(mocks.sendWyWeapi).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      root.render(<MvEntryProbe song={null} />);
+    });
+    await act(async () => {
+      root.render(<MvEntryProbe song={legacyWithMv} />);
+    });
+    expect(container.querySelector("button")?.getAttribute("data-mv-id")).toBe("9002");
+    expect(mocks.sendWyWeapi).toHaveBeenCalledTimes(1);
+
+    // 查出 mv=0：不展示「播放 MV」按钮
+    mocks.sendWyWeapi.mockResolvedValueOnce({ code: 200, songs: [{ id: 503, mv: 0 }] });
+    const noMvSong: MusicInfo = { id: "503", source: "wy", name: "纯音频", singer: "歌手", interval: 200 };
+    await act(async () => {
+      root.render(<MvEntryProbe song={noMvSong} />);
+    });
+    expect(container.querySelector("button")).toBeNull();
+    expect(container.textContent).toContain("无 MV");
   });
 
   it("ArtistDetailView 支持错误重试、tablist 语义及歌曲列表实时筛选", async () => {

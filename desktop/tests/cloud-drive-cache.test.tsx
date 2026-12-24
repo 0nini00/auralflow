@@ -129,11 +129,17 @@ describe('云盘列表复用', () => {
     expect(api.cloudSongs).toHaveBeenCalledTimes(2);
   });
 
-  it('提供上传与行内删除入口', async () => {
+  it('提供上传与右键删除入口', async () => {
     await mount();
     const buttons = renderer!.root.findAllByType('button');
     expect(buttons.some((node) => node.props.title === '上传本地音频到音乐云盘')).toBe(true);
-    expect(buttons.filter((node) => node.props.title === '从云盘删除')).toHaveLength(2);
+    const rows = renderer!.root.findAllByProps({ className: 'af-song-list-row' });
+    expect(rows).toHaveLength(2);
+    await act(async () => {
+      rows[0].props.onContextMenu({ preventDefault: vi.fn(), stopPropagation: vi.fn(), clientX: 120, clientY: 160, currentTarget: {} });
+    });
+    const menuItems = renderer!.root.findAllByProps({ role: 'menuitem' });
+    expect(menuItems.some((item) => item.findAllByType('span').some((s) => s.children.join('') === '从云盘删除'))).toBe(true);
   });
 
   it('换账号时丢弃旧列表并重新拉取', async () => {

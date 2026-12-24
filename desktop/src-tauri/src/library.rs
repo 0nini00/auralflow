@@ -30,6 +30,9 @@ const ALLOWED_NAMESPACES: &[&str] = &[
     "cloudDrive",
     "audioIndex",
     "listeningStats",
+    // WebDAV 同步大数据（云端歌单引用与同步前本地备份），避免撑爆 WebView localStorage 5MB 配额。
+    "webdavCloudRefs",
+    "webdavBackup",
 ];
 
 fn validate(namespace: &str) -> Result<(), String> {
@@ -56,12 +59,11 @@ fn namespace_path(app: &AppHandle, namespace: &str) -> Result<PathBuf, String> {
 /// 读取某个 namespace 的数据。文件不存在返回 null。
 pub fn load(app: &AppHandle, namespace: &str) -> Result<Value, String> {
     let path = namespace_path(app, namespace)?;
+    // 读者也要先持锁再判存在：Windows 上 rename 要求目标没有其它句柄，且可避免与 reset() 的 TOCTOU 竞态。
+    let _guard = lock_persistence();
     if !path.exists() {
         return Ok(Value::Null);
     }
-    // 读者也要持锁：Windows 上 rename 要求目标没有其它句柄，读的这几毫秒里撞上
-    // save 的原子替换会让写入报「提交文件失败」，而调用方通常只 catch 掉。
-    let _guard = lock_persistence();
     let content =
         fs::read_to_string(&path).map_err(|e| format!("读取 {} 失败: {}", namespace, e))?;
     if content.trim().is_empty() {

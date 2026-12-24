@@ -6,11 +6,17 @@ const fixture = vi.hoisted(() => ({
   request: vi.fn(),
   loadSettings: vi.fn(),
   inflate: vi.fn(),
+  libraryLoad: vi.fn(),
+  librarySave: vi.fn(),
+  libraryFiles: new Map<string, unknown>(),
   hydration: Promise.resolve(),
   saved: {} as Record<string, unknown>,
 }));
 
-vi.mock("@lx/tauri-bridge", () => ({}));
+vi.mock("@lx/tauri-bridge", () => ({
+  libraryLoad: fixture.libraryLoad,
+  librarySave: fixture.librarySave,
+}));
 vi.mock("@/stores/settingsStore", () => ({ ensureSettingsLoaded: fixture.loadSettings }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/plugin-fs", () => ({ readTextFile: vi.fn() }));
@@ -85,6 +91,11 @@ beforeEach(() => {
     setItem: vi.fn((key: string, value: string) => storage.set(key, value)),
     removeItem: (key: string) => storage.delete(key),
   });
+  fixture.libraryFiles = new Map();
+  fixture.libraryLoad.mockImplementation(async (namespace: string) => fixture.libraryFiles.get(namespace) ?? null);
+  fixture.librarySave.mockImplementation(async (namespace: string, value: unknown) => {
+    fixture.libraryFiles.set(namespace, structuredClone(value));
+  });
   fixture.hydration = Promise.resolve();
   fixture.saved = { featureEnabled: true, sources: [{ ...source }] };
   fixture.loadSettings.mockResolvedValue(config);
@@ -150,7 +161,9 @@ describe("WebDAV 音源总开关", () => {
     expect(state.sources[0].id).toBe("remote-source");
     expect(state.sources[0]).not.toHaveProperty("featureEnabled");
     expect(state.sources[0]).not.toHaveProperty("featureReady");
-    expect(JSON.parse(localStorage.getItem(backupKey)!)["payload"]).toEqual(original);
+    expect(localStorage.getItem(backupKey)).toBeNull();
+    const backup = fixture.libraryFiles.get("webdavBackup") as { sources?: { payload?: unknown } } | undefined;
+    expect(backup?.sources?.payload).toEqual(original);
   });
 
   it("读取配置期间关闭再重开，不得继续发请求", async () => {
@@ -216,6 +229,7 @@ describe("WebDAV 音源总开关", () => {
     expect(fixture.request).toHaveBeenCalledTimes(1);
     expect(api.useCustomSourceStore.getState().sources).toEqual(original);
     expect(localStorage.setItem).not.toHaveBeenCalled();
+    expect(fixture.librarySave).not.toHaveBeenCalled();
   });
 
   it("脚本解压中关闭再开启，旧下载仍不能 replaceAll 或写备份", async () => {
@@ -234,6 +248,7 @@ describe("WebDAV 音源总开关", () => {
     expect((await result).error).toMatchObject(disabled);
     expect(api.useCustomSourceStore.getState().sources).toEqual(original);
     expect(localStorage.setItem).not.toHaveBeenCalled();
+    expect(fixture.librarySave).not.toHaveBeenCalled();
   });
 
   it("关闭音源后歌单手动上传和下载仍正常工作", async () => {
@@ -298,6 +313,7 @@ describe("关闭 LX 时释放应用同步等待", () => {
     expect(api.useCustomSourceStore.getState().sources).toEqual(original);
     expect(localStorage.getItem(metaKey)).toBeNull();
     expect(localStorage.getItem(backupKey)).toBeNull();
+    expect(fixture.libraryFiles.has("webdavBackup")).toBe(false);
   });
 
   it.each(["settings", "body", "inflate"])("在 %s 阶段等待时关闭，也立即结束应用等待", async (stage) => {
@@ -327,6 +343,7 @@ describe("关闭 LX 时释放应用同步等待", () => {
     expect(api.useCustomSourceStore.getState().sources).toEqual(original);
     expect(localStorage.getItem(metaKey)).toBeNull();
     expect(localStorage.getItem(backupKey)).toBeNull();
+    expect(fixture.libraryFiles.has("webdavBackup")).toBe(false);
   });
 
   it("取消等待后旧 PUT 仍在途，重开 LX 不能发起相互覆盖的第二个音源写入", async () => {

@@ -20,9 +20,11 @@ test('M-P0-8: AddToLocalPlaylistModal 单曲模式提供「我喜欢的音乐」
     'react-native': {
       Modal: ({ children }) => React.createElement('Modal', null, children),
       View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView',
+      KeyboardAvoidingView: 'KeyboardAvoidingView',
       TextInput: 'TextInput', ActivityIndicator: 'ActivityIndicator',
       Alert: { alert() {} },
       StyleSheet: { create: x => x, hairlineWidth: 1, absoluteFill: {} },
+      Platform: { OS: 'android' },
       useWindowDimensions: () => ({ height: 800 }),
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },

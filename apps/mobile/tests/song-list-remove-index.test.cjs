@@ -36,6 +36,7 @@ function setup({ loggerWarns }) {
     "@/services/downloadService": { getLastSelectQuality: async () => null },
     "@/services/downloadRecordSelectors": { selectDownloadProgress: () => null, selectDownloadStatus: () => null },
     "@/services/logger": { logger: { warn: (...args) => loggerWarns.push(args), info() {}, error() {} } },
+    "@/services/wyMvService": { getCachedWySongMvId: () => null, resolveWySongMvId: async () => null },
     "@/navigation/navigationRef": {}, "@/utils/modalSequence": { afterModalDismiss: fn => fn() },
     "@/components/ui/Toast": { showToast: (...args) => toasts.push(args) },
   });

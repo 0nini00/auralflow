@@ -250,7 +250,14 @@ describe('Batch 4 Desktop P2: 歌词点按跳转与偏移校准、云盘/历史�
     expect(host.textContent).toContain('历史曲二');
     expect(host.textContent).not.toContain('历史曲一');
 
-    await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="从历史移除 历史曲二"]')!.click(); });
+    const row = host.querySelector<HTMLElement>('.af-song-list-row')!;
+    await act(async () => {
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 120 }));
+    });
+    const removeItem = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find((btn) => btn.textContent?.includes('从当天历史移除'))!;
+    expect(removeItem).toBeDefined();
+    await act(async () => { removeItem.click(); });
     expect(useHistoryStore.getState().entries.map((e) => e.key)).toEqual(['wy:h1']);
   });
 

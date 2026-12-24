@@ -52,6 +52,8 @@ export function LyricSettingsContent() {
   const systemTheme = useThemeStore((s) => s.systemTheme);
   const accentColor = useThemeStore((s) => s.accentColor);
   const palette = getThemePalette(getResolvedTheme(mode, systemTheme), accentColor);
+  // 沉浸播放页恒定深色：预览底板与预览排版固定走暗色调色板，保证浅色主题下亮色预设同样清晰可见。
+  const previewPalette = getThemePalette("dark", accentColor);
 
   const fontSize = useLyricSettingsStore((s) => s.fontSize);
   const lineGap = useLyricSettingsStore((s) => s.lineGap);
@@ -106,7 +108,7 @@ export function LyricSettingsContent() {
     textAlign,
     fontWeight,
     textOpacity,
-    palette,
+    palette: previewPalette,
   });
   const inactiveTypography = buildLyricTypographyStyleModel({
     active: false,
@@ -118,7 +120,7 @@ export function LyricSettingsContent() {
     textAlign,
     fontWeight,
     textOpacity,
-    palette,
+    palette: previewPalette,
   });
 
   return (
@@ -279,7 +281,15 @@ export function LyricSettingsContent() {
       </SettingsCard>
 
       <SettingsCard style={styles.groupCard}>
-        <View style={[styles.previewBox, { backgroundColor: palette.surfaceMuted }]}>
+        <View
+          style={[
+            styles.previewBox,
+            {
+              backgroundColor: previewPalette.background,
+              borderColor: previewPalette.border,
+            },
+          ]}
+        >
           <Text
             numberOfLines={1}
             ellipsizeMode="tail"
@@ -475,6 +485,7 @@ const styles = StyleSheet.create({
   },
   previewBox: {
     borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: spacing.l,
     alignItems: "center",
     justifyContent: "center",

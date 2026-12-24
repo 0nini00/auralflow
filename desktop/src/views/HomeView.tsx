@@ -7,7 +7,8 @@ import { useDiscoverFeedStore } from "@/stores/discoverFeedStore";
 import { usePlayerStore } from "@/stores/playerStore";
 import { MusicCard } from "@/components/MusicCard";
 import { SectionHeader } from "@/components/SectionHeader";
-import { SongAddMenuButton } from "@/components/SongAddMenuButton";
+import { SongContextMenu, useSongContextMenu } from "@/components/SongContextMenu";
+import { usePlayNextAction } from "@/hooks/usePlayNextAction";
 import { CARD_COVER_CSS_SIZE, HERO_COVER_CSS_SIZE, coverSrc } from "@/utils/imageReferrerPolicy";
 import { buildPlaylistDetailPath } from "@/utils/playlistRoute";
 import { layoutTwoRows } from "@/utils/twoRowGrid";
@@ -27,6 +28,8 @@ export function HomeView() {
   // 未登录网易云时不渲染依赖账号的入口（私人 FM / 每日推荐由网易云账号提供）
   const account = useWyAccountStore((s) => s.account);
   const playQueue = usePlayerStore((s) => s.playQueue);
+  const handlePlayNext = usePlayNextAction();
+  const { menuState: contextMenu, openContextMenu, closeContextMenu } = useSongContextMenu();
 
   const recommended = useDiscoverFeedStore((s) => s.recommended);
   const recommendedStatus = useDiscoverFeedStore((s) => s.recommendedStatus);
@@ -175,19 +178,18 @@ export function HomeView() {
                 subtitle={track.singer}
                 coverUrl={coverSrc(track.img || track.picUrl, CARD_COVER_CSS_SIZE)}
                 onPlay={() => { void playQueue(previewSongs, index); }}
-                actions={
-                  <SongAddMenuButton
-                    song={track}
-                    className="af-music-card-action-btn"
-                    iconSize={15}
-                    title="添加到我的喜欢或歌单"
-                  />
-                }
+                onContextMenu={(event) => {
+                  openContextMenu(event, {
+                    song: track,
+                    onPlayNext: () => handlePlayNext(track),
+                  });
+                }}
               />
             ))}
           </div>
         )}
       </section>
+      <SongContextMenu state={contextMenu} onClose={closeContextMenu} />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useContext, useEffect, useLayoutEffect, useState } from "react";
 import {
   StyleSheet,
   Text,
@@ -6,9 +6,11 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import { NavigationContext } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, X } from "lucide-react-native";
 
+import { BottomInsetOwnershipContext } from "@/components/bottomInsetContext";
 import { Touchable } from "@/components/Touchable";
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
 import { radius, spacing, typography } from "@/theme/tokens";
@@ -61,11 +63,41 @@ export function BatchActionBar({
   style,
 }: BatchActionBarProps) {
   const insets = useSafeAreaInsets();
+  const navigation = useContext(NavigationContext);
+  const [isScreenFocused, setIsScreenFocused] = useState<boolean>(() =>
+    navigation?.isFocused ? navigation.isFocused() : true,
+  );
+  useEffect(() => {
+    if (!navigation?.addListener) {
+      setIsScreenFocused(true);
+      return;
+    }
+    setIsScreenFocused(navigation.isFocused ? navigation.isFocused() : true);
+    const unsubFocus = navigation.addListener("focus", () => setIsScreenFocused(true));
+    const unsubBlur = navigation.addListener("blur", () => setIsScreenFocused(false));
+    return () => {
+      unsubFocus?.();
+      unsubBlur?.();
+    };
+  }, [navigation]);
+  const bottomInsetOwnership = useContext(BottomInsetOwnershipContext);
   const mode = useThemeStore((state) => state.mode);
   const systemTheme = useThemeStore((state) => state.systemTheme);
   const accentColor = useThemeStore((state) => state.accentColor);
   const palette = getThemePalette(getResolvedTheme(mode, systemTheme), accentColor);
-  const effectiveBottomInset = applyBottomInset ? insets.bottom : 0;
+  // 处于 AppShell 内时以宿主安全区归属为准：Tab 页 / playerDock 已消费底部安全区时不再重复垫高；
+  // push 页无歌且当前页面聚焦时向 AppShell 认领安全区，失焦压栈时立即释放，避免底层多选页影响栈顶页。
+  const shouldApplyBottomInset =
+    applyBottomInset && (bottomInsetOwnership ? bottomInsetOwnership.canClaimBottomInset : true);
+  const shouldClaimFromShell =
+    Boolean(bottomInsetOwnership?.canClaimBottomInset) && applyBottomInset && isScreenFocused;
+
+  useLayoutEffect(() => {
+    if (!shouldClaimFromShell || !bottomInsetOwnership) return;
+    return bottomInsetOwnership.claimBottomInset();
+  }, [shouldClaimFromShell, bottomInsetOwnership]);
+
+  const effectiveBottomInset = shouldApplyBottomInset ? (insets.bottom ?? 0) : 0;
 
   return (
     <View

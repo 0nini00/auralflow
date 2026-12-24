@@ -1,5 +1,5 @@
 import { Play } from "lucide-react";
-import type { ReactNode } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 
 export interface MusicCardProps {
   title: string;
@@ -8,6 +8,7 @@ export interface MusicCardProps {
   size?: "sm" | "md" | "lg";
   onClick?: () => void;
   onPlay?: () => void;
+  onContextMenu?: (event: ReactMouseEvent<HTMLDivElement>) => void;
   actions?: ReactNode;
 }
 
@@ -18,6 +19,7 @@ export function MusicCard({
   size = "md",
   onClick,
   onPlay,
+  onContextMenu,
   actions,
 }: MusicCardProps) {
   const coverClass = `af-music-card-cover af-music-card-cover-${size}`;
@@ -26,7 +28,7 @@ export function MusicCard({
   const hitLabel = subtitle ? `${actionVerb} ${title} - ${subtitle}` : `${actionVerb} ${title}`;
 
   return (
-    <div className={`af-music-card af-music-card-${size}`}>
+    <div className={`af-music-card af-music-card-${size}`} onContextMenu={onContextMenu}>
       <div className={coverClass}>
         {coverUrl ? (
           <img src={coverUrl} alt="" loading="lazy" />

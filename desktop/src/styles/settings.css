@@ -1,6 +1,6 @@
 /* Settings View */
 .af-settings-view {
-  max-width: var(--af-content-max);
+  max-width: var(--af-reading-max);
   margin: 0;
   container: settings / inline-size;
 }
@@ -1635,6 +1635,26 @@
 [data-theme="dark"] .af-app-has-background .af-settings-tabs {
   background: rgba(15, 23, 42, calc(0.14 * var(--af-app-bg-mask)));
   border-bottom-color: rgba(226, 232, 240, 0.14);
+}
+
+/* 渐变动态背景模式下，吸顶标签栏改用轻半透明 + 模糊，避免在渐变底上浮出实心白/黑条带。 */
+html[data-gradient-background] .af-app:not(.af-app-has-background) .af-settings-tabs {
+  background: rgba(255, 255, 255, 0.12);
+  border-bottom-color: var(--af-border-secondary);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+
+html[data-theme="dark"][data-gradient-background] .af-app:not(.af-app-has-background) .af-settings-tabs {
+  background: rgba(13, 16, 14, 0.28);
+  border-bottom-color: var(--af-border-secondary);
+}
+
+html[data-gradient-background] .af-app:not(.af-app-has-background) .af-settings-card {
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+html[data-theme="dark"][data-gradient-background] .af-app:not(.af-app-has-background) .af-settings-card {
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 

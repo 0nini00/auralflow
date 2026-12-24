@@ -50,3 +50,18 @@ it('320px 视口滚动后只保留对应 DOM 范围，64px 行高与绝对索引
   act(() => current.click());
   expect(play).toHaveBeenCalledWith(100);
 });
+
+it('队列行支持右键打开统一上下文菜单并按 Esc 收起', () => {
+  const tracks = [{ id: '1', source: 'wy', name: '队列测试曲', singer: '歌手' }];
+  act(() => root.render(<QueuePanel tracks={tracks} currentIndex={0} play={vi.fn()} remove={vi.fn()} classes={IMMERSIVE_QUEUE_CLASSES} />));
+  const row = document.querySelector<HTMLElement>('.af-immersive-queue-item')!;
+  act(() => {
+    row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 180, clientY: 160 }));
+  });
+  const items = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+  expect(items.map((btn) => btn.textContent)).toEqual(['添加到我的喜欢或歌单', '下载']);
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+  expect(document.body.querySelector('[role="menu"]')).toBeNull();
+});

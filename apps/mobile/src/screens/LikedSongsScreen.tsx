@@ -124,7 +124,7 @@ export function LikedSongsScreen({ onNavigateToPlayer: _onNavigateToPlayer }: Li
         }
         contentContainerStyle={styles.listContent}
       />
-      <SongCollectionActions collection={collection} label="我喜欢的音乐" onRemove={removeFavorites} />
+      <SongCollectionActions collection={collection} label="我喜欢的音乐" onRemove={removeFavorites} applyBottomInset={!currentSong} />
     </ScreenScaffold>
   );
 }

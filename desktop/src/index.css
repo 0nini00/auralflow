@@ -856,8 +856,13 @@ html[data-gradient-background] .af-app::before {
 
 /* 面板轻微透出渐变，mesh 才不会只在 16px 的缝隙里可见；
    有背景图时由 .af-app-has-background 的规则接管。 */
+html[data-gradient-background] .af-app:not(.af-app-has-background) .af-topbar {
+  background: color-mix(in srgb, var(--af-bg-page) 76%, transparent);
+  backdrop-filter: blur(28px) saturate(150%);
+}
+
 html[data-gradient-background] .af-app:not(.af-app-has-background) .af-sidebar {
-  background: color-mix(in srgb, var(--af-bg-elevated) 82%, transparent);
+  background: color-mix(in srgb, var(--af-bg-page) 82%, transparent);
   backdrop-filter: blur(28px) saturate(150%);
 }
 
@@ -866,10 +871,39 @@ html[data-gradient-background] .af-app:not(.af-app-has-background) .af-content {
   backdrop-filter: blur(28px) saturate(150%);
 }
 
+html[data-gradient-background] .af-app:not(.af-app-has-background) .af-now-playing {
+  background: color-mix(in srgb, var(--af-bg-base) 80%, transparent);
+  backdrop-filter: blur(28px) saturate(150%);
+}
+
 /* 播放条与内容面板同层，渐变模式下也透出一点网格背景，形成完整的玻璃表面。 */
 html[data-gradient-background] .af-app:not(.af-app-has-background) .af-player-bar {
-  background: color-mix(in srgb, var(--af-bg-elevated) 84%, transparent);
+  background: color-mix(in srgb, var(--af-bg-page) 84%, transparent);
   backdrop-filter: blur(28px) saturate(150%);
+}
+
+/* 渐变背景模式下，卡片与控件表面同步切换为轻半透明，避免在渐变画布上浮出实心白/黑块。
+   作用域限定在 .af-app 内，挂载在 body 上的弹窗/浮层仍沿用不透明主题快照。 */
+html[data-gradient-background] .af-app:not(.af-app-has-background) {
+  --af-bg-elevated: rgba(255, 255, 255, 0.52);
+  --af-bg-surface: rgba(15, 23, 20, 0.045);
+  --af-bg-surface-hover: rgba(15, 23, 20, 0.08);
+  --af-bg-surface-pressed: rgba(15, 23, 20, 0.11);
+  --af-bg-secondary: rgba(15, 23, 20, 0.045);
+  --af-bg-hover: rgba(15, 23, 20, 0.08);
+  --af-border-primary: rgba(20, 32, 24, 0.11);
+  --af-border-secondary: rgba(20, 32, 24, 0.07);
+}
+
+html[data-theme="dark"][data-gradient-background] .af-app:not(.af-app-has-background) {
+  --af-bg-elevated: rgba(255, 255, 255, 0.055);
+  --af-bg-surface: rgba(255, 255, 255, 0.06);
+  --af-bg-surface-hover: rgba(255, 255, 255, 0.1);
+  --af-bg-surface-pressed: rgba(255, 255, 255, 0.14);
+  --af-bg-secondary: rgba(255, 255, 255, 0.06);
+  --af-bg-hover: rgba(255, 255, 255, 0.1);
+  --af-border-primary: rgba(255, 255, 255, 0.11);
+  --af-border-secondary: rgba(255, 255, 255, 0.07);
 }
 
 @media (prefers-reduced-motion: reduce) {

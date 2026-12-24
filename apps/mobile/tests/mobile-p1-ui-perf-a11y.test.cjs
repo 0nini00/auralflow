@@ -30,6 +30,8 @@ test('M-P1-1: SongList 稳定行键在删除首行后保持其余行 key 不变�
     '@/services/playerService': { queueSongToPlayNext: noop },
     '@/services/shareMusicService': {},
     '@/services/hapticService': {},
+    '@/services/logger': { logger: { warn() {}, error() {}, info() {} } },
+    '@/services/wyMvService': { getCachedWySongMvId: () => null, resolveWySongMvId: async () => null },
     '@/services/downloadService': { getLastSelectQuality: async () => null },
     '@/navigation/navigationRef': {},
     '@/utils/modalSequence': {},
@@ -321,6 +323,7 @@ test('M-P1-6: BatchActionBar 支持关闭底部双重 inset，且 Android 触控
       StyleSheet: { create: x => x, hairlineWidth: 1 },
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 34 }) },
+    '@react-navigation/native': { NavigationContext: React.createContext(undefined) },
     'lucide-react-native': { Check: 'Check', X: 'X' },
     '@/components/Touchable': { Touchable: 'Touchable' },
     '@/stores/themeStore': {

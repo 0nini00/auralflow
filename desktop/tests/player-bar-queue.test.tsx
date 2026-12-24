@@ -145,3 +145,36 @@ it('收起按钮把右栏关掉', () => {
   click(document.querySelector<HTMLButtonElement>('button[aria-label="收起正在播放面板"]')!);
   expect(useUiStore.getState().nowPlayingOpen).toBe(false);
 });
+
+it('右栏队列行右键弹出统一操作菜单，保留拖拽与移除按钮', () => {
+  act(() => { root.render(<NowPlayingPanel />); });
+  const row = document.querySelectorAll<HTMLElement>('.af-np-row')[1]!;
+  expect(row.querySelector('button[aria-label="从队列移除 第二首"]')).not.toBeNull();
+  act(() => {
+    row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 240, clientY: 180 }));
+  });
+  const items = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+  expect(items.map((btn) => btn.textContent)).toEqual(['添加到我的喜欢或歌单', '下载']);
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+  expect(document.body.querySelector('[role="menu"]')).toBeNull();
+});
+
+it('PlayerBar 定时关闭菜单打开时按 Esc 收起并将焦点交还给触发按钮', async () => {
+  await act(async () => { root.render(<PlayerBar />); });
+  const sleepBtn = document.querySelector<HTMLButtonElement>('button[aria-label="定时关闭"]')!;
+  expect(sleepBtn.getAttribute('aria-expanded')).toBe('false');
+  click(sleepBtn);
+  expect(document.querySelector('.af-sleep-menu')).not.toBeNull();
+  expect(sleepBtn.getAttribute('aria-expanded')).toBe('true');
+
+  const menuItem = document.querySelector<HTMLButtonElement>('.af-sleep-menu-item')!;
+  act(() => { menuItem.focus(); });
+  act(() => {
+    menuItem.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+  expect(document.querySelector('.af-sleep-menu')).toBeNull();
+  expect(sleepBtn.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(sleepBtn);
+});

@@ -18,6 +18,7 @@ test('下载进度变化不重新计算稳定的已完成行，列表按窗口�
     '@/components/PlaybackErrorState': { PlaybackErrorState: host('PlaybackErrorState') },
     '@/components/CachedImage': { CachedImage: host('Image') },
     '@/components/Touchable': { Touchable: host('Touchable') },
+    '@/components/ui/Toast': { showToast: noop },
     '@/services/downloadListMetadataModel': {
       buildCompletedDownloadMetadata: () => { completedRenders++; return {}; },
       buildDownloadingMetadata: () => ({}), buildFailedDownloadMetadata: () => ({}), formatDownloadSpeed: () => '',
@@ -69,6 +70,8 @@ test('虚拟SongList只交给FlatList窗口，不再调度分批挂载或复制�
     '@/stores/playerStore': { usePlayerStore: selector => selector({ currentSong: null }) },
     '@/services/playerService': { queueSongToPlayNext: noop },
     '@/services/shareMusicService': {}, '@/services/hapticService': {},
+    '@/services/logger': { logger: { warn() {}, error() {}, info() {} } },
+    '@/services/wyMvService': { getCachedWySongMvId: () => null, resolveWySongMvId: async () => null },
     '@/services/downloadService': { getLastSelectQuality: async () => null },
     '@/navigation/navigationRef': {}, '@/utils/modalSequence': {},
   });

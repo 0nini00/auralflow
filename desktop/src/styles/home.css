@@ -379,13 +379,26 @@
   background: rgba(15, 23, 42, 0.16);
 }
 
-/* 自定义壁纸下保留主题底衬，文字不直接落在明暗不定的图片上。 */
+/* 深色渐变背景下避免主推头出现实心黑块，改用半透明暗色玻璃底衬 */
+html[data-theme="dark"][data-gradient-background] .af-app:not(.af-app-has-background) .af-home-featured {
+  background: rgba(13, 18, 16, 0.34);
+  border-color: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(135%);
+}
+
+/* 自定义壁纸下保留随遮罩浓度联动的玻璃底衬，兼顾可读性与通透感。 */
 .af-app-has-background .af-home-featured {
   padding: 24px;
-  border: 1px solid var(--af-border-primary);
+  border: 1px solid rgba(255, 255, 255, 0.34);
   border-radius: var(--af-radius-xl);
-  background: color-mix(in srgb, var(--af-bg-page) calc(82% + 12% * var(--af-app-bg-mask, 1)), transparent);
-  backdrop-filter: blur(calc(var(--af-app-bg-blur, 0px) / 2));
+  background: color-mix(in srgb, var(--af-bg-page) calc(18% + 60% * var(--af-app-bg-mask, 1)), transparent);
+  backdrop-filter: blur(18px);
+}
+
+[data-theme="dark"] .af-app-has-background .af-home-featured {
+  border-color: rgba(226, 232, 240, 0.12);
+  background: color-mix(in srgb, var(--af-bg-page) calc(18% + 60% * var(--af-app-bg-mask, 1)), transparent);
+  backdrop-filter: blur(18px);
 }
 
 .af-app-has-background .af-section-action,

@@ -1,14 +1,13 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Play, Plus, Music2, Bookmark, BookmarkCheck, User, Disc3 } from "lucide-react";
+import { Music2, Bookmark, BookmarkCheck, User, Disc3 } from "lucide-react";
 import { registry } from "../services/sources";
 import { usePlayerStore } from "../stores/playerStore";
 import { useWyAccountStore } from "../stores/wyAccountStore";
 import { usePlaylistStore } from "../stores/playlistStore";
 import { VirtualList } from "@/components/VirtualList";
-import { SongAddMenuButton } from "@/components/SongAddMenuButton";
-import { VariantPickerButton } from "@/components/VariantPickerButton";
-import { DownloadQualityButton } from "@/components/DownloadQualityButton";
+import { SongContextMenu, useSongContextMenu } from "@/components/SongContextMenu";
+import { usePlayNextAction } from "@/hooks/usePlayNextAction";
 import { formatDuration } from "@/lib/utils";
 import { logger } from "@/services/logger";
 import { formatPlaylistSearchMeta } from "@/services/neteasePlaylistUtils";
@@ -222,19 +221,24 @@ const PlaylistResultRow = memo(function PlaylistResultRow({ playlist, isCollecte
     </div>
   );
 });
-const SongResultRow = memo(function SongResultRow({ music, index, queue, play }: {
-  music: MusicInfo; index: number; queue: MusicInfo[]; play: (queue: MusicInfo[], index: number) => unknown;
+const SongResultRow = memo(function SongResultRow({ music, index, queue, play, onContextMenu }: {
+  music: MusicInfo;
+  index: number;
+  queue: MusicInfo[];
+  play: (queue: MusicInfo[], index: number) => unknown;
+  onContextMenu: (event: ReactMouseEvent<HTMLElement>, music: MusicInfo) => void;
 }) {
   return (
     <div
-      className="af-search-result-item"
+      className="af-search-result-item af-search-song-item"
       data-search-result
       role="button"
       tabIndex={0}
       aria-label={`播放 ${music.name}`}
       onKeyDown={resultRowKeyDown}
       onClick={() => play(queue, index)}
-      title="单击播放"
+      onContextMenu={(event) => onContextMenu(event, music)}
+      title="左键播放，右键更多操作"
     >
       <span className="af-result-index">{index + 1}</span>
       <div className="af-result-cover">
@@ -249,41 +253,6 @@ const SongResultRow = memo(function SongResultRow({ music, index, queue, play }:
         <div className="af-result-subtitle" title={music.singer}>{music.singer}</div>
       </div>
       <div className="af-result-duration">{formatDuration(music.interval ?? 0)}</div>
-      <div className="af-result-actions">
-        <button
-          type="button"
-          className="af-action-btn"
-          onClick={(e) => { e.stopPropagation(); play(queue, index); }}
-          aria-label="播放"
-          title="播放"
-        >
-          <Play size={16} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="af-action-btn"
-          onClick={(e) => { e.stopPropagation(); usePlayerStore.getState().addToQueue(music); }}
-          aria-label="加入播放队列"
-          title="加入播放队列"
-        >
-          <Plus size={16} aria-hidden="true" />
-        </button>
-        <SongAddMenuButton
-          song={music}
-          iconSize={16}
-          title="添加到我的喜欢或歌单"
-        />
-        <VariantPickerButton
-          song={music}
-          iconSize={16}
-          title="其他版本"
-        />
-        <DownloadQualityButton
-          song={music}
-          iconSize={16}
-          title="下载"
-        />
-      </div>
     </div>
   );
 });
@@ -510,9 +479,25 @@ export function SearchView() {
     () => filteredSongGroups.map((group) => withSongVariants(group.primary, group.variants)),
     [filteredSongGroups],
   );
+  const playNext = usePlayNextAction();
+  const { menuState: contextMenu, openContextMenu, closeContextMenu } = useSongContextMenu();
+  const handleSongContextMenu = useCallback((event: ReactMouseEvent<HTMLElement>, music: MusicInfo) => {
+    openContextMenu(event, {
+      song: music,
+      onPlayNext: () => playNext(music),
+      onAddToQueue: () => usePlayerStore.getState().addToQueue(music),
+      showVariants: true,
+    });
+  }, [openContextMenu, playNext]);
   const renderSong = useCallback((music: MusicInfo, index: number) => (
-    <SongResultRow music={music} index={index} queue={playableSongQueue} play={playQueue} />
-  ), [playableSongQueue, playQueue]);
+    <SongResultRow
+      music={music}
+      index={index}
+      queue={playableSongQueue}
+      play={playQueue}
+      onContextMenu={handleSongContextMenu}
+    />
+  ), [playableSongQueue, playQueue, handleSongContextMenu]);
   const renderPlaylist = useCallback((playlist: PlaylistInfo) => (
     <PlaylistResultRow playlist={playlist}
       isCollected={playlist.source === "wy" ? wyCollectedIds.has(playlist.id) : importedPlaylistMarkers.has(buildImportedPlaylistMarker(playlist))}
@@ -1005,6 +990,7 @@ export function SearchView() {
           <div role="group" aria-label="搜索结果">
             <VirtualList items={playableSongQueue} rowHeight={98} measureRows className="af-search-results"
               scrollRootSelector=".af-content-scroll" keyboardItemSelector="[data-search-result]"
+              onScroll={closeContextMenu}
               getItemKey={searchItemKey} renderItem={renderSong} />
           </div>
         </section>
@@ -1021,6 +1007,7 @@ export function SearchView() {
           </button>
         </div>
       )}
+      <SongContextMenu state={contextMenu} onClose={closeContextMenu} />
     </div>
   );
 }

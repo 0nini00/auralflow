@@ -36,8 +36,8 @@ export function SongCollectionHeader({ collection, label }: { collection: SongCo
   </View>;
 }
 
-export function SongCollectionActions({ collection, label, onRemove }: {
-  collection: SongCollectionController; label: string; onRemove: (songs: MusicInfo[]) => Promise<void>;
+export function SongCollectionActions({ collection, label, onRemove, applyBottomInset = true }: {
+  collection: SongCollectionController; label: string; onRemove: (songs: MusicInfo[]) => Promise<void>; applyBottomInset?: boolean;
 }) {
   const [playlistSongs, setPlaylistSongs] = useState<MusicInfo[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -74,7 +74,7 @@ export function SongCollectionActions({ collection, label, onRemove }: {
   return <>
     {collection.selectionMode ? <BatchActionBar headerText={`已选 ${collection.selectedSongs.length} 首`}
       selectAllLabel="全选筛选结果" allSelected={collection.allSelected} onToggleSelectAll={collection.toggleSelectAll}
-      onExit={collection.exitSelection} busy={busy} actions={[
+      onExit={collection.exitSelection} busy={busy} applyBottomInset={applyBottomInset} actions={[
         { key: "playlist", label: "加入歌单", icon: <FolderPlus />, disabled: !collection.selectedSongs.length,
           onPress: () => setPlaylistSongs([...collection.selectedSongs]) },
         { key: "queue", label: "加入队列", icon: <ListEnd />, disabled: !collection.selectedSongs.length, onPress: addToQueue },

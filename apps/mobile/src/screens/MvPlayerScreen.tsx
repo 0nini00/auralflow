@@ -303,13 +303,26 @@ export function MvPlayerScreen({ mvId, title, artist, posterUrl, onBack }: MvPla
     };
   }, [startMedia, stopMedia, reportMediaError]);
 
-  const handleQuality = useCallback((nextQuality: MvResolution) => {
+  const handleQuality = useCallback(async (nextQuality: MvResolution) => {
     if (nextQuality === quality) return;
     lastPreferredResolution = nextQuality;
     setQuality(nextQuality);
-    // 清晰度只换媒体资源，不释放或新建音频会话。
-    if (sessionRef.current) void resolve(nextQuality, positionRef.current);
-  }, [quality, resolve]);
+    if (ended) {
+      positionRef.current = 0;
+    }
+    // 清晰度只换媒体资源，不释放或新建音频会话；若会话尚未建立或已中断，则按新档位重新启动。
+    const activeSession = sessionRef.current;
+    if (!activeSession) {
+      await startMedia();
+      return;
+    }
+    // session.start() 尚未完成时只记录新档位，待 startMedia() 完成后按最新 lastPreferredResolution 统一取链，避免并发双重 resolve。
+    if (!sessionReady) return;
+    if (await resolve(nextQuality, positionRef.current) && sessionRef.current === activeSession && mountedRef.current) {
+      setEnded(false);
+      setPaused(false);
+    }
+  }, [ended, quality, resolve, sessionReady, startMedia]);
 
   const enterFullscreen = useCallback(async () => {
     if (rotationPendingRef.current) return;
@@ -465,7 +478,7 @@ export function MvPlayerScreen({ mvId, title, artist, posterUrl, onBack }: MvPla
         {source && sessionReady ? <Video
           key={source.requestId}
           ref={videoRef}
-          source={{ uri: source.url }}
+          source={{ uri: source.url, headers: { Referer: "https://music.163.com/" } }}
           poster={posterUrl}
           posterResizeMode="contain"
           resizeMode="contain"

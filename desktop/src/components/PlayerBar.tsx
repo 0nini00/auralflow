@@ -68,6 +68,7 @@ export const PlayerBar: React.FC = () => {
   const startSongs = useSleepTimerStore((s) => s.startSongs);
   const cancelSleep = useSleepTimerStore((s) => s.cancel);
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
+  const sleepTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [lyricOpen, setLyricOpen] = useState(false);
   const [lyricLocked, setLyricLocked] = useState(false);
   const [lyricError, setLyricError] = useState('');
@@ -79,6 +80,13 @@ export const PlayerBar: React.FC = () => {
   }, []);
   const [immersiveLyricsOpen, setImmersiveLyricsOpen] = useState(false);
   const trackKey = currentTrack ? `${currentTrack.source}:${currentTrack.id}` : '';
+  // 切歌或错误恢复后清空已关闭记录，避免新歌曲或重试遇到同类错误时被永久隐藏。
+  useEffect(() => {
+    setDismissedPlaybackError(null);
+  }, [trackKey]);
+  useEffect(() => {
+    if (!playbackError) setDismissedPlaybackError(null);
+  }, [playbackError]);
 
   useEffect(() => {
     void isLyricWindowOpen().then(setLyricOpen).catch(() => undefined);
@@ -140,6 +148,21 @@ export const PlayerBar: React.FC = () => {
       }, 4000);
     }
   };
+
+  useEffect(() => {
+    if (!sleepMenuOpen || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSleepMenuOpen(false);
+      sleepTriggerRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [sleepMenuOpen]);
 
   // 必须在 early return 之前调用（hooks 规则）；无当前歌曲时它会清掉氛围变量。
   useArtworkAmbience();
@@ -320,9 +343,13 @@ export const PlayerBar: React.FC = () => {
 
           <div className="af-sleep-timer-wrapper">
             <button
+              ref={sleepTriggerRef}
+              type="button"
               onClick={() => setSleepMenuOpen((v) => !v)}
               className={`af-control-btn ${sleepMode !== 'off' ? 'af-active' : ''}`}
               aria-label={sleepLabel}
+              aria-haspopup="menu"
+              aria-expanded={sleepMenuOpen}
               data-tooltip={sleepLabel}
             >
               <Timer size={17} />

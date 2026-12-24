@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, Info, TriangleAlert } from "lucide-react-native";
 
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
@@ -131,6 +132,7 @@ function ToastRow({ item }: { item: ToastItem }) {
 }
 
 export function ToastHost() {
+  const insets = useSafeAreaInsets();
   const [visible, setVisible] = useState<ToastItem[]>(items);
 
   useEffect(() => {
@@ -145,7 +147,17 @@ export function ToastHost() {
   if (visible.length === 0) return null;
 
   return (
-    <View pointerEvents="box-none" style={styles.host}>
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.host,
+        {
+          top: (insets.top ?? 0) + spacing.xs,
+          left: Math.max(spacing.m, insets.left ?? 0),
+          right: Math.max(spacing.m, insets.right ?? 0),
+        },
+      ]}
+    >
       {visible.map((item) => (
         <ToastRow key={item.id} item={item} />
       ))}
@@ -156,7 +168,8 @@ export function ToastHost() {
 const styles = StyleSheet.create({
   host: {
     position: "absolute",
-    // SafeAreaView 已经吃掉了状态栏高度，这里的 0 就是「顶栏之下、页面之上」
+    // RN 绝对定位会忽略 SafeAreaView 的 padding，且设置/沉浸/MV 页本身关闭了顶部安全区，
+    // 因此 top/left/right 均由 useSafeAreaInsets 动态叠加。
     top: spacing.xs,
     left: spacing.m,
     right: spacing.m,

@@ -467,7 +467,10 @@ export type LibraryNamespace =
   // 云盘列表缓存（只存列表与容量，带保鲜期；见 services/cloudDriveCache）。
   | "cloudDrive"
   | "audioIndex"
-  | "listeningStats";
+  | "listeningStats"
+  // WebDAV 同步大数据（云端歌单引用与同步前本地备份），落盘规避 WebView localStorage 配额。
+  | "webdavCloudRefs"
+  | "webdavBackup";
 
 /** 读取某个 namespace；文件不存在或为空返回 null */
 export async function libraryLoad<T = unknown>(

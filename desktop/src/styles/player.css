@@ -837,6 +837,28 @@
   }
 }
 
+/* 900px 窄窗（含倍速徽标）下继续收窄左/中列下限与右列间距，防止音量条右端溢出 */
+@media (max-width: 1020px) {
+  .af-player-bar {
+    grid-template-columns: minmax(172px, 1fr) minmax(290px, 1.4fr) auto;
+    gap: 10px;
+    padding: 0 10px;
+  }
+
+  .af-player-right {
+    gap: 4px;
+  }
+
+  .af-player-volume {
+    gap: 5px;
+    margin: 0 2px;
+  }
+
+  .af-volume-track {
+    width: 48px;
+  }
+}
+
 /* 沉浸式播放：单一全窗表面，封面与歌词共享可用高度。 */
 .af-immersive-lyrics {
   --af-immersive-bg: #143031;
@@ -1162,18 +1184,43 @@
 .af-immersive-more-action > span,
 .af-immersive-more-speed > span { white-space: nowrap; }
 .af-immersive-more-speed { min-height: 50px; }
-.af-immersive-more-speed select {
-  width: 76px;
+.af-immersive-more-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 96px;
   height: 32px;
-  padding: 4px 7px;
+  padding: 0 10px 0 12px;
   border: 1px solid var(--af-border-secondary);
-  border-radius: var(--af-radius-sm);
+  border-radius: var(--af-radius-md);
   color: var(--af-popover-ink);
   background: var(--af-bg-surface);
   font: inherit;
   font-size: var(--af-font-size-xs);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+.af-immersive-more-select:hover {
+  background: var(--af-bg-surface-hover);
+  border-color: var(--af-border-primary);
+}
+.af-immersive-more-select[aria-expanded="true"] {
+  border-color: var(--af-accent-primary);
+  background: color-mix(in srgb, var(--af-accent-primary) 10%, var(--af-bg-surface));
+  color: var(--af-accent-ink);
+}
+.af-immersive-more-select > svg {
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: transform 160ms ease, opacity 160ms ease;
+}
+.af-immersive-more-select[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+  opacity: 1;
 }
 .af-immersive-more-speed + .af-immersive-more-action {
   border-top: 1px solid var(--af-border-secondary);
@@ -1869,13 +1916,6 @@
   font-size: var(--af-font-size-xs);
   color: var(--af-popover-ink-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.af-similar-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
 }
 
 .af-spin {

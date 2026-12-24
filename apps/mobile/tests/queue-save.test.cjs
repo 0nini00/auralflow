@@ -5,7 +5,7 @@ const React = mobileRequire('react');
 const { create, act } = mobileRequire('react-test-renderer');
 test('保存队列保留打开时快照，失败保留输入供重试', async t => {
   const calls = []; const toast = []; let fail = true;
-  const loader = createLoader({ react: React, 'react-native': { View:'View',Text:'Text',TextInput:'TextInput',Modal:'Modal',ScrollView:'ScrollView',StyleSheet:{create:x=>x}},
+  const loader = createLoader({ react: React, 'react-native': { View:'View',Text:'Text',TextInput:'TextInput',Modal:'Modal',ScrollView:'ScrollView',KeyboardAvoidingView:'KeyboardAvoidingView',Platform:{OS:'android'},StyleSheet:{create:x=>x}},
     '@/components/ui/Button': { Button:'Button' }, '@/components/ui/Toast':{showToast:x=>toast.push(x)},
     '@/stores/playlistStore': { usePlaylistStore: { getState: () => ({
       createLocalPlaylistWithSongs: async input => { calls.push(input); if (fail) throw new Error('disk full'); },
@@ -31,7 +31,7 @@ test('同一拍重复点击保存只创建一份歌单', async t => {
   let finish;
   const gate = new Promise(resolve => { finish = resolve; });
   const load = createLoader({ react: React,
-    'react-native': { View:'View',Text:'Text',TextInput:'TextInput',Modal:'Modal',ScrollView:'ScrollView',StyleSheet:{create:x=>x} },
+    'react-native': { View:'View',Text:'Text',TextInput:'TextInput',Modal:'Modal',ScrollView:'ScrollView',KeyboardAvoidingView:'KeyboardAvoidingView',Platform:{OS:'android'},StyleSheet:{create:x=>x} },
     '@/components/ui/Button': { Button:'Button' }, '@/components/ui/Toast':{showToast() {}},
     '@/stores/playlistStore': { usePlaylistStore: { getState: () => ({
       createLocalPlaylistWithSongs: async input => { calls.push(input); await gate; },

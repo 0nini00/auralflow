@@ -89,7 +89,6 @@ it("远端文件不存在（404）时首次上传直接放行", async () => {
 
 it("自动同步只重试一次，持续冲突时保留云端版本并报错", async () => {
   await loadStores();
-  const save = vi.spyOn(localStorage, "setItem");
   const { autoSyncPlaylistsOnce } = await import("@/services/webdavSyncService");
   const versions: string[] = [];
   f.request.mockImplementation(async (_url, init) => {
@@ -103,21 +102,20 @@ it("自动同步只重试一次，持续冲突时保留云端版本并报错", a
   });
   await expect(autoSyncPlaylistsOnce()).rejects.toMatchObject({ name: "CloudUploadConflictError" });
   expect(versions).toEqual(['"a"', '"b"']);
-  expect(save.mock.calls.filter(([key]) => key === "auralflow:webdav:backup:playlists")).toHaveLength(1);
+  expect(f.save.mock.calls.filter(([namespace]) => namespace === "webdavBackup")).toHaveLength(1);
   expect(storage.has("auralflow:webdav:localMeta:playlists")).toBe(false);
 });
 
 it("云端歌单引用写入失败时不上传旧引用", async () => {
   await loadStores();
   const { autoSyncPlaylistsOnce } = await import("@/services/webdavSyncService");
-  vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
-    if (key.endsWith("cloudPlaylistRefs")) throw new Error("quota");
-    storage.set(key, value);
+  f.save.mockImplementation(async (namespace: string) => {
+    if (namespace === "webdavCloudRefs") throw new Error("disk write failed");
   });
   f.request.mockImplementation(async () => response(JSON.stringify({
     version: "3", lastModified: 5000, data: { loveList: [], userList: [{ id: "123", name: "cloud", source: "wy", list: [] }] },
   })));
-  await expect(autoSyncPlaylistsOnce()).rejects.toThrow("quota");
+  await expect(autoSyncPlaylistsOnce()).rejects.toThrow("disk write failed");
   expect(f.request.mock.calls.some(([, init]) => init.method === "PUT")).toBe(false);
 });
 

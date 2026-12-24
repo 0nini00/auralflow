@@ -49,6 +49,7 @@ test('M-P2-4: DownloadList 为非空分组展示分组标题，且不破坏已�
     '@/components/PlaybackErrorState': { PlaybackErrorState: host('PlaybackErrorState') },
     '@/components/CachedImage': { CachedImage: host('Image') },
     '@/components/Touchable': { Touchable: host('Touchable') },
+    '@/components/ui/Toast': { showToast: noop },
     '@/services/downloadListMetadataModel': {
       buildCompletedDownloadMetadata: () => {
         completedRenders++;

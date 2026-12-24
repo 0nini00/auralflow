@@ -40,6 +40,19 @@ button:focus-visible {
   --af-button-active-bg: rgba(var(--af-accent-primary-rgb), 0.24);
 }
 
+/* 渐变背景模式下同步重新声明按钮表面色，避免继承 :root 冻结的实心灰/黑。 */
+html[data-gradient-background] .af-app:not(.af-app-has-background) {
+  --af-button-secondary-bg: rgba(15, 23, 20, 0.05);
+  --af-button-secondary-hover-bg: rgba(15, 23, 20, 0.09);
+  --af-button-active-bg: rgba(var(--af-accent-primary-rgb), 0.14);
+}
+
+html[data-theme="dark"][data-gradient-background] .af-app:not(.af-app-has-background) {
+  --af-button-secondary-bg: rgba(255, 255, 255, 0.07);
+  --af-button-secondary-hover-bg: rgba(255, 255, 255, 0.12);
+  --af-button-active-bg: rgba(var(--af-accent-primary-rgb), 0.2);
+}
+
 .af-btn-primary,
 .af-btn-secondary,
 .af-button-primary,

@@ -168,6 +168,11 @@ function renderScreen({ width = 390, height = 844, currentPage = 0, overlay = {}
       typography: { caption: 12, body: 15, title: 17, heading: 20, display: 28 },
     },
     "@/services/immersiveLayoutModel": model,
+    "@/services/logger": { logger: { warn() {}, error() {}, info() {} } },
+    "@/services/wyMvService": {
+      getCachedWySongMvId: (song) => (song && song.source === "wy" ? (song.mvId || null) : null),
+      resolveWySongMvId: async () => null,
+    },
     "@/stores/themeStore": { useThemeStore: (select) => select({}), getResolvedTheme: () => "dark" },
     "@/stores/lyricSettingsStore": { useLyricSettingsStore: (select) => select({ fontSize: 22, showLyricProgress: true, immersiveBackground: background }) },
   };

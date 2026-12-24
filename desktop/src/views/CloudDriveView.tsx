@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Cloud, Clock, Loader2, Play, RefreshCw, Shuffle, CornerDownRight, Trash2, Upload, Music2, Search, X } from 'lucide-react';
+import { Cloud, Clock, Loader2, Play, RefreshCw, Shuffle, Trash2, Upload, Music2, Search, X } from 'lucide-react';
 import { cloudQualityLabel, shuffleItems } from '@lx/core';
 import { useWyAccountStore } from '@/stores/wyAccountStore';
 import { useCloudDriveStore } from '@/stores/cloudDriveStore';
@@ -7,8 +7,7 @@ import { useCloudUploadStore } from '@/stores/cloudUploadStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useUiStore } from '@/stores/uiStore';
 import { CloudUploadPanel } from '@/components/CloudUploadPanel';
-import { SongAddMenuButton } from '@/components/SongAddMenuButton';
-import { DownloadQualityButton } from '@/components/DownloadQualityButton';
+import { SongContextMenu, useSongContextMenu } from '@/components/SongContextMenu';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { showToast } from '@/components/ui/Toast';
 import { VirtualList } from '@/components/VirtualList';
@@ -55,6 +54,7 @@ export function CloudDriveView() {
   const uploadRunning = useCloudUploadStore((s) => s.running);
 
   const playNext = usePlayNextAction();
+  const { menuState: contextMenu, openContextMenu, closeContextMenu } = useSongContextMenu();
   const playQueue = usePlayerStore((s) => s.playQueue);
   const [pendingPlayAction, setPendingPlayAction] = useState<PendingPlayAction>(null);
   const [filterQuery, setFilterQuery] = useState('');
@@ -295,11 +295,11 @@ export function CloudDriveView() {
                 <div className="af-col-artist">艺术家</div>
                 <div className="af-col-album">专辑</div>
                 <div className="af-col-duration"><Clock size={16} /></div>
-                <div className="af-col-actions"></div>
               </div>
 
               <div className="af-song-list-body">
                 <VirtualList items={visibleSongs} rowHeight={52} scrollRootSelector=".af-content-scroll"
+                  onScroll={closeContextMenu}
                   getItemKey={(song) => `${song.source}:${song.id}`} renderItem={(song, index) => {
                   const qualityLabel = cloudQualityLabel(song.cloudMeta?.bitrate);
                   const rowKey = `${song.source}-${song.id}-${index}`;
@@ -316,7 +316,21 @@ export function CloudDriveView() {
                         void runPlayQueueAction(`track:${index}`, visibleSongs, index);
                       }}
                       onClick={() => runPlayQueueAction(`track:${index}`, visibleSongs, index)}
-                      title="单击播放"
+                      onContextMenu={(event) => {
+                        openContextMenu(event, {
+                          song,
+                          onPlayNext: () => playNext(song),
+                          extraActions: [{
+                            key: 'delete-cloud',
+                            label: '从云盘删除',
+                            icon: <Trash2 size={15} aria-hidden="true" />,
+                            danger: true,
+                            disabled: uploadRunning,
+                            onSelect: () => { void handleDelete(song); },
+                          }],
+                        });
+                      }}
+                      title="左键播放，右键更多操作"
                     >
                   <div className="af-col-index">{index + 1}</div>
 
@@ -337,32 +351,11 @@ export function CloudDriveView() {
                   <div className="af-col-artist">{song.singer}</div>
                   <div className="af-col-album">{song.albumName || '-'}</div>
                   <div className="af-col-duration">{formatDuration(song.interval || 0)}</div>
-
-                  <div className="af-col-actions" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      className="af-action-btn"
-                      onClick={() => playNext(song)}
-                      title="下一首播放"
-                      aria-label="下一首播放"
-                    >
-                      <CornerDownRight size={14} />
-                    </button>
-                    <SongAddMenuButton song={song} iconSize={14} title="添加到我的喜欢或歌单" />
-                    <DownloadQualityButton song={song} iconSize={14} title="下载" />
-                    <button
-                      className="af-action-btn af-delete-btn"
-                      onClick={() => void handleDelete(song)}
-                      disabled={uploadRunning}
-                      title="从云盘删除"
-                      aria-label="从云盘删除"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
                 </div>
               );
             }} />
           </div>
+          <SongContextMenu state={contextMenu} onClose={closeContextMenu} />
           </>
           )}
         </div>

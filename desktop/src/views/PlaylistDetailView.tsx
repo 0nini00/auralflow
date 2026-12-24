@@ -5,16 +5,15 @@ import { useFavoritesStore } from '@/stores/favoritesStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useWyAccountStore } from '@/stores/wyAccountStore';
 import { getSource } from '@/services/sources/sourceService';
-import { SongAddMenu } from '@/components/SongAddMenuButton';
+import { SongContextMenu, useSongContextMenu } from '@/components/SongContextMenu';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
-import { DownloadQualityMenu } from '@/components/DownloadQualityButton';
 import { VirtualList } from '@/components/VirtualList';
 import { formatDuration } from '@/lib/utils';
 import { buildImportedPlaylistMarker, extractImportedPlaylistMarkers } from '@/utils/shared';
 import { getPlaylistCover } from '@/utils/playlistCover';
 import { DETAIL_COVER_CSS_SIZE, ROW_COVER_CSS_SIZE, coverSrc } from '@/utils/imageReferrerPolicy';
 import { canDeleteWyPlaylist, formatPlayCount, shuffleItems, type MusicInfo, type PlaylistInfo, type SourceTag } from '@lx/core';
-import { Play, Shuffle, Trash2, Clock, Loader2, CornerDownRight, Bookmark, BookmarkCheck, BookmarkX, RefreshCw, LocateFixed, ListPlus, Download, Music2, Search, X } from 'lucide-react';
+import { Play, Shuffle, Trash2, Clock, Loader2, Bookmark, BookmarkCheck, BookmarkX, RefreshCw, LocateFixed, Music2, Search, X } from 'lucide-react';
 
 import { usePlayNextAction } from "@/hooks/usePlayNextAction";
 interface PlaylistSongsRequest {
@@ -68,8 +67,7 @@ export function PlaylistDetailView() {
   const actionRouteRef = useRef<object | null>(null);
   const [actionStatus, setActionStatus] = useState('');
   const [pendingPlayAction, setPendingPlayAction] = useState<PendingPlayAction>(null);
-  const [addMenu, setAddMenu] = useState<{ song: MusicInfo; anchor: HTMLElement } | null>(null);
-  const [downloadMenu, setDownloadMenu] = useState<{ song: MusicInfo; anchor: HTMLElement } | null>(null);
+  const { menuState: contextMenu, openContextMenu, closeContextMenu } = useSongContextMenu();
   const [locateScrollIndex, setLocateScrollIndex] = useState<number | undefined>(undefined);
   const [locateScrollKey, setLocateScrollKey] = useState(0);
   const [locatedSongIndex, setLocatedSongIndex] = useState<number | null>(null);
@@ -171,13 +169,12 @@ export function PlaylistDetailView() {
 
   useEffect(() => {
     setActionStatus('');
-    setAddMenu(null);
-    setDownloadMenu(null);
+    closeContextMenu();
     setLocateScrollIndex(undefined);
     setLocatedSongIndex(null);
     void loadPlaylistSongs();
     return () => { songsRequestSeq.current += 1; };
-  }, [loadPlaylistSongs]);
+  }, [loadPlaylistSongs, closeContextMenu]);
 
   // render 也按身份取值，不能在新路由 effect 执行前短暂展示旧歌单。
   const activeRequest = songsRequest?.identity === requestIdentity ? songsRequest : null;
@@ -602,7 +599,6 @@ export function PlaylistDetailView() {
               <div className="af-col-artist">艺术家</div>
               <div className="af-col-album">专辑</div>
               <div className="af-col-duration"><Clock size={16} /></div>
-              <div className="af-col-actions"></div>
             </div>
 
             <VirtualList
@@ -612,14 +608,12 @@ export function PlaylistDetailView() {
               scrollToIndex={locateScrollIndex}
               scrollToKey={locateScrollKey}
               scrollRootSelector=".af-content-scroll"
-              onScroll={() => {
-                setAddMenu(null);
-                setDownloadMenu(null);
-              }}
+              onScroll={closeContextMenu}
               renderItem={(song, index) => {
                 const songCoverUrl = coverSrc(song.img?.trim() || song.picUrl, ROW_COVER_CSS_SIZE);
                 const isCurrentSong = visibleCurrentSongIndex === index;
                 const isLocatedSong = locatedSongIndex === index;
+                const canRemoveSong = (!isWyPlaylist && !isRemotePlaylist) || isWyOwned;
 
                 return (
                   <div
@@ -633,7 +627,23 @@ export function PlaylistDetailView() {
                       handlePlayTrack(index);
                     }}
                     onClick={() => handlePlayTrack(index)}
-                    title="单击播放"
+                    onContextMenu={(event) => {
+                      openContextMenu(event, {
+                        song,
+                        onPlayNext: () => handlePlayNext(song),
+                        extraActions: canRemoveSong
+                          ? [{
+                              key: 'remove',
+                              label: '从歌单移除',
+                              icon: <Trash2 size={15} aria-hidden="true" />,
+                              danger: true,
+                              disabled: wyActionPending,
+                              onSelect: () => handleRemoveSong(song),
+                            }]
+                          : undefined,
+                      });
+                    }}
+                    title="左键播放，右键更多操作"
                   >
                     <div className="af-col-index">
                       {isCurrentSong ? (
@@ -661,54 +671,6 @@ export function PlaylistDetailView() {
                     <div className="af-col-artist">{song.singer}</div>
                     <div className="af-col-album">{song.albumName || '-'}</div>
                     <div className="af-col-duration">{formatDuration(song.interval || 0)}</div>
-
-                    <div className="af-col-actions" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        className="af-action-btn"
-                        onClick={() => handlePlayNext(song)}
-                        title="下一首播放"
-                        aria-label="下一首播放"
-                      >
-                        <CornerDownRight size={14} />
-                      </button>
-                      <button
-                        className="af-action-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setAddMenu({ song, anchor: e.currentTarget });
-                        }}
-                        title="添加到我的喜欢或歌单"
-                        aria-label="添加到我的喜欢或歌单"
-                        aria-haspopup="menu"
-                        aria-expanded={addMenu?.song === song}
-                      >
-                        <ListPlus size={14} />
-                      </button>
-                      <button
-                        className="af-action-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDownloadMenu({ song, anchor: e.currentTarget });
-                        }}
-                        title="下载"
-                        aria-label="下载"
-                        aria-haspopup="menu"
-                        aria-expanded={downloadMenu?.song === song}
-                      >
-                        <Download size={14} />
-                      </button>
-                      {((!isWyPlaylist && !isRemotePlaylist) || isWyOwned) && (
-                        <button
-                          className="af-action-btn"
-                          onClick={() => handleRemoveSong(song)}
-                          title="从歌单移除"
-                          aria-label="从歌单移除"
-                          disabled={wyActionPending}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
                   </div>
                 );
               }}
@@ -719,23 +681,7 @@ export function PlaylistDetailView() {
         )}
       </div>
 
-      {addMenu && (
-        <SongAddMenu
-          key={`${addMenu.song.source}:${addMenu.song.id}`}
-          song={addMenu.song}
-          anchor={addMenu.anchor}
-          onClose={() => setAddMenu(null)}
-        />
-      )}
-
-      {downloadMenu && (
-        <DownloadQualityMenu
-          key={`${downloadMenu.song.source}:${downloadMenu.song.id}`}
-          song={downloadMenu.song}
-          anchor={downloadMenu.anchor}
-          onClose={() => setDownloadMenu(null)}
-        />
-      )}
+      <SongContextMenu state={contextMenu} onClose={closeContextMenu} />
 
     </div>
   );

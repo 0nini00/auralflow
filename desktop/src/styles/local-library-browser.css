@@ -142,20 +142,16 @@
 .af-local-track-artist, .af-local-track-album, .af-local-track-duration, .af-local-track-number { color: var(--af-text-secondary); }
 .af-local-track-number, .af-local-track-duration { text-align: center; font-size: var(--af-font-size-xs); font-variant-numeric: tabular-nums; }
 .af-local-track-cover { position: relative; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; background: var(--af-bg-elevated); border-radius: var(--af-radius-sm); overflow: hidden; }
-.af-local-track-play-icon { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--af-bg-elevated); color: var(--af-accent-strong); opacity: 0; }
+.af-local-track-play-icon { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 14, 12, 0.56); color: #fff; opacity: 0; }
 .af-local-track:hover .af-local-track-play-icon, .af-local-track:focus-within .af-local-track-play-icon, .af-local-track.af-current .af-local-track-play-icon { opacity: 1; }
-.af-local-track-actions { display: flex; align-items: center; width: 144px; justify-content: flex-end; flex-shrink: 0; }
-.af-local-track-actions button { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 0; border-radius: var(--af-radius-sm); color: var(--af-text-secondary); background: transparent; }
-.af-local-track-actions button:hover { background: var(--af-bg-elevated); color: var(--af-text-primary); }
-.af-local-tracks-heading { display: grid; grid-template-columns: 24px 40px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 56px 140px; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--af-border-secondary); color: var(--af-text-secondary); font-size: var(--af-font-size-xs); }
-.af-local-tracks-heading > span:nth-last-child(-n+2) { text-align: center; }
+.af-local-tracks-heading { display: grid; grid-template-columns: 24px 40px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 56px; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--af-border-secondary); color: var(--af-text-secondary); font-size: var(--af-font-size-xs); }
+.af-local-tracks-heading > span:last-child { text-align: center; }
 .af-local-tracks-grid { display: grid; gap: 16px; }
 .af-local-tracks-grid .af-local-track { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 12px; border: 1px solid var(--af-border-secondary); border-radius: var(--af-radius-lg); background: var(--af-bg-surface); }
 .af-local-tracks-grid .af-local-track-play { display: flex; flex-direction: column; align-items: stretch; gap: 6px; height: auto; padding: 0; }
 .af-local-tracks-grid .af-local-track-cover { width: 100%; height: auto; aspect-ratio: 1; margin-bottom: 6px; }
 .af-local-tracks-grid .af-local-track-number, .af-local-tracks-grid .af-local-track-album { display: none; }
 .af-local-tracks-grid .af-local-track-duration { text-align: left; }
-.af-local-tracks-grid .af-local-track-actions { align-self: flex-end; }
 .af-local-browser button:focus-visible, .af-local-breadcrumb h2:focus-visible { outline: 2px solid var(--af-border-focus); outline-offset: -2px; }
 .af-local-browser { container: local-library / inline-size; min-width: 0; }
 @container local-library (max-width: 800px) {
@@ -164,16 +160,14 @@
   .af-local-layout-toggle { margin-left: auto; }
   .af-local-tracks-list .af-local-track-album, .af-local-tracks-heading > span:nth-child(5) { display: none; }
   .af-local-track-play { grid-template-columns: 24px 40px minmax(0, 2fr) minmax(0, 1fr) 48px; gap: 8px; }
-  .af-local-tracks-heading { grid-template-columns: 24px 40px minmax(0, 2fr) minmax(0, 1fr) 48px 144px; gap: 8px; }
+  .af-local-tracks-heading { grid-template-columns: 24px 40px minmax(0, 2fr) minmax(0, 1fr) 48px; gap: 8px; }
 }
 @container local-library (max-width: 560px) {
   /* 横向留白已统一由 .af-content-scroll 提供，窄屏也不再各自收放 */
   .af-local-breadcrumb { flex-wrap: wrap; }
   .af-local-tracks-list .af-local-track-artist, .af-local-tracks-heading > span:nth-child(4) { display: none; }
   .af-local-track-play { grid-template-columns: 24px 40px minmax(0, 1fr) 48px; }
-  .af-local-tracks-heading { grid-template-columns: 24px 40px minmax(0, 1fr) 48px 128px; }
-  .af-local-track-actions { width: 128px; }
-  .af-local-track-actions button { width: 32px; height: 32px; }
+  .af-local-tracks-heading { grid-template-columns: 24px 40px minmax(0, 1fr) 48px; }
 }
 
 @container local-library (max-width: 380px) {
@@ -183,9 +177,7 @@
   .af-local-tracks-heading > span:nth-child(6) { display: none; }
   .af-local-track-play { grid-template-columns: 32px minmax(0, 1fr); }
   .af-local-tracks-list .af-local-track-cover { width: 32px; height: 32px; }
-  .af-local-tracks-heading { grid-template-columns: 32px minmax(0, 1fr) 112px; }
-  .af-local-track-actions { width: 112px; }
-  .af-local-track-actions button { width: 28px; height: 28px; }
+  .af-local-tracks-heading { grid-template-columns: 32px minmax(0, 1fr); }
 }
 
 /* 封面驱动：本地曲库的头部与分组卡去掉分割线和描边，让封面与表面色承担层次。 */

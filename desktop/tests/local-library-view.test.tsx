@@ -113,7 +113,14 @@ describe('本地音乐页面集成', () => {
     expect(useLibraryStore.getState().addSongs).toHaveBeenLastCalledWith([tracks[1]]);
     await click('刷新');
     expect(useLibraryStore.getState().refreshLibrary).toHaveBeenCalledOnce();
-    await act(async () => { root().findByProps({ 'aria-label': '移除 Alpha' }).props.onClick(); });
+    const firstRow = root().findAllByProps({ className: 'af-local-track ' })[0];
+    await act(async () => {
+      firstRow.props.onContextMenu({ preventDefault: vi.fn(), stopPropagation: vi.fn(), clientX: 80, clientY: 100, currentTarget: {} });
+    });
+    const removeItem = root().findAllByProps({ role: 'menuitem' })
+      .find((node) => node.findAllByType('span').some((s) => s.children.join('') === '从曲库移除'))!;
+    expect(removeItem).toBeDefined();
+    await act(async () => { removeItem.props.onClick(); });
     expect(useLibraryStore.getState().removeSong).toHaveBeenCalledWith('0');
   });
 });

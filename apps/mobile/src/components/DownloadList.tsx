@@ -1,6 +1,6 @@
 import React from "react";
 import { Alert, SectionList, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import { Pause, Play, RotateCcw, Trash2, X } from "lucide-react-native";
+import { Pause, Play, RotateCcw, X } from "lucide-react-native";
 import type { MusicInfo } from "@lx/core";
 
 import type { DownloadQuality } from "@/stores/downloadStore";
@@ -11,6 +11,7 @@ import { PlaybackErrorState } from "@/components/PlaybackErrorState";
 import { CachedImage } from "@/components/CachedImage";
 import { Touchable } from "@/components/Touchable";
 import { ActionButton } from "@/components/ActionButton";
+import { showToast } from "@/components/ui/Toast";
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
 import { layout, radius, spacing, typography } from "@/theme/tokens";
 import {
@@ -262,55 +263,79 @@ const DownloadRow = React.memo(function DownloadRow({ item: entry, kind, onPlay:
   return (
     <Touchable
       key={key}
-      style={[styles.downloadItem, { backgroundColor: palette.surface }]}
+      style={[styles.downloadItem, styles.completedDownloadItem, { backgroundColor: palette.surface }]}
       onPress={() => void handlePlay(item.song, item.localPath)}
       accessibilityRole="button"
       accessibilityLabel={`播放 ${item.song.name}`}
     >
-      <View style={styles.cover}>
-        <CachedImage
-          uri={coverFor(item.song) || ""}
-          style={styles.coverImage}
-          fallback={<View style={[styles.coverFallback, { backgroundColor: palette.surfaceStrong }]} />}
-        />
-      </View>
-      <View style={styles.downloadInfo}>
-        <Text style={[styles.downloadSongName, { color: palette.text }]} numberOfLines={1}>
-          {item.song.name}
-        </Text>
-        <Text style={[styles.downloadMeta, { color: palette.textMuted }]} numberOfLines={1}>
-          {metadata.titleMeta} · {metadata.detailLabel}
-        </Text>
-        {metadata.warningLabel ? (
-          <Text
-            style={[styles.downloadDetail, { color: palette.danger }]}
-            numberOfLines={1}
-          >
-            {metadata.warningLabel}
+      <View style={styles.completedMainRow}>
+        <View style={styles.cover}>
+          <CachedImage
+            uri={coverFor(item.song) || ""}
+            style={styles.coverImage}
+            fallback={<View style={[styles.coverFallback, { backgroundColor: palette.surfaceStrong }]} />}
+          />
+        </View>
+        <View style={styles.downloadInfo}>
+          <Text style={[styles.downloadSongName, { color: palette.text }]} numberOfLines={1}>
+            {item.song.name}
           </Text>
-        ) : null}
+          <Text style={[styles.downloadMeta, { color: palette.textMuted }]} numberOfLines={1}>
+            {metadata.titleMeta} · {metadata.detailLabel}
+          </Text>
+          {metadata.warningLabel ? (
+            <Text
+              style={[styles.downloadDetail, { color: palette.danger }]}
+              numberOfLines={1}
+            >
+              {metadata.warningLabel}
+            </Text>
+          ) : null}
+        </View>
       </View>
       <View style={styles.downloadActionsRow}>
         {/* 两个删除动作语义不同：移除记录只清列表项；删除文件连本地文件一起删 */}
-        <IconButton
-          size="sm"
-          tone="default"
-          accessibilityLabel="移除下载记录，保留本地文件"
+        <Touchable
+          style={[
+            styles.completedActionButton,
+            { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+          ]}
+          hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+          accessibilityRole="button"
+          accessibilityLabel="移除记录，保留本地文件"
           onPress={(e) => {
             e?.stopPropagation?.();
-            void removeDownloadRecord(item.song, quality);
+            void Promise.resolve(removeDownloadRecord(item.song, quality))
+              .then((result) => {
+                if (result && result.ok === false) {
+                  showToast(`移除记录失败：${result.error || "未知错误"}`, { kind: "error" });
+                  return;
+                }
+                showToast("已移除下载记录，本地文件已保留", { kind: "info" });
+              })
+              .catch((error) => {
+                showToast(
+                  `移除记录失败：${error instanceof Error ? error.message : String(error)}`,
+                  { kind: "error" },
+                );
+              });
           }}
-          render={({ color, size }) => <X color={color} size={size} />}
-        />
-        <IconButton
-          size="sm"
-          tone="danger"
-          accessibilityLabel="删除下载文件并移除记录"
+        >
+          <Text style={[styles.completedActionText, { color: palette.textMuted }]} numberOfLines={1}>移除记录</Text>
+        </Touchable>
+        <Touchable
+          style={[
+            styles.completedActionButton,
+            { backgroundColor: palette.dangerSurface, borderColor: palette.danger },
+          ]}
+          hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+          accessibilityRole="button"
+          accessibilityLabel="删除文件并移除记录"
           onPress={(e) => {
             e?.stopPropagation?.();
             Alert.alert(
               "删除下载文件",
-              "将同时删除本地文件与下载记录,此操作不可恢复。确定删除?",
+              "将同时删除本地文件与下载记录，此操作不可恢复。确定删除？",
               [
                 { text: "取消", style: "cancel" },
                 {
@@ -321,8 +346,9 @@ const DownloadRow = React.memo(function DownloadRow({ item: entry, kind, onPlay:
               ],
             );
           }}
-          render={({ color, size }) => <Trash2 color={color} size={size} />}
-        />
+        >
+          <Text style={[styles.completedActionText, { color: palette.dangerInk }]} numberOfLines={1}>删除文件</Text>
+        </Touchable>
       </View>
     </Touchable>
   );
@@ -425,10 +451,34 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     flexShrink: 0,
   },
+  completedDownloadItem: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: spacing.xs,
+  },
+  completedMainRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.s,
+  },
   downloadActionsRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.xxs,
+    justifyContent: "flex-end",
+    gap: spacing.s,
     flexShrink: 0,
+  },
+  completedActionButton: {
+    minHeight: 32,
+    paddingHorizontal: spacing.s,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  completedActionText: {
+    fontSize: typography.caption,
+    fontWeight: "600",
   },
 });

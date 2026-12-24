@@ -1,7 +1,7 @@
 import { AppState } from "react-native";
 import TrackPlayer, { Event, State } from "react-native-track-player";
 
-import { usePlayerStore } from "@/stores/playerStore";
+import { isTrackPlayerSetup, usePlayerStore } from "@/stores/playerStore";
 import { logger } from "@/services/logger";
 import {
   getCurrentPlaybackRequestId,
@@ -113,6 +113,16 @@ export function createMediaAudioSession(onInterrupted: () => void): MediaAudioSe
     if (!canStart()) {
       if (!closed) interrupt();
       return false;
+    }
+    // TrackPlayer 采用惰性初始化：尚未 setup 时不可能有正在播放的原生歌曲，
+    // 跳过原生读取以避免触发 "The player is not initialized. Call setupPlayer first."；
+    // 但若冷启动已发起首次起播仍在 loading 解析中，仍需通过 pauseSong() 取消该在途请求。
+    if (!isTrackPlayerSetup()) {
+      if (usePlayerStore.getState().loading) {
+        await pauseSong();
+        if (!canStart()) return false;
+      }
+      return true;
     }
     snapshot = await readNativePlayback();
     if (!canStart()) return false;

@@ -302,7 +302,12 @@ describe("Batch 5 Desktop Parity & UX Polish", () => {
     expect(mocks.playQueue.mock.calls[0][1]).toBe(1);
     expect(mocks.playQueue.mock.calls[0][0][1].name).toBe("夜曲");
 
-    const nextBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="下一首播放 晴天"]')!;
+    await act(async () => {
+      rows[0].dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 100, clientY: 120 }));
+    });
+    const nextBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+      .find((btn) => btn.textContent?.includes("下一首播放"))!;
+    expect(nextBtn).toBeDefined();
     await act(async () => { nextBtn.click(); });
     expect(mocks.playNext).toHaveBeenCalledTimes(1);
     expect(mocks.playNext.mock.calls[0][0].name).toBe("晴天");

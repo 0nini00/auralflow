@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
@@ -35,15 +35,19 @@ export function Select<T extends string>({
   triggerClassName,
   disabled = false,
 }: SelectProps<T>) {
+  const menuId = useId();
   const [position, setPosition] = useState<SelectMenuPosition | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const open = position !== null;
 
   const openMenu = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const rect = event?.currentTarget?.getBoundingClientRect?.() ?? { top: 0, bottom: 32, left: 0, width: 120 };
+    const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1280;
+    const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 800;
     setPosition(getSelectMenuPosition(
-      event.currentTarget.getBoundingClientRect(),
+      rect,
       options.length,
-      { width: window.innerWidth, height: window.innerHeight },
+      { width: viewportWidth, height: viewportHeight },
     ));
   };
 
@@ -51,25 +55,28 @@ export function Select<T extends string>({
   // preventScroll：因页面滚动而关闭时，不能再把页面拽回触发器所在的位置。
   const close = useCallback(() => {
     setPosition(null);
-    triggerRef.current?.focus({ preventScroll: true });
+    triggerRef.current?.focus?.({ preventScroll: true });
   }, []);
 
   // 菜单固定定位在 body 上，不随内容滚动，所以 Esc / 点空白 / 滚动三条路都要能关；
   // 但它自己超长时内部要能滚，那种滚动不能把菜单关掉。
   useEffect(() => {
-    if (!open) return;
+    if (!open || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      if (event.key !== "Escape") return;
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      close();
     };
     const onScroll = (event: Event) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest?.(".af-dropdown-menu")) return;
       close();
     };
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("scroll", onScroll, true);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("scroll", onScroll, true);
     };
   }, [open, close]);
@@ -104,6 +111,45 @@ export function Select<T extends string>({
     close();
   };
 
+  const menuNode = position ? (
+    <>
+      <div className="af-add-menu-backdrop" onClick={close} aria-hidden="true" />
+      <div
+        id={menuId}
+        className="af-dropdown-menu"
+        role="menu"
+        aria-label={label}
+        style={{
+          position: "fixed",
+          ...position,
+          marginTop: 0,
+          overflowY: "auto",
+          overscrollBehavior: "contain",
+          zIndex: 9999,
+        }}
+        onKeyDown={onMenuKeyDown}
+      >
+        {options.map((option, index) => {
+          const checked = index === selectedIndex;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="menuitemradio"
+              aria-checked={checked}
+              autoFocus={index === focusIndex}
+              className="af-select-option"
+              onClick={() => choose(option.value)}
+            >
+              <span>{option.label}</span>
+              {checked && <Check size={14} aria-hidden="true" />}
+            </button>
+          );
+        })}
+      </div>
+    </>
+  ) : null;
+
   return (
     <>
       <button
@@ -114,50 +160,16 @@ export function Select<T extends string>({
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
         aria-label={`${label}：${selectedLabel}`}
       >
         <span>{selectedLabel}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </button>
 
-      {position && createPortal(
-        <>
-          <div className="af-add-menu-backdrop" onClick={close} aria-hidden="true" />
-          <div
-            className="af-dropdown-menu"
-            role="menu"
-            aria-label={label}
-            style={{
-              position: "fixed",
-              ...position,
-              marginTop: 0,
-              overflowY: "auto",
-              overscrollBehavior: "contain",
-              zIndex: 9999,
-            }}
-            onKeyDown={onMenuKeyDown}
-          >
-            {options.map((option, index) => {
-              const checked = index === selectedIndex;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={checked}
-                  autoFocus={index === focusIndex}
-                  className="af-select-option"
-                  onClick={() => choose(option.value)}
-                >
-                  <span>{option.label}</span>
-                  {checked && <Check size={14} aria-hidden="true" />}
-                </button>
-              );
-            })}
-          </div>
-        </>,
-        document.body,
-      )}
+      {menuNode && typeof HTMLElement !== "undefined" && document.body instanceof HTMLElement
+        ? createPortal(menuNode, document.body)
+        : menuNode}
     </>
   );
 }

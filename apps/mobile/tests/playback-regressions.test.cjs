@@ -44,7 +44,7 @@ function setup(blockAt) {
     "./musicApi": { getLyrics: async () => [], buildStreamHeaders: () => ({}) },
     "./wyDirectProvider": {}, "./wyPlaylistService": {}, "./customSourceRuntime": {}, "./hiddenFallbackService": { startHiddenSearch: async () => [], resolveHiddenFromGroups: async () => null, resolveHiddenFallback: async () => null },
     "../stores/customSourceStore": {}, "./streamProbe": {},
-    "@/services/crossSourceFallbackService": {},
+    "@/services/crossSourceFallbackService": { findCrossSourceVariants: async () => [], findTxVariants: async () => [], describeCrossSourceFailure: () => "" },
     "@/stores/playbackSettingsStore": { usePlaybackSettingsStore: { getState: () => ({ defaultQuality: "320k" }) } },
     "./cacheService": {
       CACHEABLE_AUDIO_SOURCES: new Set(), getCachedLyrics: async () => [],

@@ -151,6 +151,8 @@ export const LIBRARY_NAMESPACE_LABELS: Record<LibraryNamespace, string> = {
   cloudDrive: "音乐云盘缓存",
   audioIndex: "本地音频索引",
   listeningStats: "真实收听统计",
+  webdavCloudRefs: "WebDAV 云端歌单引用",
+  webdavBackup: "WebDAV 同步备份",
 };
 
 /** 当前因读盘失败而停用写盘的命名空间（引用稳定，可直接给 useSyncExternalStore）。 */

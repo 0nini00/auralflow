@@ -18,8 +18,10 @@ interface VariantPickerButtonProps {
 
 export interface VariantPickerMenuProps {
   song: MusicInfo;
-  /** 触发按钮：菜单按它的位置定位，Esc 关闭后焦点交还给它 */
+  /** 触发元素：菜单默认按它的位置定位，Esc 关闭后焦点交还给它 */
   anchor: HTMLElement;
+  /** 可选自定义定位矩形（如右键菜单坐标），优先于 anchor.getBoundingClientRect() */
+  anchorRect?: { right: number; top: number; bottom: number };
   onClose: () => void;
 }
 
@@ -37,10 +39,10 @@ const SOURCE_LABELS: Record<string, string> = {
  * 列出同一首歌的跨源候选（主版本在前，其后按搜索匹配度排序）：
  * 点击条目即播放该版本；星标把版本记为「本机首选」，后续解析优先生效（不参与云同步）。
  */
-export function VariantPickerMenu({ song, anchor, onClose }: VariantPickerMenuProps) {
+export function VariantPickerMenu({ song, anchor, anchorRect, onClose }: VariantPickerMenuProps) {
   const menuId = useId();
   const [position] = useState(() => getMenuPosition(
-    anchor.getBoundingClientRect(),
+    anchorRect ?? anchor.getBoundingClientRect(),
     { width: MENU_WIDTH, height: MENU_HEIGHT_ESTIMATE },
     { width: window.innerWidth, height: window.innerHeight },
   ));
