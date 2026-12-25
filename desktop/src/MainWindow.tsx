@@ -159,12 +159,17 @@ export default function MainWindow() {
 
   useEffect(() => {
     // 启动后延迟检查更新，避免阻塞首屏。
-    // 只有确实发现新版本才弹窗：静默检查失败不该打扰用户（网络抖动很常见），
-    // 失败原因留给设置页的手动检查显示。
+    // 发现新版本后直接后台静默下载并验签，下好后发带「立即安装」按钮的轻提示，不弹窗打断听歌。
     const updateTimer = setTimeout(() => {
       checkForUpdate()
         .then((result) => {
-          if (result.kind === "available") setUpdateAvailable(result);
+          if (result.kind !== "available") return;
+          const store = useUpdateStore.getState?.();
+          if (typeof store?.startBackgroundUpdate === "function") {
+            void store.startBackgroundUpdate(result);
+          } else {
+            setUpdateAvailable(result);
+          }
         })
         .catch(() => undefined);
     }, 3000);

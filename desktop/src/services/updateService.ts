@@ -50,8 +50,48 @@ export interface UpdateProgress {
   readyToInstall: boolean;
 }
 
-/** 已检出、等待用户确认安装的更新；`installPendingUpdate` 消费它 */
+/** 已检出、等待下载或安装的更新资源；由 downloadPendingUpdate / installPendingUpdate 消费 */
 let pendingUpdate: Update | null = null;
+/** 已通过插件 download() 完成下载与验签的版本号（与 pendingUpdate 一一对应） */
+let downloadedVersion: string | null = null;
+/** 正在进行的下载任务（按具体 Update 实例绑定，防止重检误关正在下载的资源句柄） */
+let inflightDownload: { target: Update; version: string; promise: Promise<void> } | null = null;
+const downloadProgressListeners = new Set<(progress: UpdateProgress) => void>();
+
+function closeUpdateSafely(target: Update | null): void {
+  if (!target) return;
+  if (inflightDownload?.target === target) {
+    // 正在下载中的资源不能立刻 close，等本次下载结束再释放，避免 Rust ResourceTable 句柄失效。
+    void inflightDownload.promise.finally(() => {
+      void target.close?.().catch(() => undefined);
+    });
+    return;
+  }
+  void target.close?.().catch(() => undefined);
+}
+
+function notifyDownloadProgress(progress: UpdateProgress): void {
+  for (const listener of downloadProgressListeners) {
+    try {
+      listener(progress);
+    } catch {
+      // 单个监听异常不影响下载主流程
+    }
+  }
+}
+
+export function isPendingUpdateDownloaded(version?: string): boolean {
+  if (!pendingUpdate || !downloadedVersion) return false;
+  if (version && downloadedVersion !== version) return false;
+  return pendingUpdate.version === downloadedVersion;
+}
+
+export function __resetUpdateServiceForTests(): void {
+  pendingUpdate = null;
+  downloadedVersion = null;
+  inflightDownload = null;
+  downloadProgressListeners.clear();
+}
 
 /**
  * 读取真实的应用版本。Tauri 侧读的是打包配置里的版本号（`tauri.conf.json` / `Cargo.toml`），
@@ -81,10 +121,27 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
   try {
     const update = await check();
     if (!update) {
+      closeUpdateSafely(pendingUpdate);
       pendingUpdate = null;
+      downloadedVersion = null;
       return { kind: "latest", currentVersion };
     }
-    pendingUpdate = update;
+    // 同版本且正在下载或已下载就绪：保留既有 Update 实例（Rust 字节资源绑定在具体实例上），关闭多余的新实例。
+    const reuseExisting =
+      pendingUpdate != null &&
+      pendingUpdate.version === update.version &&
+      (downloadedVersion === update.version || inflightDownload?.target === pendingUpdate);
+    if (reuseExisting) {
+      if (update !== pendingUpdate) {
+        void update.close?.().catch(() => undefined);
+      }
+    } else {
+      if (pendingUpdate && pendingUpdate !== update) {
+        closeUpdateSafely(pendingUpdate);
+      }
+      pendingUpdate = update;
+      downloadedVersion = null;
+    }
     logger.info("[更新] 发现新版本", update.version);
     return {
       kind: "available",
@@ -95,7 +152,6 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
       releaseUrl: `${RELEASE_TAG_BASE}${update.version}`,
     };
   } catch (error) {
-    pendingUpdate = null;
     const reason = describeError(error);
     logger.warn("[更新] 检查更新失败", reason);
     return { kind: "failed", currentVersion, reason };
@@ -103,9 +159,73 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
 }
 
 /**
- * 下载并安装已检出的更新（进度经回调上报）。
+ * 后台静默下载并验签已检出的更新包（不自动安装，完成后等待用户手动触发安装）。
+ * 同一 Update 实例并发调用共享同一下载任务；已下载完成时直接幂等返回。
+ */
+export async function downloadPendingUpdate(
+  onProgress?: (progress: UpdateProgress) => void,
+): Promise<void> {
+  const target = pendingUpdate;
+  if (!target) throw new Error("没有待下载的更新，请先检查更新");
+
+  if (downloadedVersion === target.version) {
+    onProgress?.({ downloaded: 0, total: null, readyToInstall: true });
+    return;
+  }
+
+  if (onProgress) downloadProgressListeners.add(onProgress);
+  try {
+    let active = inflightDownload;
+    if (!active || active.target !== target) {
+      let downloaded = 0;
+      let total: number | null = null;
+      logger.info("[更新] 开始后台下载新版本", target.version);
+      const promise = target
+        .download((event) => {
+          switch (event.event) {
+            case "Started":
+              total = event.data.contentLength ?? null;
+              notifyDownloadProgress({ downloaded: 0, total, readyToInstall: false });
+              break;
+            case "Progress":
+              downloaded += event.data.chunkLength;
+              notifyDownloadProgress({ downloaded, total, readyToInstall: false });
+              break;
+            case "Finished":
+              notifyDownloadProgress({ downloaded, total, readyToInstall: true });
+              break;
+            default:
+              break;
+          }
+        })
+        .then(() => {
+          if (pendingUpdate === target) {
+            downloadedVersion = target.version;
+          }
+          logger.info("[更新] 后台下载与验签完成", target.version);
+        })
+        .catch((error) => {
+          logger.error("[更新] 后台下载失败", error);
+          throw error;
+        })
+        .finally(() => {
+          if (inflightDownload?.target === target) {
+            inflightDownload = null;
+          }
+        });
+      active = { target, version: target.version, promise };
+      inflightDownload = active;
+    }
+    await active.promise;
+  } finally {
+    if (onProgress) downloadProgressListeners.delete(onProgress);
+  }
+}
+
+/**
+ * 下载（若尚未下载）并安装已检出的更新（进度经回调上报）。
  *
- * ⚠️ Windows 上这个 Promise **通常不会正常返回**：插件调起安装器后立即
+ * Windows 上这个 Promise 通常不会正常返回：插件调起安装器后立即
  * `std::process::exit(0)`（见 tauri-plugin-updater 的 updater.rs），随后 NSIS
  * 安装器以 passive 模式静默装完，并把应用重新拉起来。所以调用方必须先把
  * 「安装中」当成终态画出来，不要指望拿到返回值再更新界面。
@@ -115,31 +235,24 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
 export async function installPendingUpdate(
   onProgress: (progress: UpdateProgress) => void,
 ): Promise<void> {
-  if (!pendingUpdate) throw new Error("没有待安装的更新，请先检查更新");
-  let downloaded = 0;
-  let total: number | null = null;
-  logger.info("[更新] 开始下载并安装", pendingUpdate.version);
+  const target = pendingUpdate;
+  if (!target) throw new Error("没有待安装的更新，请先检查更新");
+
+  if (downloadedVersion !== target.version) {
+    await downloadPendingUpdate(onProgress);
+  } else {
+    onProgress({ downloaded: 0, total: null, readyToInstall: true });
+  }
+
+  if (pendingUpdate !== target || downloadedVersion !== target.version) {
+    throw new Error("更新包状态已变更，请重新检查更新");
+  }
+
+  logger.info("[更新] 开始安装已就绪的新版本", target.version);
   try {
-    await pendingUpdate.downloadAndInstall((event) => {
-      switch (event.event) {
-        case "Started":
-          total = event.data.contentLength ?? null;
-          onProgress({ downloaded: 0, total, readyToInstall: false });
-          break;
-        case "Progress":
-          downloaded += event.data.chunkLength;
-          onProgress({ downloaded, total, readyToInstall: false });
-          break;
-        case "Finished":
-          onProgress({ downloaded, total, readyToInstall: true });
-          break;
-        default:
-          break;
-      }
-    });
+    await target.install();
   } catch (error) {
-    // 失败原因只会出现在这个 catch 里（进度事件不带错误），必须落盘。
-    logger.error("[更新] 下载或安装失败", error);
+    logger.error("[更新] 安装失败", error);
     throw error;
   }
 }

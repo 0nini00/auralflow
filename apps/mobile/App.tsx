@@ -26,7 +26,6 @@ import { playQueue } from "@/services/playerService";
 import { initPlaybackSnapshotPersistence } from "@/services/playbackSnapshot";
 import { autoCleanCache } from "@/services/cacheService";
 import { consumeLastJSError } from "@/services/globalErrorCapture";
-import { checkForUpdates, type UpdateInfo } from "@/services/updateService";
 import { logger } from "@/services/logger";
 import { setupPlayerListeners } from "@/player/playerListeners";
 import { canRunStartupNetworkTasks } from "@/services/startupPolicy";
@@ -39,6 +38,7 @@ import { useHistoryStore } from "@/stores/historyStore";
 import { useLocalMusicStore } from "@/stores/localMusicStore";
 import { usePlaylistStore } from "@/stores/playlistStore";
 import { useLyricOverlayStore } from "@/stores/lyricOverlayStore";
+import { useUpdateStore } from "@/stores/updateStore";
 import { useWebdavStore } from "@/stores/webdavStore";
 import { getResolvedTheme, getThemePalette, useThemeStore } from "@/stores/themeStore";
 import { typography } from "@/theme/tokens";
@@ -103,7 +103,13 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [pactAccepted, setPactAccepted] = useState<boolean | null>(null);
   const [acceptingPact, setAcceptingPact] = useState(false);
-  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const updateInfo = useUpdateStore((s) => s.info);
+  const updateModalVisible = useUpdateStore((s) => s.modalVisible);
+  const updateDownloadPhase = useUpdateStore((s) => s.downloadPhase);
+  const updateDownloadedBytes = useUpdateStore((s) => s.downloadedBytes);
+  const updateTotalBytes = useUpdateStore((s) => s.totalBytes);
+  const closeUpdateModal = useUpdateStore((s) => s.closeModal);
+  const cancelBackgroundUpdateDownload = useUpdateStore((s) => s.cancelBackgroundDownload);
   const [bootError, setBootError] = useState<string | null>(null);
   const [bootstrapAttempt, setBootstrapAttempt] = useState(0);
   const [localDataReady, setLocalDataReady] = useState(false);
@@ -276,13 +282,9 @@ export default function App() {
 
   useEffect(() => {
     if (!canRunStartupNetworkTasks(pactAccepted)) return;
-    void checkForUpdates()
-      .then((info) => {
-        if (info.hasUpdate) setUpdateInfo(info);
-      })
-      .catch((error) => {
-        logger.error("[启动更新] 检查更新失败", error);
-      });
+    void useUpdateStore.getState().startBackgroundCheck().catch((error) => {
+      logger.error("[启动更新] 检查更新失败", error);
+    });
   }, [pactAccepted]);
 
   // 协议同意且本地音源加载完成后，延迟检查自定义音源更新，避免阻塞首屏。
@@ -353,11 +355,16 @@ export default function App() {
                 </AppShell>
               </NavigationContainer>
 
-              {updateInfo ? (
+              {updateInfo && updateModalVisible ? (
                 <UpdateModal
-                  visible={!!updateInfo}
+                  visible
                   info={updateInfo}
-                  onClose={() => setUpdateInfo(null)}
+                  preDownloaded={updateDownloadPhase === "ready"}
+                  backgroundDownloading={updateDownloadPhase === "downloading"}
+                  backgroundDownloadedBytes={updateDownloadedBytes}
+                  backgroundTotalBytes={updateTotalBytes}
+                  onBeforeInstall={cancelBackgroundUpdateDownload}
+                  onClose={closeUpdateModal}
                 />
               ) : null}
               <CustomSourceUpdateModal />

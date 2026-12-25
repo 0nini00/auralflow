@@ -51,6 +51,14 @@ interface UpdateModalProps {
   visible: boolean;
   info: UpdateInfo;
   onClose: () => void;
+  /** 后台自动下载已完成并通过完整性校验时为 true，直接显示「立即安装」。 */
+  preDownloaded?: boolean;
+  /** 后台正在静默下载当前版本时透传实时进度，避免重复下载。 */
+  backgroundDownloading?: boolean;
+  backgroundDownloadedBytes?: number;
+  backgroundTotalBytes?: number;
+  /** 前台主动安装前回调（用于取消同版本在途后台下载，避免双写同一文件）。 */
+  onBeforeInstall?: () => void;
 }
 
 type InstallPhase = "idle" | "checking" | "downloading" | "ready" | "installing" | "handedOff" | "failed";
@@ -118,7 +126,16 @@ function waitForForeground(signal: AbortSignal): Promise<void> {
   });
 }
 
-export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
+export function UpdateModal({
+  visible,
+  info,
+  onClose,
+  preDownloaded = false,
+  backgroundDownloading = false,
+  backgroundDownloadedBytes = 0,
+  backgroundTotalBytes = 0,
+  onBeforeInstall,
+}: UpdateModalProps) {
   const mode = useThemeStore((s) => s.mode);
   const systemTheme = useThemeStore((s) => s.systemTheme);
   const accentColor = useThemeStore((s) => s.accentColor);
@@ -141,6 +158,11 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
 
   const inAppInstallAvailable = isApkInstallSupported();
   const busy = phase === "checking" || phase === "downloading" || phase === "ready" || phase === "installing";
+  const showingBgDownload = backgroundDownloading && phase === "idle";
+  const showingPreDownloaded = preDownloaded && phase === "idle" && !showingBgDownload;
+  const infoKey = `${info.latestVersion}|${info.releaseUrl}|${info.apkAssets.map((item) => `${item.name}:${item.size}:${item.sha256 ?? ""}`).join(",")}`;
+  const infoRef = useRef(info);
+  infoRef.current = info;
 
   useEffect(() => {
     cancelAttempt();
@@ -157,9 +179,10 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
       return;
     }
     let cancelled = false;
+    const currentAssets = infoRef.current.apkAssets;
     void (async () => {
       try {
-        const picked = pickApkAssetForDevice(info.apkAssets, await getSupportedAbis());
+        const picked = pickApkAssetForDevice(currentAssets, await getSupportedAbis());
         if (!cancelled) setAsset(picked);
       } catch (error) {
         if (cancelled) return;
@@ -171,7 +194,7 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
       cancelled = true;
       cancelAttempt();
     };
-  }, [visible, info, inAppInstallAvailable, cancelAttempt]);
+  }, [visible, infoKey, inAppInstallAvailable, cancelAttempt]);
 
   const notes = useMemo(
     () =>
@@ -182,8 +205,13 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
     [info.changelog, notesExpanded],
   );
 
-  const totalBytes = asset?.size && asset.size > 0 ? asset.size : 0;
-  const percent = Math.round(progress * 100);
+  const totalBytes = asset?.size && asset.size > 0 ? asset.size : backgroundTotalBytes;
+  const activeDownloadedBytes = showingBgDownload ? backgroundDownloadedBytes : downloadedBytes;
+  const activeTotalBytes = showingBgDownload ? (backgroundTotalBytes > 0 ? backgroundTotalBytes : totalBytes) : totalBytes;
+  const activeProgress = showingBgDownload
+    ? (activeTotalBytes > 0 ? Math.min(1, activeDownloadedBytes / activeTotalBytes) : 0)
+    : progress;
+  const percent = Math.round(activeProgress * 100);
 
   const releaseMeta = [
     totalBytes > 0 ? `安装包 ${formatSize(totalBytes)}` : "",
@@ -208,6 +236,7 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
 
   const startInAppInstall = async () => {
     if (!asset || !visible || attemptRef.current) return;
+    onBeforeInstall?.();
     // 在权限检查等第一个异步边界前占有本次尝试，双击和旧回调都不能另起操作。
     const attempt = new AbortController();
     attemptRef.current = attempt;
@@ -290,7 +319,7 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
   };
 
   const handlePrimary = () => {
-    if (busy) return;
+    if (busy || showingBgDownload) return;
     if (asset && inAppInstallAvailable) {
       void startInAppInstall();
       return;
@@ -299,24 +328,30 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
   };
 
   const primaryLabel =
-    phase === "checking"
-      ? "正在检查安装权限…"
-      : phase === "ready"
-      ? "已下载，等待回到前台"
-      : phase === "downloading"
-      ? `下载中 ${percent}%`
-      : phase === "installing"
-        ? "正在打开安装器…"
-        : phase === "failed"
-          ? "重试"
-          : phase === "handedOff"
-            ? "已交给系统安装器"
-            : asset
-              ? `下载并安装${totalBytes > 0 ? `（${formatSize(totalBytes)}）` : ""}`
-              : "打开发布页";
+    showingBgDownload
+      ? `后台下载中 ${percent}%`
+      : phase === "checking"
+        ? "正在检查安装权限…"
+        : phase === "ready"
+          ? "已下载，等待回到前台"
+          : phase === "downloading"
+            ? `下载中 ${percent}%`
+            : phase === "installing"
+              ? "正在打开安装器…"
+              : phase === "failed"
+                ? "重试"
+                : phase === "handedOff"
+                  ? "已交给系统安装器"
+                  : asset
+                    ? showingPreDownloaded
+                      ? "立即安装"
+                      : `下载并安装${totalBytes > 0 ? `（${formatSize(totalBytes)}）` : ""}`
+                    : "打开发布页";
 
   const canCancel = phase === "checking" || phase === "downloading" || phase === "ready";
-  const secondaryLabel = phase === "downloading" ? "取消下载" : phase === "ready" ? "取消安装"
+  const secondaryLabel = showingBgDownload
+    ? "后台继续下载"
+    : phase === "downloading" ? "取消下载" : phase === "ready" ? "取消安装"
     : phase === "checking" ? "取消" : phase === "handedOff" ? "完成" : "稍后再说";
 
   return (
@@ -359,9 +394,13 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
                 <Sparkles size={20} color={palette.primaryInk} />
               </View>
               <View style={styles.heroCopy}>
-                <Text style={[styles.title, { color: palette.text }]}>发现新版本</Text>
+                <Text style={[styles.title, { color: palette.text }]}>
+                  {showingPreDownloaded ? "新版本已下载就绪" : "发现新版本"}
+                </Text>
                 <Text style={[styles.subtitle, { color: palette.textMuted }]}>
-                  {releaseMeta || info.releaseName || "可立即下载安装"}
+                  {showingPreDownloaded
+                    ? `安装包已在后台校验完成${totalBytes > 0 ? ` · ${formatSize(totalBytes)}` : ""}`
+                    : releaseMeta || info.releaseName || "可立即下载安装"}
                 </Text>
               </View>
               <Pressable
@@ -438,16 +477,18 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
               </View>
             </View>
 
-            {phase === "downloading" ? (
+            {phase === "downloading" || showingBgDownload ? (
               <View style={styles.section} accessibilityLiveRegion="polite">
                 <View style={styles.progressMeta}>
                   <Text style={[styles.progressLabel, { color: palette.text }]}>
-                    正在下载安装包…{activeSource ? `（${DOWNLOAD_SOURCE_LABEL[activeSource]}）` : ""}
+                    {showingBgDownload
+                      ? "正在后台下载安装包…"
+                      : `正在下载安装包…${activeSource ? `（${DOWNLOAD_SOURCE_LABEL[activeSource]}）` : ""}`}
                   </Text>
                   <Text style={[styles.progressValue, { color: palette.textMuted }]}>
-                    {totalBytes > 0
-                      ? `${formatSize(downloadedBytes)} / ${formatSize(totalBytes)}`
-                      : formatSize(downloadedBytes)}
+                    {activeTotalBytes > 0
+                      ? `${formatSize(activeDownloadedBytes)} / ${formatSize(activeTotalBytes)}`
+                      : formatSize(activeDownloadedBytes)}
                   </Text>
                 </View>
                 <View style={[styles.progressTrack, { backgroundColor: palette.surface }]}>
@@ -513,12 +554,12 @@ export function UpdateModal({ visible, info, onClose }: UpdateModalProps) {
                 label={primaryLabel}
                 size="large"
                 variant="primary"
-                loading={phase === "checking" || phase === "installing"}
-                disabled={busy || phase === "handedOff"}
+                loading={phase === "checking" || phase === "installing" || showingBgDownload}
+                disabled={busy || showingBgDownload || phase === "handedOff"}
                 leading={
                   phase === "failed" ? (
                     <RefreshCw size={18} color={palette.primaryInk} />
-                  ) : phase === "idle" ? (
+                  ) : phase === "idle" && !showingBgDownload ? (
                     <Download size={18} color={palette.primaryInk} />
                   ) : undefined
                 }

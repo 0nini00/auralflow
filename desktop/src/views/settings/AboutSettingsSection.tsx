@@ -14,6 +14,10 @@ const RELEASES_URL = `${REPO_URL}/releases`;
 export function AboutSettingsSection() {
   const [version, setVersion] = useState("");
   const [status, setStatus] = useState("");
+  const availableUpdate = useUpdateStore((s) => s.available);
+  const downloadPhase = useUpdateStore((s) => s.downloadPhase);
+  const downloaded = useUpdateStore((s) => s.downloaded);
+  const total = useUpdateStore((s) => s.total);
 
   useEffect(() => {
     let disposed = false;
@@ -28,6 +32,10 @@ export function AboutSettingsSection() {
   }, []);
 
   const handleCheckUpdate = async () => {
+    if (availableUpdate && (downloadPhase === "ready" || downloadPhase === "downloading")) {
+      useUpdateStore.getState().openModal();
+      return;
+    }
     setStatus("检查中…");
     try {
       const result = await checkForUpdate();
@@ -43,6 +51,23 @@ export function AboutSettingsSection() {
       setStatus(error instanceof Error ? error.message : String(error));
     }
   };
+
+  const updatePercent =
+    downloadPhase === "downloading" && total && total > 0
+      ? Math.min(100, Math.round((downloaded / total) * 100))
+      : null;
+
+  const updateHint = availableUpdate && downloadPhase === "ready"
+    ? `新版本 v${availableUpdate.latestVersion} 已在后台下载就绪，点击安装并重启`
+    : availableUpdate && downloadPhase === "downloading"
+      ? `正在后台下载 v${availableUpdate.latestVersion}${updatePercent != null ? `（${updatePercent}%）` : "…"}`
+      : status || "启动时自动在后台检查并预下载新版本";
+
+  const updateButtonLabel = availableUpdate && downloadPhase === "ready"
+    ? `安装 v${availableUpdate.latestVersion}`
+    : availableUpdate && downloadPhase === "downloading"
+      ? "查看进度"
+      : "检查更新";
 
   const handleOpenLogDir = async () => {
     try {
@@ -76,9 +101,9 @@ export function AboutSettingsSection() {
       </div>
 
       <div className="af-settings-card" style={{ marginTop: 16 }}>
-        <SettingRow label="软件更新" hint={status || "检查 AuralFlow 新版本"}>
+        <SettingRow label="软件更新" hint={updateHint}>
           <button type="button" className="af-settings-small-button" onClick={() => { void handleCheckUpdate(); }}>
-            检查更新
+            {updateButtonLabel}
           </button>
         </SettingRow>
         <SettingRow label="运行日志" hint="落盘到本地 logs 目录（单文件 2 MiB、保留 3 份），排查问题时可取用">

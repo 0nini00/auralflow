@@ -2,6 +2,9 @@ package cn.chenle.auralflow.mobile;
 
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -75,6 +78,34 @@ public class ApkInstallerModule extends ReactContextBaseJavaModule {
       promise.resolve(true);
     } catch (Exception e) {
       promise.reject("SETTINGS_FAILED", e.getMessage());
+    }
+  }
+
+  @ReactMethod
+  public void isWifiConnected(Promise promise) {
+    try {
+      Context context = getReactApplicationContext();
+      ConnectivityManager cm =
+          (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+      if (cm == null) {
+        promise.resolve(false);
+        return;
+      }
+      Network activeNetwork = cm.getActiveNetwork();
+      if (activeNetwork == null) {
+        promise.resolve(false);
+        return;
+      }
+      NetworkCapabilities caps = cm.getNetworkCapabilities(activeNetwork);
+      // 必须是非计费 Wi-Fi：排除手机热点和系统标记为按流量计费的 Wi-Fi，避免在「仅 Wi-Fi」策略下偷跑流量。
+      boolean unmeteredWifi = caps != null
+          && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+          && !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+          && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+          && !cm.isActiveNetworkMetered();
+      promise.resolve(unmeteredWifi);
+    } catch (Exception e) {
+      promise.reject("NETWORK_CHECK_FAILED", e.getMessage());
     }
   }
 

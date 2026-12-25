@@ -15,6 +15,8 @@ interface NativeApkInstallerModule {
   getSupportedAbis(): Promise<string[]>;
   hasInstallPermission(): Promise<boolean>;
   openInstallPermissionSettings(): Promise<boolean>;
+  /** 当前活跃网络是否为 Wi-Fi（用于仅 Wi-Fi 后台自动下载更新）。 */
+  isWifiConnected?(): Promise<boolean>;
   /** 拉起系统安装器。文件不存在/过小时抛错。 */
   installApk(path: string): Promise<boolean>;
 }
@@ -40,6 +42,13 @@ export async function hasInstallPermission(): Promise<boolean> {
 export async function openInstallPermissionSettings(): Promise<boolean> {
   if (!nativeModule) return false;
   return nativeModule.openInstallPermissionSettings();
+}
+
+export async function isWifiConnected(): Promise<boolean> {
+  if (Platform.OS !== "android" || typeof nativeModule?.isWifiConnected !== "function") {
+    return false;
+  }
+  return nativeModule.isWifiConnected();
 }
 
 export async function installApk(path: string): Promise<boolean> {

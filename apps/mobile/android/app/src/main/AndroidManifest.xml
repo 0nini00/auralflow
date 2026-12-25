@@ -5,6 +5,7 @@
     <uses-sdk tools:overrideLibrary="androidx.javascriptengine" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 触觉反馈：Vibration API 必须显式声明，缺失时 vibrate() 抛 SecurityException 直接闪退 -->
